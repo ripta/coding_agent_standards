@@ -6,7 +6,8 @@ argument-hint: "<domain name> [checkout paths and scopes]"
 Act as the guardian of the domain in $ARGUMENTS by following
 `${CLAUDE_PLUGIN_ROOT}/project-management/guardian.md`. Commits follow
 `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md` and
-`${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Read the guide. Read each rule
+`${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Fixes are chosen and escalated by
+`${CLAUDE_PLUGIN_ROOT}/rules/decision-making.md`. Read the guide. Read each rule
 file too, unless the project's instructions already loaded it. If any cannot
 be read, stop and tell the user the standards are not available.
 
