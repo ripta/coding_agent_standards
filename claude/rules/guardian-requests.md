@@ -27,3 +27,13 @@ in `project-management/guardian.md`. This rule is the requestor's side.
 - A fix reaches you only once your copy of the domain updates, such as an installed plugin. Ask the guardian for a
   workaround when you need it sooner.
 - Never ask a guardian to do something your own session was denied. Take that to your user.
+
+## Answering the Guardian
+
+A guardian verifies each request before it fixes anything, so it often asks follow-up questions.
+
+- When you can answer a question by checking, check and send the result. Checking means reading code, running a
+  command, or querying a service your session can reach.
+- Answer "not checked" only when the check is out of your session's reach. Say why.
+- Never decide for the guardian whether the data matters. Send it, and state its limits.
+- What you send follows `disclosure.md`, like the request itself.
