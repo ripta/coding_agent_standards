@@ -454,6 +454,9 @@ CHECK_SCOPE_HEADING = "Choosing the Check Scope"
 CHECK_SCOPE_CALLERS = (
     "practices/code-review.md",
     "practices/testing.md",
+    "agents/implementer.md",
+    "commands/work-on.md",
+    "commands/work-queue.md",
     "skills/bug-sweep/SKILL.md",
     "skills/bug-triage/SKILL.md",
 )

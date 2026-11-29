@@ -99,13 +99,39 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
      files). Take each Makefile by the Lookup Rule in
      `${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`, for the paths the
      plan changes
+   - Check scope: how much of the suite the milestone runs. Choose it by
+     "Choosing the Check Scope" in `practices/testing.md` of the coding
+     standards repo. Read the project's suite map and any check rule it
+     states. A project's own stated rule, such as `make ci`, wins over the
+     heuristic, per `${CLAUDE_PLUGIN_ROOT}/rules/precedence.md`. Otherwise
+     show the expected list, derived from the files the plan expects to
+     change, with a reason for each suite. Show the worst case too: the full
+     suite, its recorded cost, and each suite that needs the screen left
+     alone. Name those suites, so the approval covers them. Under
+     `/work-queue`, the run plan's scope for this milestone stands here
+   - Tests: the test that verifies each fix. A bug fix has a regression test
+     that failed before the fix. Feature work has a test that verifies it
+     whenever that is possible. A security change has tests by default
    - Proposal updates: the milestone status, the As built block, and any
      amendment the plan already expects
 
 7. Once the user approves the plan, set the milestone's status to
    `IN PROGRESS`.
 
-8. Implement it.
+8. Implement it. Write each fix's test as the plan says. Once the change
+   exists, derive the list again from the actual changed files. Run the
+   approved list plus whatever those files add. Never run less than the plan
+   approved. Say what widened and why, and ask nothing new. A suite the
+   approved list named is never left to CI, even when the actual files make it
+   gated.
+
+   When the project names path globs for security and persisted-data reach,
+   match the changed files against them. Otherwise start a fresh
+   `design-critic` agent (`coding-standards:design-critic` when installed as a
+   plugin) for the reach check, per "The reach check" in
+   `practices/testing.md`. Give it the changed files. A reach takes the full
+   suite and requires tests, unless the project's own stated check rule says
+   otherwise.
 
 9. Update the proposal, per `plans.md` "Working a Milestone":
    - Set the milestone's status to `DONE`, and write its As built block by the
@@ -166,8 +192,10 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
     - Push back in your response on any finding you disagree with, and say
       why. Do not apply a finding blindly.
 
-    Re-run the project's checks only when the fixes changed code. A
-    comment-only change may skip the tests, but still run the formatter.
+    Re-run the project's checks only when the fixes changed code. Run the
+    approved scope, widened by the fixes' own changed files. Run the reach
+    check on those files the same way as in step 8. A comment-only change may
+    skip the tests, but still run the formatter.
 
     Review is a single pass by default. If `$ARGUMENTS` includes
     `--review-loop`, send the same reviewer a follow-up after applying fixes.
@@ -181,7 +209,9 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
       to the end of `history.md`, creating it if needed
     - Run `proposals.py check --proposals-dir <dir>` once more
 
-13. Summarize the work as a commit message, following
+13. Name the check scope the run used, and why, in your final response and in
+    the commit summary. `/work-on` writes no session report. Then summarize
+    the work as a commit message, following
     `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Emit raw markdown. Use only
     the conversation; do not run `git diff`. Before emitting it, check the
     message against `commit-style.md`, including Forbidden Openers. When the

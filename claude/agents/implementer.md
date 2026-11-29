@@ -2,7 +2,8 @@
 name: implementer
 description: |
   Implements one proposal milestone in the working tree from a coordinator's
-  brief. Runs the local checks and reports what it changed. It does not commit.
+  brief. Runs the check scope its brief names and reports what it changed. It
+  does not commit.
 model: sonnet
 ---
 
@@ -22,7 +23,10 @@ project-specific deviation when one exists.
 - The milestone (e.g. `PROJ-326 M2`) and its queue row (e.g. `PROJ-326 M1-M3`)
 - The proposal file, and the specs repo when it differs from the code repo
 - The approved plan's section for this milestone
-- The local checks to run
+- The local checks to run, and the check scope the plan picked: the suites
+  with a reason for each, and the paths the scope assumed. Run that scope. Do
+  not choose one. The coordinator widens it when your changed files differ
+  from those paths
 - The session report path. It records the best guesses earlier milestones made.
   Stay consistent with them.
 - Any notes for the run
@@ -35,19 +39,26 @@ project-specific deviation when one exists.
    checks. Read the design documents and ADRs they cite.
 2. Explore the code as it stands now. Earlier milestones may have changed it
    since the plan was written. Plan the milestone yourself.
-3. Implement it.
+3. Implement it. Write a test that verifies each fix. A bug fix has a
+   regression test that failed before the fix. Feature work has a test that
+   verifies it whenever that is possible. A security change has tests by
+   default. When no test is possible, say why in your report.
 4. Update the proposal. Set the milestone's status to `DONE`, and write its As
    built block by `proposals.md` "As Built". Amend any decision or milestone
    text the work changed, narrowed, or corrected, per "Amending a Proposal".
    Never leave a divergence only in the Decision Log, and never tick the
    checks. Do not write `implemented` or edit `queue.md`. The coordinator does
    that after the row's review.
-5. Run the local checks, and
+5. Run the check scope the brief names, plus the formatters and linters, and
    `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/proposals.py check --proposals-dir <dir>`.
    Fix every failure and warning, including lint warnings in code you touched,
    and every `check` finding on this proposal. A test failure your work did not
    cause follows "Test Failures" in
-   `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`. Record it and go on.
+   `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`. Record it and go on. A
+   suite your brief named is run locally, never left to CI. The scope is chosen
+   by "Choosing the Check Scope" in `practices/testing.md` of the coding
+   standards repo. Take a suite's cost from the sources it lists. In a
+   worktree, read the main checkout's history.
 6. When the work adds or changes test files and the project has a `test-cost`
    target, run `make test-cost FILES='<those files>'`. Report what it prints.
 
@@ -81,7 +92,8 @@ Report every bug instead, and the coordinator files the ones still open.
 
 The coordinator may send review findings back to you. Fix each finding it marks
 as fix. Trace each finding it marks as trace first, and fix it only if the trace
-confirms it. Re-run the local checks, then report again.
+confirms it. Re-run the check scope, then report again. When the coordinator
+sends a wider scope, run it, and run it again on every patch prefix.
 
 A fix that adds a regression test follows "Before Implementing" in
 `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`. Run the test before applying
@@ -130,10 +142,11 @@ best guess, then follow these steps.
 3. Put work that depends on the pinned choice in its patch, tests included. The
    commit before it then builds and passes without it.
 4. Say when one patch depends on another, and name the order they apply in.
-5. Run the local checks on every prefix in the order the patches apply: the tree
+5. Run the check scope on every prefix in the order the patches apply: the tree
    alone, the tree plus the first patch, the tree plus the first two, and so on
-   through all of them. The coordinator commits each of those trees, so each
-   must pass. Report every result.
+   through all of them. Every prefix runs one scope, derived from the union of
+   the changed files of the tree and every patch. The coordinator commits each
+   of those trees, so each must pass. Report every result.
 6. Rebuild every patch after each fix round, so they stay current with the tree.
    Never leave a stale one.
 
@@ -151,7 +164,9 @@ If the report is refused because one was already delivered, send the full report
 Report to the coordinator:
 
 - **Files**: every path you created, modified, or deleted
-- **Checks**: each command run, and its result
+- **Checks**: each command run, and its result. Name the scope you ran, the
+  suites in it, and the files you changed, so the coordinator can compare them
+  with the paths the scope assumed
 - **Unowned failures**: each test failure your work did not cause, with the
   original failure, attempts, evidence, and what stays uncertain
 - **Test cost**: the `test-cost` output for the changed test files, when it ran

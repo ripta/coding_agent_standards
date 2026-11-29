@@ -453,9 +453,13 @@ planning and explicit approval happen once for the whole run, not per milestone,
         ("""## 1. Plan mode: build the run""",
          """## 1. Build the run for approval"""),
         ("""the project's `CLAUDE.md` too. Every
-   milestone runs them before it commits.""",
+   milestone runs the scope that item 8 picks before it commits.""",
          """the project's `AGENTS.md` and any applicable `CLAUDE.md` too. Every
-   milestone runs them before it commits."""),
+   milestone runs the scope that item 8 picks before it commits."""),
+        ("""`design-critic` agent
+   (`coding-standards:design-critic`) for the reach check""",
+         """subagent with the role instructions at
+   `${CLAUDE_PLUGIN_ROOT}/references/agents/design-critic.md` for the reach check"""),
         ("""7. Front-load every question. Ask them together, in one batch, before calling
    ExitPlanMode.""",
          """7. Front-load every question. Collect them together before requesting
@@ -642,6 +646,10 @@ approval mechanism when needed.
    approval before any edits. Under an approved `work-queue` run, its plan
    and authorization cover this step; do not ask again per milestone.
    Once approved, set the milestone's status to `IN PROGRESS`."""),
+        ("""`design-critic` agent (`coding-standards:design-critic` when installed as a
+   plugin) for the reach check""",
+         """subagent with the role instructions at
+   `${CLAUDE_PLUGIN_ROOT}/references/agents/design-critic.md` for the reach check"""),
         ("""12. Review the change with the `reviewer` agent, named
     `coding-standards:reviewer` when installed as a plugin.""",
          """12. Spawn an ordinary Codex subagent with the instructions in

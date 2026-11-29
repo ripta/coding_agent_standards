@@ -182,7 +182,13 @@ pinned guess is kept:
    tests. Take the Makefile for the paths each row changes by the Lookup Rule
    in `${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`. Look at the CI
    config, pre-commit config, and the project's `CLAUDE.md` too. Every
-   milestone runs them before it commits.
+   milestone runs the scope that item 8 picks before it commits. Read the
+   project's suite map and any check rule it states. A project's own stated
+   rule, such as `make ci`, wins over the heuristic, per
+   `${CLAUDE_PLUGIN_ROOT}/rules/precedence.md`. Take a suite's cost from the
+   sources in "Choosing the Check Scope" in `practices/testing.md` of the
+   coding standards repo. In a worktree, that section reads the history of
+   the main checkout.
 
 6. Resolve the session report directory now, so the run never blocks on it.
    Follow the "Resolve the target directory" section of
@@ -232,7 +238,12 @@ pinned guess is kept:
    - Each check left to the user, and the milestone it belongs to
    - A short implementation approach for each milestone, and the files it
      touches
-   - The local checks every milestone runs
+   - The check scope for each milestone, picked by "Choosing the Check
+     Scope". Give the expected list with a reason for each suite, and the
+     paths the milestone is expected to change, since the scope assumes them.
+     Give the worst case too: the full suite, its recorded cost, and each
+     suite that needs the screen left alone. Name those suites, so approving
+     the plan covers them. A milestone under a project check rule says so
    - The best guesses already made, each with the document it rests on
    - The pins, and each milestone whose files overlap one
    - The session report directory
@@ -323,6 +334,9 @@ For each milestone picked:
    the proposal file, the specs repo when it differs from the code repo, any
    submodule the milestone changes, the plan's section for this milestone, the
    local checks, the session report path, the run's notes, and the pin list.
+   Name the check scope the plan picked for this milestone, and the paths it
+   assumed. Tell it to run that scope and not to choose one. Tell it to
+   write a test that verifies each fix.
    Tell it to deliver a pinned choice it did not foresee as a patch, as its
    "When to stop" says. Do not
    re-enter plan mode, and do not present a plan for approval.
@@ -443,8 +457,9 @@ For each milestone picked:
    Read the end of the agent's transcript, the notification's `<output-file>`,
    for its answer to the follow-up.
 
-5. Check the implementer's last report. Every check must have run and passed.
-   When it delivered patches, the checks must have passed on every prefix in
+5. Check the implementer's last report. Every check of the scope must have
+   run and passed, and the report must say what ran. When it delivered
+   patches, the checks must have passed on every prefix in
    commit order: the tree alone, the tree plus the first patch, the tree plus
    the first two, and so on through all of them. Step 6 commits each of these
    trees, so each must pass on its own. The exception is a test
@@ -456,6 +471,27 @@ For each milestone picked:
    submodule shows in `git status` as one path, so match its files against
    `git -C <submodule> status`. Leave the run's session reports out of this
    comparison. Ask the implementer about any mismatch before committing.
+
+   Then compare the scope with the files. The actual changed files are the
+   working tree plus every patch. Derive the list again from them, by
+   "Choosing the Check Scope". Take the larger of that list and the planned
+   one, since a run never runs less than the plan approved. A suite the
+   approved list named is never left to CI, even when the actual files make it
+   gated.
+
+   Run the reach check on those files. When the project names globs,
+   match the files against them. Otherwise start a fresh `design-critic` agent
+   (`coding-standards:design-critic`) for the reach check, per "The reach
+   check" in `practices/testing.md`, and give it the changed files. A reach
+   takes the full suite, unless the project's own stated check rule says
+   otherwise. A widening stays inside the worst case the plan
+   showed, so it asks nothing new.
+
+   When the scope widens, send the widened scope to the same implementer, the
+   way step 4 sends findings. It runs every patch prefix again, and reports
+   again. Each prefix runs one scope, derived from the union of the changed
+   files of the tree and every patch. The coordinator makes no checks of its
+   own, and commits nothing until the widened run passes.
 
    Then backstop the pins. Match every path the implementer touched against
    the globs of the pins whose `checkout` holds it, relative to that
@@ -502,7 +538,8 @@ For each milestone picked:
    Each patch is a pinned guess. Name its commit subject in the report, with the patch it depends on, when there is one.
    Reverting a patch that dependent work rides in removes that work too, and the report says so.
 
-7. Amend the row's session report (see section 4). Copy in the implementer's
+7. Amend the row's session report (see section 4). Record the scope the
+   milestone ran, why, and what widened. Copy in the implementer's
    best guesses and deviations, so the next implementer sees them. Copy in its
    unowned failures and test cost too. The test cost tracks a trend across
    rows, per "Per-File Budgets" in `practices/testing.md` in the coding
@@ -533,6 +570,10 @@ When the last milestone of a row in the run is committed:
    covers the tree plus the patches, and the fixes commit first. Then each
    patch commits alone, and its file is deleted. The final review's fixes
    follow the same flow.
+
+   The fixes' checks follow the scope rule in section 2, step 5, on the fixes'
+   own diff. The list comes from their changed files, and the reach check runs
+   on those files. A project's stated check rule still wins.
 
 3. Only now finish the row, per `plans.md` "Working a Milestone". A proposal
    whose milestones are all finished becomes `implemented`, and the proposal
@@ -572,6 +613,8 @@ The report records, per milestone:
 
 - The commits, by subject, in the code repo and the specs repo
 - The checks run, and their result
+- The check scope each milestone ran, the reason for it, and what widened
+  from the plan's list
 - Every best guess: the ambiguity, the choice made, the document it rests on,
   and what would change if the guess is wrong
 - Each review finding, and its disposition: fixed, dismissed with the reason,
