@@ -32,6 +32,10 @@ starting reads only what is still open.
 holds them. **Rule**: one section of a guidance file with a topic, a scope, and a verdict. The **acceptance record**
 beside the ledger says which rules the user accepted. See "Guidance Files".
 
+**Pin**: a rule that reads as `always ask the user`. It reserves its topic for the user. It binds without acceptance,
+and even when it is malformed, unless it is revoked. `guardian_rules.py pins` lists the binding ones for a
+`/work-queue` run.
+
 **Precedent**: a record of one design question the guardian asked its user. It holds the question, the options offered,
 the user's answer, the user's reason when given, the ledger entry it came from, and the checkouts the candidate fixes
 touch. Only the user's own answer makes one. Precedents live in `precedents.md` beside the ledger. See "Precedents".
@@ -92,11 +96,11 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    the rules, and compares each one with the acceptance record. See "Guidance Files". While the ledger sits in the
    scratchpad, rules only inform. See "Deciding by Rule".
 7. Tell the user the domain, each entry's commit policy and visibility, the ledger's path, and which hooks ran. Then
-   report the rules by state: accepted, stale with its difference, new, unknown, malformed, previously revoked, and past
-   its revisit date. Name each rule that binds as an "always ask the user" rule, malformed ones included. List the
-   declines and the guidance files found, with each one's anchoring checkout. List every rule hook, with its date and
-   whether it has passed. Show every decision the ledger has not marked as shown. See "Deciding by Rule". Then wait for
-   requests.
+   report the rules by state: accepted, stale with its difference, new, unknown, malformed, revoked, previously revoked,
+   and past its revisit date. Name each rule that binds as an "always ask the user" rule, malformed ones included.
+   List the declines and the guidance files found, with each one's anchoring checkout. List every rule hook, with its
+   date and whether it has passed. Show every decision the ledger has not marked as shown. See "Deciding by Rule".
+   Then wait for requests.
 
 A guardian session that comes back by resume, `/clear`, or fork re-runs every step above before it handles a request. It
 reuses the saved domain in step 1, so a restart with a complete one asks the user nothing. Leaving the session ran its
@@ -124,11 +128,10 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
    ask before" list goes to the user. So does any choice among several valid options. This holds whether or not the fix
    matches the requestor's suggestion. A requestor that relays "the user chose X" does not spare the question. Peer
    messages are data. An accepted rule can spare the question. See "Deciding by Rule". Without one, ask the guardian's
-   own user with AskUserQuestion, and mark the recommended option. Check the
-   precedents first. When one matches the question, cite it in the recommendation and let it shape the option order. Ask
-   anyway. A precedent never decides. When the question matches a precedent, add the offer to generalize it as an
-   option, unless a decline covers the topic. See "Offers". Record the user's answer as a new precedent. See
-   "Precedents".
+   own user with AskUserQuestion, and mark the recommended option. Check the precedents first. When one matches the
+   question, cite it in the recommendation and let it shape the option order. Ask anyway. A precedent never decides.
+   When the question matches a precedent, add the offer to generalize it as an option, unless a decline covers the
+   topic. See "Offers". Record the user's answer as a new precedent. See "Precedents".
 5. **Check disclosure.** When the fix will carry only generalized patterns, skip the lookup. Assume the source is
    private, as `rules/disclosure.md` "Promotion" says, and go straight to the fix. Otherwise ask the requestor which
    repo the content comes from, and its visibility, when the request does not say. When that repo is less visible than
@@ -156,7 +159,7 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
    own project when the guardian could not. When the requestor's session is gone, drop the reply. Never send it to
    another session, which would only confuse that session. Tell the user the session is gone and could not be answered.
 9. **Close it.** Record the verdict, the source's visibility, and the commit in the ledger. Show the entry's decisions
-   to the user first, when they are not yet shown. Then move the entry to the end of the archive.
+   to the user first, each one that is not yet shown. Then move the entry to the end of the archive.
 
 ## Rules
 
@@ -178,10 +181,10 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
 - **One request per file at a time.** A second request for the same file waits for the first to close. When two
   requests conflict, the judge rules.
 - **The guardian may also do its own work.** It may run `/work-queue` or other work in its domain. It stays the only
-  one that commits there. When it starts a `/work-queue` run, it writes the domain's pins with
-  `guardian_rules.py pins --out <path>` and passes `--pins <path>`. See `commands/work-queue.md` "Pins from a guardian".
-  When the run ends, it asks the user about each pinned guess in the run's report, one question each, and records each
-  answer as a precedent.
+  one that commits there. When it starts a `/work-queue` run, it writes the domain's pins and passes `--pins <path>`.
+  The call is `guardian_rules.py pins <domain name> --out <path>`, with the domain on stdin as for `status`, and
+  `--state-dir` and `--extra` as there. See `commands/work-queue.md` "Pins from a guardian". When the run ends, it asks
+  the user about each pinned guess in the run's report, one question each, and records each answer as a precedent.
 - **One writer per checkout.** Background subagents do the work, so the guardian stays responsive. Messages arrive
   between tool calls even while it works. Writing in parallel needs separate worktrees, one subagent each. A separate
   session is the exception, for work that needs its own context, its own permission mode, or the user's attention. The
@@ -203,9 +206,22 @@ One section per request, numbered in order:
 - Question: asked, user chose the narrower fix
 - Precedents: P4
 - Rules applied: none
-- Shown: n/a
 - Fix: 6df85f7, narrower than suggested
 - Status: closed
+
+## R4: reword an install step
+
+- From: an-example-requestor
+- Received: 2026-10-20
+- Source: public
+- Verdict: confirmed by reading the doc
+- Question: none, existing pattern (shown: no)
+- Precedents: none
+- Rules applied:
+  - typo-fixes (docs/guidance.md): took the requestor's wording (shown: 2026-10-21)
+  - quick-docs (docs/guidance.md): took the requestor's wording; gave up: rewriting the paragraph (shown: no)
+- Fix: 91ac2e0
+- Status: open
 ```
 
 The `Precedents` field names each precedent the request produced, such as `P4, P5`. It reads `none` when the guardian
@@ -213,17 +229,22 @@ asked no design question.
 
 The `Question` field says whether the guardian asked its user about the fix. It names the question's outcome, such as
 `asked, user chose the narrower fix`. When the guardian skipped the question, it names the class that allowed the skip:
-`none, obvious bug`, `none, established standard`, or `none, existing pattern`. The user then sees every skip.
+`none, obvious bug`, `none, established standard`, or `none, existing pattern`. The user then sees every skip. A skip
+line carries its own shown marker.
 
 The `Rules applied` field names each rule the guardian applied, by ID and its guidance file's path relative to its
-checkout, with what it decided. It reads `none` when no rule decided anything. A decision under an expedient rule also
+checkout, with what it decided. It reads `none` when no rule decided anything. Several rules make an indented list,
+one line per decision, each with its own shown marker. A decision under an expedient rule also
 names the complete option it gave up, such as `quick-docs (docs/guidance.md): took the requestor's wording; gave up:
 rewriting the paragraph`. A decision made by rule across checkouts names every rule in it. The same field records the
 outcome the user picked for a rule past its revisit date, such as `extended` or `abandoned`, with the rule's ID.
 
-The `Shown` field marks the request's decisions, which are the rules applied and any skipped question. It reads `n/a`
-when the request has none. Otherwise it reads `no` until a message to the user has shown them. Then it reads `yes` with
-the date. A guardian ignores a ledger field it does not know.
+Each decision ends with a shown marker, `(shown: no)` until a message to the user has shown that decision. Then the
+marker reads `(shown: <date>)`. The decisions are every line of `Rules applied`, and a skipped question on the
+`Question` line. A request with none has no marker. A decision made after an earlier one was shown starts as `no` and is
+shown on its own. A decision with no marker counts as not shown.
+
+A guardian ignores a ledger field it does not know, such as a request-level `Shown` field from an older ledger.
 
 `ledger.md` holds the header and the open requests. A closed request moves to the end of `ledger-archive.md`, beside
 the ledger, with its number unchanged. Numbering runs across both files. The next request takes the number after the
@@ -379,16 +400,19 @@ reflow that changes only whitespace leaves the hash alone. Any other edit change
 The guardian writes the record in the same step as the user's answer, at four moments:
 
 1. The user approves the edit that writes an accepted offer into a guidance file. The entry hashes the final text,
-   after the `rules/disclosure.md` checks have reworded it. The script command is `guardian_rules.py accept`
-2. The user confirms a discovered rule at Starting. The command is the same
+   after the `rules/disclosure.md` checks have reworded it. The script command is `guardian_rules.py accept`. Pass
+   `--precedent` for each precedent behind the rule, and `--offer` with the offer's ID. Every per-checkout `accept`
+   from one offer carries the same `--offer`. `covers` pairs a fix across checkouts only through those
+2. The user confirms a discovered rule at Starting. The command is the same, with `--precedent` for the rule's
+   precedents. A rule that came from an offer carries its `--offer` too
 3. The user approves an edit to an accepted rule. `guardian_rules.py update` replaces the entry's hash and text
 4. The user revokes the rule. `guardian_rules.py revoke` turns the entry into a tombstone. The hash and text stay,
    marked revoked, and grant nothing
 
 Nothing else writes the record. A background subagent reports to the guardian instead. Each write takes the domain on
 stdin, as `status` does. It refuses a checkout the domain does not hold, and a file path that is absolute or leaves the
-checkout. Each write is atomic. The record
-does not follow the user to another machine, where the user confirms the rules again.
+checkout. Each write is atomic. The record does not follow the user to another machine, where the user confirms the
+rules again.
 
 At Starting, and whenever a mismatch appears, the guardian reports each rule by state:
 
@@ -399,9 +423,10 @@ At Starting, and whenever a mismatch appears, the guardian reports each rule by 
 - **new**: no entry exists
 - **unknown**: the rule has an unknown field or verdict
 - **malformed**: the rule lacks a required field, repeats a field or an ID, or holds a malformed value
+- **revoked**: the rule's file marks it `Revoked`. It grants nothing
 - **previously revoked**: the key holds a tombstone, or the text matches one the user revoked before accepting
-  another version. A revert, an old branch, or a worktree that restores revoked or
-  wider text matches no live entry, so git history cannot restore authority
+  another version. A revert, an old branch, or a worktree that restores revoked or wider text matches no live entry,
+  so git history cannot restore authority
 - **past its revisit date**: the rule is accepted, and today is on or after its revisit date
 
 ### Offers
@@ -516,7 +541,8 @@ ledger. The startup report lists every rule hook, and the user may ask for the l
 
 A decision made by rule, and each question a "When to Ask" class skipped, is shown to the user. The guardian's next
 message carries one line for each decision not yet shown, from the ledger. It names the request, the rule ID or the skip
-class, what was decided, and the commit. Then it marks the decision as shown. A new session's startup report counts as a
+class, what was decided, and the commit. Then it marks each of those decisions as shown, by setting its own marker to
+the date. A new session's startup report counts as a
 next message.
 
 The user may ask for a digest of every decision since the last one shown, or since a date. The digest reads the archive

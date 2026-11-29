@@ -118,11 +118,15 @@ best guess, then follow these steps.
    checks without the pinned choice. When the milestone's own tests need the
    choice, those tests ride in the patch with the dependent work. The tree
    alone then has nothing that needs it.
-2. Do not apply the pinned edit to the tree. Write it as a patch instead, with
-   `git diff` against the tree you leave, one patch per pinned choice per repo.
-   A pinned choice that touches the code repo and a separate specs repo gets
-   one patch for each. Put every patch file in a temporary directory
-   outside both repos, and name each path in your report.
+2. Do not apply the pinned edit to the tree. Write it as a patch instead, one
+   patch per pinned choice per repo. A pinned choice that touches the code repo
+   and a separate specs repo gets one patch for each. Put every patch file in a
+   temporary directory outside both repos, and name each path in your report.
+   Diff each patch against the tree plus every earlier patch, never against the
+   tree alone. A second patch diffed against the bare tree fails to apply once
+   the first is in. Plain `git diff` also leaves out a new file. Mark each new
+   file with `git add -N` before the diff, and undo it with `git reset -q -- <path>`
+   afterward. Leave no index change behind.
 3. Put work that depends on the pinned choice in its patch, tests included. The
    commit before it then builds and passes without it.
 4. Say when one patch depends on another, and name the order they apply in.

@@ -1,11 +1,15 @@
 """Tests for guardian_rules.py. Run: uv run --with pytest pytest claude/scripts
 
 Each test runs the script as a subprocess against real temporary git repos, since its callers use
-it that way. Expected hashes come from hashlib and a regex in this file, not from the script.
+it that way. The repos are real because the contracts are discovery across tracked, untracked,
+submodule, and symlinked layouts, and no cheaper layer proves them. That cost is justified under the
+value gate in practices/testing.md. Each test builds its own repos, which keeps tests isolated.
+Expected hashes come from hashlib and a regex in this file, not from the script.
 """
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -984,3 +988,28 @@ def test_excluded_files_match_whatever_the_case_and_through_a_symlink(tmp_path: 
         assert [c["path"] for c in result["candidates"] if c["excluded"]] == [rel], rel
 
     assert covers(env, repo, (repo, "src/plain.py"))["decidable"] is True
+
+
+def test_every_option_a_subcommand_takes_appears_in_its_usage_line() -> None:
+    doc_lines = (ast.get_docstring(ast.parse(SCRIPT.read_text()), clean=False) or "").splitlines()
+
+    usage: dict[str, str] = {}
+    current = ""
+    for line in doc_lines:
+        match = re.match(r"    python3 guardian_rules\.py (\w+)", line)
+        if match:
+            current = match.group(1)
+            usage[current] = line
+        elif current and line.startswith("        "):
+            usage[current] += " " + line.strip()
+        else:
+            current = ""
+
+    for command in ("scan", "status", "covers", "pins", "hash", "accept", "update", "revoke"):
+        help_text = subprocess.run(
+            [sys.executable, str(SCRIPT), command, "--help"], capture_output=True, text=True, check=True,
+        ).stdout
+        flags = set(re.findall(r"--[a-z][a-z-]*", help_text)) - {"--help"}
+        missing = {flag for flag in flags if flag not in usage[command]}
+
+        assert not missing, f"{command} takes {sorted(missing)}, which its usage line omits"

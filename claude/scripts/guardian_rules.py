@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Find a guardian's guidance files, classify their rules, and keep the acceptance record.
 
-    python3 guardian_rules.py scan DOMAIN_NAME [--extra PATH ...] < domain.json
-    python3 guardian_rules.py status DOMAIN_NAME [--extra PATH ...] [--today DATE] < domain.json
-    python3 guardian_rules.py covers DOMAIN_NAME --path CHECKOUT REL ... [--rule CHECKOUT FILE ID ...] [--fallback] < domain.json
-    python3 guardian_rules.py pins DOMAIN_NAME [--out PATH] < domain.json
+    python3 guardian_rules.py scan DOMAIN_NAME [--extra PATH ...] [--state-dir DIR] [--today DATE] < domain.json
+    python3 guardian_rules.py status DOMAIN_NAME [--extra PATH ...] [--state-dir DIR] [--today DATE] < domain.json
+    python3 guardian_rules.py covers DOMAIN_NAME --path CHECKOUT REL ... [--rule CHECKOUT FILE ID ...]
+        [--extra PATH ...] [--state-dir DIR] [--today DATE] [--fallback] < domain.json
+    python3 guardian_rules.py pins DOMAIN_NAME [--extra PATH ...] [--state-dir DIR] [--today DATE] [--out PATH] < domain.json
     python3 guardian_rules.py hash [--normalization NAME] < rule-text
-    python3 guardian_rules.py accept DOMAIN_NAME --checkout DIR --file REL --rule ID [--precedent P ...] < domain.json
-    python3 guardian_rules.py update DOMAIN_NAME --checkout DIR --file REL --rule ID < domain.json
-    python3 guardian_rules.py revoke DOMAIN_NAME --checkout DIR --file REL --rule ID < domain.json
+    python3 guardian_rules.py accept DOMAIN_NAME --checkout DIR --file REL --rule ID [--precedent P ...] [--offer ID]
+        [--state-dir DIR] [--today DATE] < domain.json
+    python3 guardian_rules.py update DOMAIN_NAME --checkout DIR --file REL --rule ID [--precedent P ...] [--offer ID]
+        [--state-dir DIR] [--today DATE] < domain.json
+    python3 guardian_rules.py revoke DOMAIN_NAME --checkout DIR --file REL --rule ID [--state-dir DIR] [--today DATE] < domain.json
 
 The domain arrives on stdin as JSON, as `guardian_hooks.py start` takes it. Only `checkout` and
 `scopes` of each entry matter here. The prose in project-management/guardian.md "Guidance Files"
@@ -29,10 +32,9 @@ it is malformed.
 names a checkout of the domain and a path inside it that a candidate fix touches. A rule counts
 only when it is accepted, active, and its verdict is `choose`. Active means its revisit date has
 not come. A rule past its date only informs. It never blocks, and `notes` names it when its globs
-match a path. The result is decidable only when one such rule covers every path in each checkout, no
-path is a guidance file or a file that defines the guardian's authority, by name in any case or
-through a symlink, no binding pin matches a
-path, and the ledger is not in the scratchpad fallback. With --fallback, rules only inform. A fix
+match a path. The result is decidable only when one such rule covers every path in each checkout. No
+path may be a guidance file or a file that defines the guardian's authority, by name in any case or
+through a symlink. No binding pin may match a path. The ledger must not be in the scratchpad fallback. With --fallback, rules only inform. A fix
 across checkouts needs a covering rule in each, all from one offer and sharing a precedent. The
 caller compares the verdicts' prose. A joint decision is expedient only when every rule is. With
 --rule, only the named rules count. Globs use `*` within a directory, `**` across directories, `?`
