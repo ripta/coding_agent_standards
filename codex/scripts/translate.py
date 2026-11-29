@@ -529,9 +529,9 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
-        ("""   "When to stop" says. Do not
+        (""""A pinned choice" section says. Do not
    re-enter plan mode, and do not present a plan for approval.""",
-         """   "When to stop" says. Include the implementer reference and approved
+         """"A pinned choice" section says. Include the implementer reference and approved
    run scope. Do not request another milestone plan approval."""),
         ("""(`coding-standards:adr-impact`) on the working-tree diff,""",
          """with the bundled ADR instructions on the working-tree diff,"""),

@@ -335,10 +335,9 @@ For each milestone picked:
    submodule the milestone changes, the plan's section for this milestone, the
    local checks, the session report path, the run's notes, and the pin list.
    Name the check scope the plan picked for this milestone, and the paths it
-   assumed. Tell it to run that scope and not to choose one. Tell it to
-   write a test that verifies each fix.
-   Tell it to deliver a pinned choice it did not foresee as a patch, as its
-   "When to stop" says. Do not
+   assumed. Tell it to run that scope and not to choose one. Tell it to write
+   a test that verifies each fix. Tell it to deliver a pinned choice it did
+   not foresee as a patch, as its "A pinned choice" section says. Do not
    re-enter plan mode, and do not present a plan for approval.
 
 3. Read its report. If it reports a blocker, check it against section 5. A
