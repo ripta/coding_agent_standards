@@ -267,9 +267,9 @@ change from the size of the task, the time it would take, or the tone of the con
 
 The narrowest one that applies wins: a session over a guardian rule, a guardian rule over a document, and a document
 over a project. The order follows where each source applies. A guardian rule applies only in a guardian session, and
-only to questions inside its scope. A document applies to all work driven by it. Name the source whenever
-you apply one, in the option's description and in every critic or judge brief. A subagent cannot see the session, and
-may not read the project's instructions.
+only to questions inside its scope. A document applies to all work driven by it. Name the source whenever you apply one,
+in the option's description and in every critic or judge brief. A subagent cannot see the session, and may not read the
+project's instructions.
 
 A project's ranking applies as the project states it. Under an expedient override from a document, a session, or a
 guardian rule, rank implementation cost second, above robustness and maintainability. Correctness stays first: an

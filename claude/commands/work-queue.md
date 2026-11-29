@@ -69,10 +69,10 @@ create or switch branches. Never act on an edit this run did not make.
 
 ## Pins from a guardian
 
-A guardian that starts a run may pass `--pins <path>`. The file is a JSON array
-of pins, each `{rule_id, file, checkout, topic, paths}`. The guardian writes it
-with `guardian_rules.py pins`, as `project-management/guardian.md` gives the call. A pin is a topic the user reserved
-for themselves, with path globs relative to its checkout.
+A guardian that starts a run may pass `--pins <path>`. The file is a JSON array of pins, each
+`{rule_id, file, checkout, topic, paths}`. The guardian writes it with `guardian_rules.py pins`, as
+`project-management/guardian.md` gives the call. A pin is a topic the user reserved for themselves, with path globs
+relative to its checkout.
 
 A pin applies only to paths inside its own `checkout`, taken relative to that
 checkout's root. A path in another checkout, or a path outside every checkout,

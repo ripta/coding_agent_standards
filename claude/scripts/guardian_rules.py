@@ -29,16 +29,17 @@ has come reports past_revisit. A rule that reads as "always ask the user" report
 it is malformed.
 
 `covers` answers whether accepted rules let the guardian decide a fix without asking. Each --path
-names a checkout of the domain and a path inside it that a candidate fix touches. A rule counts
-only when it is accepted, active, and its verdict is `choose`. Active means its revisit date has
-not come. A rule past its date only informs. It never blocks, and `notes` names it when its globs
-match a path. The result is decidable only when one such rule covers every path in each checkout. No
-path may be a guidance file or a file that defines the guardian's authority, by name in any case or
-through a symlink. No binding pin may match a path. The ledger must not be in the scratchpad fallback. With --fallback, rules only inform. A fix
-across checkouts needs a covering rule in each, all from one offer and sharing a precedent. The
-caller compares the verdicts' prose. A joint decision is expedient only when every rule is. With
---rule, only the named rules count. Globs use `*` within a directory, `**` across directories, `?`
-for one character, and a trailing `/` for everything beneath.
+names a checkout of the domain and a path inside it that a candidate fix touches. A rule counts only
+when it is accepted, active, and its verdict is `choose`. Active means its revisit date has not
+come. A rule past its date only informs. It never blocks, and `notes` names it when its globs match
+a path. The result is decidable only when one such rule covers every path in each checkout. No path
+may be a guidance file or a file that defines the guardian's authority, by name in any case or
+through a symlink. No binding pin may match a path. The ledger must not be in the scratchpad
+fallback. With --fallback, rules only inform. A fix across checkouts needs a covering rule in each,
+all from one offer and sharing a precedent. The caller compares the verdicts' prose. A joint
+decision is expedient only when every rule is. With --rule, only the named rules count. Globs use
+`*` within a directory, `**` across directories, `?` for one character, and a trailing `/` for
+everything beneath.
 
 `pins` lists every binding "always ask the user" rule as `{rule_id, file, checkout, topic, paths}`.
 With --out it writes that JSON array atomically for a `/work-queue` run. Otherwise it prints it. A

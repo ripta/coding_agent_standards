@@ -234,10 +234,10 @@ line carries its own shown marker.
 
 The `Rules applied` field names each rule the guardian applied, by ID and its guidance file's path relative to its
 checkout, with what it decided. It reads `none` when no rule decided anything. Several rules make an indented list,
-one line per decision, each with its own shown marker. A decision under an expedient rule also
-names the complete option it gave up, such as `quick-docs (docs/guidance.md): took the requestor's wording; gave up:
-rewriting the paragraph`. A decision made by rule across checkouts names every rule in it. The same field records the
-outcome the user picked for a rule past its revisit date, such as `extended` or `abandoned`, with the rule's ID.
+one line per decision, each with its own shown marker. A decision under an expedient rule also names the complete
+option it gave up, such as `quick-docs (docs/guidance.md): took the requestor's wording; gave up: rewriting the
+paragraph`. A decision made by rule across checkouts names every rule in it. The same field records the outcome the user
+picked for a rule past its revisit date, such as `extended` or `abandoned`, with the rule's ID.
 
 Each decision ends with a shown marker, `(shown: no)` until a message to the user has shown that decision. Then the
 marker reads `(shown: <date>)`. The decisions are every line of `Rules applied`, and a skipped question on the
@@ -542,8 +542,7 @@ ledger. The startup report lists every rule hook, and the user may ask for the l
 A decision made by rule, and each question a "When to Ask" class skipped, is shown to the user. The guardian's next
 message carries one line for each decision not yet shown, from the ledger. It names the request, the rule ID or the skip
 class, what was decided, and the commit. Then it marks each of those decisions as shown, by setting its own marker to
-the date. A new session's startup report counts as a
-next message.
+the date. A new session's startup report counts as a next message.
 
 The user may ask for a digest of every decision since the last one shown, or since a date. The digest reads the archive
 too.
