@@ -51,6 +51,7 @@ Standards for each language/framework covering naming, project structure, error 
 - **CSS** (`css.md`) -- cascade layers, reset, logical properties, OKLCH tokens, fluid type and space, layout patterns
 - **Svelte** (`svelte.md`) -- SvelteKit, Svelte 5 runes, Tailwind, protobuf RPC
 - **TypeScript** (`typescript.md`) -- strict tsconfig, ESM, Biome for format and lint, pnpm
+- **JavaScript** (`javascript.md`) -- no build step, ESM, JSDoc checked by `tsc`, `node:test`, Biome, pnpm
 - **Phaser** (`phaser.md`) -- scenes, pooling, atlases, isometric projection
 - **PixiJS** (`pixijs.md`) -- v8 application setup, scene graph, ticker, asset bundles
 - **Protocol Buffers** (`protobuf.md`) -- file layout, naming, schema evolution, field numbering, buf-based code
@@ -66,6 +67,7 @@ Cross-cutting concerns that apply regardless of language:
 - **Code Review** -- review priorities, submission checklist
 - **Security** -- input validation, parameterized queries, secret management
 - **Makefiles** -- help target, per-target `.PHONY`, common target vocabulary
+- **Cloudflare Workers** -- entry module, config, bindings, secrets, limits, D1 migrations, testing
 - **Game Simulation** -- fixed timestep, sim/render split, determinism, offline replay
 - **UI Design** -- hierarchy, typography, contrast, forms, view states, keyboard and focus, WCAG 2.2 AA baseline
 - **Web UI** -- semantic HTML, ARIA, live regions, responsive layout, axe checks
@@ -110,7 +112,8 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   and replies to review threads for `merge-fix-loop`; `dependabot_sweep.py`, which inventories, verifies, and buckets an
   owner's dependabot PRs for `dependabot-sweep`; `batch_plan.py`, which checks that `land-branch`'s batches rebuild
   the branch they came from; `land_batch.py`, which runs the steps of landing one `land-branch` batch and keeps its
-  run file; `update_profile.py`, which edits a project's profile imports for `update-profile`; and
+  run file; `ci_metrics.py collect`, which collects how PRs iterate through CI on GitHub Actions into JSONL tables;
+  `update_profile.py`, which edits a project's profile imports for `update-profile`; and
   `standards_imports.py`, the parser it uses, which `check-setup.sh` reuses through its `check` command
 - **Skills** (`skills/`) -- specialized agents for code review, testing, linting, Makefile maintenance, releases,
   proposals, landing a branch through PRs (`land-branch`), driving one PR to merged (`merge-fix-loop`), sweeping an
@@ -268,6 +271,8 @@ relevant language and practice standards:
 | `common-lisp-project` | Common Lisp projects on SBCL |
 | `racket-project` | Racket projects |
 | `svelte-app` | Svelte/SvelteKit apps |
+| `js-project` | JavaScript with no build step, type-checked from JSDoc |
+| `js-worker` | `js-project` plus Cloudflare Workers |
 | `ts-game` | Browser games in TypeScript, engine-agnostic base |
 | `ts-phaser-game` | `ts-game` plus Phaser |
 | `ts-pixi-game` | `ts-game` plus PixiJS |
