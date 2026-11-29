@@ -163,9 +163,14 @@ gated, and the run says so.
 The first-try factor is the last condition in that list. Above the project's first-try failure threshold, no suite
 counts as gated, so a suite above the cheap threshold is not left to CI.
 
-A first try is the first attempt of a code PR's first CI run on its first head SHA. It fails when a required check
-concluded `failure` or `timed_out`. Until a project states a threshold or the run has data, the factor does not apply.
-Missing data is not read as CI being absent. The approval or the report says when the factor was skipped, and why.
+A first try is attempt 1 of every `pull_request` and `pull_request_target` run on a code PR's first head SHA. A fork
+PR's `action_required` attempt does not count, so the approved attempt 2 is that run's first try. A first try fails
+when a required check those attempts produced concluded `failure` or `timed_out`. A cancelled or unmeasured first try is
+left out of the rate. So is a failed one whose SHA later passed. The window is the last 50 merged code PRs within 90
+days.
+
+Until a project states a threshold and the run has data, the factor does not apply. Missing data is not read as CI
+being absent. The approval or the report says when the factor was skipped, and why.
 
 In a submodule or polyrepo layout, the run reads the protection and the map of the repo that owns the changed paths.
 
