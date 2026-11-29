@@ -1,23 +1,27 @@
-# `pr_watch.py preflight` may report a non-admin's unreadable classic protection as no protection
+# `pr_watch.py preflight` reports a non-admin's unreadable classic protection as no protection
 
 **Status:** open
 
-**Validation:** not confirmed. Found by reading the code during a design review. Confirming it needs an authenticated
-`gh` call, as a user without admin rights, against a repo with classic branch protection.
+**Validation:** confirmed 2026-11-29. On `cli/cli`, whose default branch `trunk` is protected with 3 required status
+check contexts, `gh api repos/cli/cli/branches/trunk/protection` as a signed-in non-admin returns `404 Not Found`. The
+same user's `gh api repos/cli/cli/branches/trunk` returns `protected: true` and the required checks. So GitHub answers a
+non-admin with 404, and `preflight` reads that as no classic protection.
 
 ## Observed
 
-Suspected: for a user without admin rights on the base repo, `preflight` may report no classic protection and an empty
+For a user without admin rights on the base repo, `preflight` reports no classic protection and an empty
 `protection_unreadable` list. Callers then treat the base as having no required checks from classic protection.
 `merge-fix-loop` and `land-branch` would wait on the wrong set of checks.
 
 ## Cause
 
-`claude/scripts/pr_watch.py` lines 879-885 read `repos/{slug}/branches/{base}/protection`. A 404 or `Not Found` error
-counts as "no classic protection", and any other error is recorded as unreadable. If GitHub answers a signed-in
-non-admin with 404 rather than 403, "not readable" and "not protected" become the same answer.
+`read_protection` in `claude/scripts/pr_watch.py`, called by `preflight` with the `/protection` source, reads
+`repos/{slug}/branches/{base}/protection`. A 404 or `Not Found` error
+counts as "no classic protection", and any other error is recorded as unreadable. GitHub answers a signed-in
+non-admin with 404 rather than 403, so "not readable" and "not protected" become the same answer.
 
-`dependabot_sweep.base_protection` at `claude/scripts/dependabot_sweep.py` lines 275-279 uses the same 404 test.
+`dependabot_sweep.base_protection` reads the same source through `read_protection`, so it shares the 404 test.
+`read_protection` can already read the branch endpoint instead, where a 404 counts as unreadable.
 
 ## Repro
 
@@ -26,8 +30,8 @@ non-admin with 404 rather than 403, "not readable" and "not protected" become th
 2. Run `gh api repos/<owner>/<repo>/branches/<base>/protection`, and note the status code.
 3. Run `python3 claude/scripts/pr_watch.py preflight --repo <owner>/<repo>`.
 
-Expected: `protection` holds the required checks, or `protection_unreadable` names branch protection. Actual, if the
-bug holds: step 2 returns 404, and `protection` lacks the classic required checks with nothing marked unreadable.
+Expected: `protection` holds the required checks, or `protection_unreadable` names branch protection. Actual: step 2
+returns 404, and `protection` lacks the classic required checks with nothing marked unreadable.
 
 ## Fix
 
