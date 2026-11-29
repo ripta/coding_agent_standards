@@ -981,14 +981,18 @@ PARENT_REPO = {**FORK_REPO, "nameWithOwner": "acme/widget", "viewerPermission": 
                "parent": None}
 
 
+API_CALLS: list = []
+
+
 def _target_preflight(monkeypatch, tmp_path, remotes, gh_picks, *, resolved=None, saved=None, fetch_error=None,
-                      key="github.com/someone/widget"):
+                      key="github.com/someone/widget", read_only=False):
     """Run preflight in a checkout with `remotes`, where gh's own pick is `gh_picks`.
 
     `saved` is the PR target saved under `key`. Returns the report, the gh set-default calls, and
     the remote URLs after the run. `git fetch` is faked, since the URLs point nowhere.
     """
     import subprocess
+    API_CALLS.clear()
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
@@ -1013,6 +1017,7 @@ def _target_preflight(monkeypatch, tmp_path, remotes, gh_picks, *, resolved=None
         return ""
 
     def fake_gh_json(args):
+        API_CALLS.append(args)
         if args == ["api", "repos/someone/widget"]:
             return {"parent": {"full_name": "acme/widget"}, "permissions": {"push": True}}
         if args in (["api", "repos/acme/widget"], ["api", "repos/other/thing"]):
@@ -1030,7 +1035,7 @@ def _target_preflight(monkeypatch, tmp_path, remotes, gh_picks, *, resolved=None
     monkeypatch.setattr(pr_watch, "gh_json", fake_gh_json)
     monkeypatch.setattr(pr_watch, "git_change", fake_change)
     monkeypatch.setattr(pr_watch, "graphql", lambda query, owner, name: {"repository": repos[f"{owner}/{name}"]})
-    report = pr_watch.preflight("main")
+    report = pr_watch.preflight("main", read_only=read_only)
     return report, defaults, pr_watch.git_remotes(checkout)[0]
 
 
@@ -1277,3 +1282,53 @@ def test_cloud_build_probes_the_branch_it_is_given(monkeypatch):
     _fake_cloud(monkeypatch, {"sha1": [_cb_run()]},
                 {"name": "t", "developerConnectEventConfig": {"pullRequest": {"branch": "^agent/"}}})
     assert pr_watch.cloud_build_verdict("o/r", "main", [], "me.agent.topic.batch")["answer"] == "no"
+
+
+def test_read_only_preflight_leaves_a_lone_fork_without_an_upstream_remote(monkeypatch, tmp_path):
+    """Catches a read-only preflight that still adds and fetches `upstream` in a fork checkout.
+
+    It cannot show that the protection read is unchanged by the flag. Other tests cover that read.
+    """
+    report, defaults, urls = _target_preflight(monkeypatch, tmp_path, LONE, "someone/widget", saved="parent",
+                                               read_only=True)
+
+    assert urls == LONE
+    assert defaults == []
+    assert report["pr_target"]["changed"] == []
+    assert report["pr_target"]["target"] == "parent"
+    assert report["repo"]["nameWithOwner"] == "acme/widget"
+    assert len(report["needs"]) == 1
+    assert "no git remote points at acme/widget" in report["needs"][0]
+    assert "git remote add upstream git@github.com:acme/widget.git" in report["needs"][0]
+
+
+def test_read_only_preflight_reports_the_set_default_it_skipped(monkeypatch, tmp_path):
+    """Catches a read-only preflight that runs `gh repo set-default`, or skips it without saying so."""
+    report, defaults, urls = _target_preflight(monkeypatch, tmp_path, BOTH, "acme/widget", saved="fork",
+                                               read_only=True)
+
+    assert defaults == []
+    assert urls == BOTH
+    assert report["pr_target"]["changed"] == []
+    assert report["repo"]["nameWithOwner"] == "someone/widget"
+    assert len(report["needs"]) == 1
+    assert "gh repo set-default github.com/someone/widget" in report["needs"][0]
+
+
+def test_read_only_preflight_still_reads_protection_of_the_settled_repo(monkeypatch, tmp_path):
+    """Catches a read-only mode that skips the protection read the heuristic exists to make."""
+    report, _, _ = _target_preflight(monkeypatch, tmp_path, LONE, "someone/widget", saved="parent", read_only=True)
+
+    assert report["base"] == "main"
+    assert report["protection_unreadable"] == []
+    assert ["api", "repos/acme/widget/rules/branches/main"] in API_CALLS
+    assert ["api", "repos/someone/widget/rules/branches/main"] not in API_CALLS
+
+
+def test_read_only_flag_reaches_preflight(monkeypatch):
+    """Catches a `--read-only` flag the parser accepts but the subcommand never passes on."""
+    seen = {}
+    monkeypatch.setattr(pr_watch, "preflight", lambda base, repo=None, prefix=None, read_only=False:
+                        seen.update(read_only=read_only) or {})
+    assert pr_watch.main(["pr_watch.py", "preflight", "--read-only"]) == 0
+    assert seen == {"read_only": True}

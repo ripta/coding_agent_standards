@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Watch GitHub pull requests for CI results and review activity, and act on review threads.
 
-    python3 pr_watch.py [--repo OWNER/NAME] preflight [--base BRANCH] [--branch-prefix PREFIX]
+    python3 pr_watch.py [--repo OWNER/NAME] preflight [--base BRANCH] [--branch-prefix PREFIX] [--read-only]
     python3 pr_watch.py snapshot --pr N
     python3 pr_watch.py watch --pr N [--pr M ...] --state FILE --timeout SECONDS
     python3 pr_watch.py threads --pr N
@@ -31,7 +31,10 @@ In a fork checkout, `preflight` settles which repo PRs land in from the fork's s
 ~/.config/coding_agent_standards/pr-targets.json, or from `gh repo set-default`. It then makes the
 checkout agree, so later gh calls resolve the same repo: it adds and fetches an `upstream` remote
 for a parent no remote holds, and runs `gh repo set-default`. It reports what it changed in
-`pr_target.changed`.
+`pr_target.changed`. With `--read-only`, `preflight` changes nothing in the checkout. It adds no
+remote, fetches nothing, and runs no `gh repo set-default`. Each change it would have made goes in
+`needs` instead, `pr_target.changed` stays empty, and the protection read is the same. Callers that
+only read protection, such as a risk check, pass it.
 
 `gh` reads its credentials from ~/.config/gh, which a sandboxed shell cannot read, so run this
 script through cg or with the sandbox disabled.
@@ -943,12 +946,14 @@ def fork_facts(urls: dict[str, str], resolved: str | None, push_default: str | N
             "key": repo_key(urls[fork_remote]) or f"github.com/{fork}"}
 
 
-def settle_pr_target(cwd: Path, repo: dict[str, Any],
-                     lookup: Callable[[str], dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None, list[str]]:
+def settle_pr_target(cwd: Path, repo: dict[str, Any], lookup: Callable[[str], dict[str, Any]],
+                     read_only: bool = False) -> tuple[dict[str, Any] | None, str | None, list[str]]:
     """Choose the repo a fork checkout's PRs land in, and make the checkout's gh default agree.
 
     Returns the `pr_target` report, the settled repo's slug or None when it stays unsettled, and
     the needs. The changes are local and reversible: an `upstream` remote and gh's default repo.
+    With `read_only`, nothing changes. Each change goes in the needs, and the settled repo is still
+    returned so the caller reads the right repo's protection.
     """
     urls, resolved, push_default = git_remotes(cwd)
     facts = fork_facts(urls, resolved, push_default, repo, lookup)
@@ -978,6 +983,8 @@ def settle_pr_target(cwd: Path, repo: dict[str, Any],
         if url is None:
             return report, None, [f"PRs land in {parent}, which no remote here holds, and its URL cannot be "
                                   f"derived from {urls[facts['fork_remote']]}. Add a remote for it, then rerun."]
+        if read_only:
+            return report, want, []
         error = git_change(cwd, "remote", "add", "upstream", url)
         if error:
             return report, None, [f"adding remote upstream for {parent} failed: {error}"]
@@ -993,6 +1000,9 @@ def settle_pr_target(cwd: Path, repo: dict[str, Any],
     if facts["explicit"] != target:
         name = pick_mainline(holders, resolved)
         default = repo_key(urls[name]) or want
+        if read_only:
+            return report, want, [f"gh's default repo is not {want}. Run `gh repo set-default {default}`, "
+                                  f"then rerun preflight without --read-only."]
         try:
             gh(["repo", "set-default", default])
         except GhError as e:
@@ -1002,7 +1012,7 @@ def settle_pr_target(cwd: Path, repo: dict[str, Any],
 
 
 def preflight(base: str | None, repo_override: str | None = None,
-              branch_prefix: str | None = None) -> dict[str, Any]:
+              branch_prefix: str | None = None, read_only: bool = False) -> dict[str, Any]:
     report: dict[str, Any] = {"needs": []}
     try:
         gh(["auth", "status"])
@@ -1025,7 +1035,7 @@ def preflight(base: str | None, repo_override: str | None = None,
     settled: str | None = repo["nameWithOwner"]
     report["pr_target"] = None
     if not repo_override:
-        report["pr_target"], settled, target_needs = settle_pr_target(Path.cwd(), repo, lookup)
+        report["pr_target"], settled, target_needs = settle_pr_target(Path.cwd(), repo, lookup, read_only)
         report["needs"] += target_needs
         if settled and settled.lower() != repo["nameWithOwner"].lower():
             owner, name = settled.split("/")
@@ -1307,6 +1317,9 @@ def main(argv: list[str]) -> int:
     p.add_argument("--base", help="branch the PRs target; defaults to the repo's default branch")
     p.add_argument("--branch-prefix", help="prefix for agent-owned branches, ending in its separator; "
                                            "defaults to the repo's entry in branches.json, else agent/")
+    p.add_argument("--read-only", action="store_true",
+                   help="change nothing in the checkout: no upstream remote, no fetch, no gh repo set-default; "
+                        "report each skipped change in needs")
 
     p = sub.add_parser("snapshot", help="print one PR's state, checks, and unresolved thread count")
     p.add_argument("--pr", type=int, required=True)
@@ -1360,7 +1373,7 @@ def main(argv: list[str]) -> int:
 
     try:
         if args.command == "preflight":
-            emit(preflight(args.base, args.repo, args.branch_prefix))
+            emit(preflight(args.base, args.repo, args.branch_prefix, args.read_only))
         elif args.command in ("snapshot", "threads", "failures"):
             pr = fetch_pr(*repo_slug(args.repo), args.pr)
             if args.command == "snapshot":

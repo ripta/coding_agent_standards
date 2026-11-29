@@ -443,6 +443,33 @@ def test_bug_files_use_bug_statuses(path: Path) -> None:
     assert status.group(1) in tracking_vocabulary("Bugs")
 
 
+# -- the check scope section ----------------------------------------------------------------
+#
+# `practices/testing.md` holds the risk heuristic that picks how much of a suite to run. A file
+# that tells a run to check its work points there, so no file keeps a fixed "run everything" rule.
+# The list holds the files that point there so far. It is a list of paths, and each caller added
+# later joins it.
+
+CHECK_SCOPE_HEADING = "Choosing the Check Scope"
+CHECK_SCOPE_CALLERS = (
+    "practices/code-review.md",
+    "practices/testing.md",
+)
+
+
+def test_the_check_scope_section_exists() -> None:
+    headings = [
+        line for line in (CLAUDE / "practices" / "testing.md").read_text().splitlines() if line.startswith("#")
+    ]
+    assert any(line.lstrip("# ") == CHECK_SCOPE_HEADING for line in headings)
+
+
+@pytest.mark.parametrize("caller", CHECK_SCOPE_CALLERS)
+def test_check_scope_callers_name_the_section(caller: str) -> None:
+    text = " ".join((CLAUDE / caller).read_text().split())
+    assert f'"{CHECK_SCOPE_HEADING}"' in text, f"{caller} does not name the section {CHECK_SCOPE_HEADING!r}"
+
+
 # -- workaround markers ---------------------------------------------------------------------
 
 MARKER = re.compile(r"<!-- Workaround for (bugs/[^ ]+\.md)")
