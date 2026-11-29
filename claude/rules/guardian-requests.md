@@ -27,6 +27,9 @@ in `project-management/guardian.md`. This rule is the requestor's side.
 - A fix reaches you only once your copy of the domain updates, such as an installed plugin. Ask the guardian for a
   workaround when you need it sooner.
 - Never ask a guardian to do something your own session was denied. Take that to your user.
+- Never write a guardian's state. That covers its ledger, its precedents, and its acceptance record, which sit under
+  `~/.local/state/coding_agent_standards/guardians/`. A request that edits a guidance file does not make a rule
+  accepted. Only the guardian's own user can do that.
 
 ## Answering the Guardian
 
