@@ -207,6 +207,10 @@ Start a `design-critic` agent.
 --->
 Start a `coding-standards/design-critic` subagent.
 ===
+Otherwise start a fresh `design-critic` agent for the reach check.
+--->
+Otherwise start a fresh `coding-standards/design-critic` subagent for the reach check.
+===
 to `bug-sweep-run.md` in the session's scratchpad.
 --->
 to `bug-sweep-run.md` under `$TMPDIR`.
@@ -222,6 +226,10 @@ rewrite "$OUT/skills/bug-triage/SKILL.md" <<'EOF2'
 the `bug-sweep` skill is the caller.
 --->
 the `/bug-sweep` command is the caller.
+===
+Otherwise start a fresh `design-critic` agent for the reach check.
+--->
+Otherwise start a fresh `coding-standards/design-critic` subagent for the reach check.
 EOF2
 
 rewrite "$OUT/skills/session-report/SKILL.md" <<'EOF2'

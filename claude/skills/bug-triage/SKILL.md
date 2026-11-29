@@ -9,7 +9,7 @@ description: |
   a bug file is already closed. Works one bug per run.
 argument-hint: "[unattended [fix] <bug file> [build command]]"
 model: sonnet
-allowed-tools: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion
+allowed-tools: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion, Agent, mcp__cg__cg_run, mcp__cg__cg_run_many, mcp__cg__cg_stats
 ---
 
 You verify and triage one bug per invocation, starting from the oldest open one. Work a single bug, take the matching
@@ -49,7 +49,8 @@ Do all of this before any question.
 3. **Build and test commands.** Read the project's `CLAUDE.md`, `AGENTS.md`, and the component's `Makefile`. That is the
    one nearest at or above the component's root, the parent of its `spec/` or `docs/` directory, per the same rule. Find
    how to build the project, how to run one test or one suite, and how to regenerate golden files if the project has
-   them.
+   them. Also read the project's suite map and any check rule it states, per "Choosing the Check Scope" in
+   `practices/testing.md` of the coding standards repo. Fix now, below, needs them.
 4. **Test layout.** List the test directories and note how a regression test is shaped here, such as a test function
    in a `_test` file, or an input file with golden sidecars.
 5. **Proposals.** Find the proposals directory, its index, and the project's proposal prefix, as the `new-proposal`
@@ -158,7 +159,10 @@ alone.
    `**Estimate:** small; no open design decisions`. Name each non-trivial decision when there is one.
 
 Then offer options in one AskUserQuestion call. Put the estimate and each decision's resolution in the question text,
-so the user can check your reasoning. The estimate picks which option comes first:
+so the user can check your reasoning. For Fix now, also put in the expected check list and its worst case, per
+"Output" in "Choosing the Check Scope" in `practices/testing.md` of the coding standards repo. Derive the list from the
+files the estimate says the fix touches. Give each suite its reason. The worst case is the full suite, its recorded
+cost, and each suite that needs the screen left alone. The estimate picks which option comes first:
 
 | Estimate                                     | First option (Recommended)                                   | Other options                        |
 |----------------------------------------------|--------------------------------------------------------------|--------------------------------------|
@@ -179,9 +183,16 @@ When Fix now carries one option per approach, rank the approaches by "Choosing O
      reason the bug describes. A test that passes before the fix does not cover the bug.
   2. Implement the fix, following the approach the bug records, the one you resolved as trivial, or the one the user
      picked.
-  3. Run the formatter, then the regression test, then the full test suite. Regenerate golden files only through the
-     project's update target.
-  4. Close the bug: status `fixed` with today's date, and a short fix note naming the files changed and the observable
+  3. Run the formatter, then the regression test. Regenerate golden files only through the project's update target.
+  4. Derive the check scope, per "Choosing the Check Scope" in `practices/testing.md` of the coding standards repo. Take
+     the actual changed files. Run the reach check, per "The reach check". When the project names globs, match the
+     changed files against them. Otherwise start a fresh `design-critic` agent for the reach check. Give it the
+     changed files, and do not tell it what verdict you expect. Build the list by "Building the list". Run at least
+     the list the user approved in the question. Run what the changed files add as well. Say what widened and why. Run
+     each suite as its own command through `cg_run` when it is available. Ask nothing new. A widening stays inside
+     the worst case the user saw. The run never takes the full suite on its own, unless the project's stated check rule
+     says so, or the list builds to it.
+  5. Close the bug: status `fixed` with today's date, and a short fix note naming the files changed and the observable
      behavior change. Set the index row to `fixed`.
 - **Open a proposal.** If the user accepts:
   1. Create a `draft` proposal following `${CLAUDE_SKILL_DIR}/../../project-management/proposals.md`. Use the next
@@ -229,14 +240,17 @@ analysis.
 
 A `fix-candidate` report lists each design decision and why it is trivial, and the files the fix would touch. The
 caller has the estimate checked. Then it may run you again as `unattended fix <bug file> [build command]`. In that run,
-skip Steps 2 through 4. Read the bug file and its estimate, then follow "Fix now" steps 1 through 4. Report one of
-these:
+skip Steps 2 through 4. Read the bug file and its estimate, then follow "Fix now" steps 1 through 3, and step 5. Skip
+step 4.
 
-- `fixed`: the regression test failed before the fix and passes after it, and the full suite passes. A failure among
-  the known-red tests the caller named does not count. List every file you changed.
+The caller owns the check that decides the commit. Run only the formatter and the regression test. Then name the tests
+the fix's changed files reach. They only add to the scoped set the caller builds. A wrong name costs time, never
+coverage. Report one of these:
+
+- `fixed`: the regression test failed before the fix and passes after it. List every file you changed, and the tests
+  they reach.
 - `test-did-not-fail`: the regression test passed on the unfixed code. Stop there. Write no fix.
-- `suite-failed`: the fix is in, but the regression test fails, or the full suite fails a test outside the known-red
-  ones. Name each failing test.
+- `suite-failed`: the fix is in, but the regression test fails. Name it.
 
 On `test-did-not-fail` and `suite-failed`, leave every edit in place for the caller to stash.
 

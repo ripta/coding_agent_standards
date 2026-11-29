@@ -739,10 +739,18 @@ relative paths against its directory."""),
         ("""Start a `design-critic` agent.""",
          """Start a fresh subagent with the role instructions at
    `${CLAUDE_PLUGIN_ROOT}/references/agents/design-critic.md`."""),
+        ("""Otherwise start a fresh `design-critic` agent for the reach check.""",
+         """Otherwise start a fresh subagent for the reach check, with the role instructions at
+        `${CLAUDE_PLUGIN_ROOT}/references/agents/design-critic.md`."""),
         ("""- This skill runs only when the user types `/bug-sweep`. Its frontmatter sets `disable-model-invocation: true`, so an
   autonomous run elsewhere cannot start it. Do not remove that field.""",
          """- This skill runs only when the user invokes it explicitly. Its `agents/openai.yaml` disallows implicit
   invocation, so an autonomous run elsewhere cannot start it."""),
+    ),
+    'bug-triage': (
+        ("""Otherwise start a fresh `design-critic` agent for the reach check.""",
+         """Otherwise start a fresh subagent for the reach check, with the role instructions at
+     `${CLAUDE_SKILL_DIR}/../../references/agents/design-critic.md`."""),
     ),
     'test-audit': (
         ("""Present every batch in one AskUserQuestion call, with `multiSelect`, so the user picks which to apply. Each option's

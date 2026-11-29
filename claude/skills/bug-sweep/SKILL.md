@@ -8,7 +8,7 @@ description: |
   on the user's behalf once the user approves the run.
 argument-hint: "[build command]"
 disable-model-invocation: true
-allowed-tools: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion, Agent, mcp__cg__cg_run, mcp__cg__cg_run_many
+allowed-tools: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion, Agent, mcp__cg__cg_run, mcp__cg__cg_run_many, mcp__cg__cg_stats
 ---
 
 You run `bug-triage` over every open bug, one bug at a time, until the list is done. Read
@@ -17,6 +17,10 @@ outcomes, sizes, and trivial decisions apply here. Its "Unattended outcomes" sec
 skills.
 
 This skill is the coordinator. Subagents triage and fix. You check their work, commit it, and roll back what fails.
+
+How much of the suite each check runs follows "Choosing the Check Scope" in `practices/testing.md` of the coding
+standards repo. The sections below name the subsections a step depends on. When the project states its own check rule,
+such as "run `make ci` before reporting work done", that rule wins, and every check below runs what it says.
 
 ## What the user authorizes by approving the run
 
@@ -63,7 +67,17 @@ bug stays open, but the run never picks it again.
 
 ## Step 3: Record the baseline
 
-Build the project, then run the full suite. Keep the result. It is the baseline every later check compares against.
+Look up each suite's cost, by "Where cost comes from". Read the project's suite map, and list the suites it does not
+name, by "The suite map". Before the baseline starts, say which suites need the screen left alone and how long each took
+before. The baseline holds the screen until it ends, and it runs before the user approves anything.
+
+Run the build as its own command, so its time stays out of every suite's cost. Then run the full suite as the
+baseline. Keep the result. Every later check compares against it.
+
+When a suite's cost is unknown, split the baseline. Run each suite the map names as its own `cg_run` command, so its
+duration enters `cg` history. Also run every suite the map does not name, so the split baseline still covers everything
+the full suite does. When `cg_run` is not available, run the full suite as one command and keep its time for the
+report, as "Where cost comes from" says. When the project has no map, run the full suite as one command.
 
 A red baseline is a bug, and fixing bugs is what the run is for. Do not stop for it. Work it first:
 
@@ -75,19 +89,34 @@ A red baseline is a bug, and fixing bugs is what the run is for. Do not stop for
 3. Move the matched bugs and the drafted ones to the front of the list, in date order. They run before every other
    bug, since a fix to one of the others cannot be judged while the suite is red.
 
-After each of these bugs, run the full suite again and take the result as the new baseline. A red bug that ends in
-anything but a landed fix leaves its failing tests in the baseline. Record them as the known-red tests in the run file.
-From then on a check passes when the suite fails only those tests. A fix may never add a failure.
+After each of these bugs, run the scoped list for its changed files, as Step 5 builds it. The list always includes
+the baseline failures that bug matched. Compare the result with the baseline, and take it as the new baseline for
+those tests.
+
+A red bug that ends in anything but a landed fix leaves its failing tests in the baseline. Record them as the known-red
+tests in the run file. From then on a check passes when the suite fails only those tests. A fix may never add a
+failure.
 
 A build that fails is worked the same way. When its bug ends without a fix, nothing after it can be checked. Stop the
 run there.
 
+Write the commit the baseline ran on into the run file, one commit for each repo the run touches. Update them whenever
+a red bug's fix lands and the baseline is taken again. Step 5 names a commit range from them. Keep each suite's cost in
+the run file too. Step 5 builds its lists from those costs.
+
 ## Step 4: Approve the run
 
 Ask once, in one AskUserQuestion call. Show the list, the stale index rows, the build and test commands, and the repos
-commits will go to. When the baseline is red, show each failure and the bug that covers it, drafted ones included. Say
-what approving authorizes, in a sentence for each rule above. When Step 1 found no build command and none was passed,
-ask for it in the same call.
+commits will go to.
+
+Show the check scope rule. That is the cheap threshold, the suites that need the screen left alone, how long each took
+before, and the worst case. The worst case is the full suite and its recorded cost. Say that each fix's list is derived
+after the fix exists, and reported in Step 6. When the project has no suite map, say that every check takes the full
+suite, and suggest writing the map.
+
+When the baseline is red, show each failure and the bug that covers it, drafted ones included. Say what approving
+authorizes, in a sentence for each rule above. When Step 1 found no build command and none was passed, ask for it in the
+same call.
 
 The options are `Start the sweep` and `Cancel`. Nothing after this step asks. A cancel leaves the tree as the run found
 it.
@@ -126,27 +155,74 @@ that file means that directory, since a subagent reads the file raw.
    - When it finds none, go to step 5.
 5. **Fix.** Take the status snapshot and keep it. Start a second fresh `general-purpose` agent with model
    `sonnet`. Tell it to read `bug-triage/SKILL.md` and run it as `unattended fix <bug file> <build command>`. Do not
-   resume the triage agent. Give it the triage report in its brief instead, and the known-red tests when there are any.
-   Ask it to name the regression test and the files of the fix apart from the test.
+   resume the triage agent. Give it the triage report in its brief instead. It runs only the formatter and the
+   regression test. Ask it to name the regression test, the files of the fix apart from the test, and the tests those
+   files reach.
 6. **Check the fix.** Do step 2's check again, against the output kept in step 5. Then act on its report:
    - `fixed`: confirm the regression test yourself. Stash the fix's files apart from the test, by path, in the repo
      that owns them, with `git -C <repo> stash push -m "bug-sweep check: <bug file name>" -- <paths>`. Give it the
      paths relative to that repo. A path inside a submodule stashes in the submodule. Run the regression test. It must
      fail. Then run `git -C <repo> stash pop`. When the test passes without the fix, treat the report as
-     `test-did-not-fail`. Then run the full suite yourself. When it fails no test outside the known-red ones, commit,
-     each file in the repo that owns it. When the bug file is in the same repo as the code, commit the fix, its test,
-     the bug file, and the index together. When the bugs are in a specs repo, commit the fix and its test in the code
-     repo, then the bug file and the index in the specs repo. A fix inside a submodule commits in the submodule first.
-     The code repo's pointer bump is then a commit of its own. The fix commit's body says what the bug was and how it
-     showed, per `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. When the suite fails, treat the report as
-     `suite-failed`.
-   - `test-did-not-fail` or `suite-failed`: roll it back, as step 7 says.
-7. **Roll back a failed fix.** Stash every file the fix agent changed, by path. Make one stash in each repo that owns
-   some of them, with `git -C <repo> stash push --include-untracked -m "bug-sweep: <bug file name>" -- <paths>`. The
-   bug file and the index stay out of the stash, since they hold the triage estimate. When the fix agent set the bug's
-   status or its index row to `fixed`, edit both back to `open`. Then append a `## Sweep Attempts` entry to the bug
-   file: today's date, the report, each failing test, and the stash's name. Add no `Triaged:` line. Commit the bug
-   file. Run the full suite again. When it does not match the baseline, stop the run.
+     `test-did-not-fail`. Otherwise derive the fix's check scope:
+     1. Take the actual changed files from the status snapshots, not the files triage predicted.
+     2. Run the reach check, per "The reach check". When the project names globs, match the changed files against
+        them. Otherwise start a fresh `design-critic` agent for the reach check. Give it the changed files, and do not
+        tell it what verdict you expect.
+     3. Build the list by "Building the list", from those files, the tests the fix agent named, the reach verdict, and
+        the costs in the run file. Name each suite with its reason, and say which suites went to CI.
+     4. Run the list, each suite as its own `cg_run` command. The regression test is in it.
+
+     When the check fails no test outside the known-red ones, commit, each file in the repo that owns it. When the bug
+     file is in the same repo as the code, commit the fix, its test, the bug file, and the index together. When the
+     bugs are in a specs repo, commit the fix and its test in the code repo, then the bug file and the index in the
+     specs repo. A fix inside a submodule commits in the submodule first. The code repo's pointer bump is then a commit
+     of its own. The fix commit's body says what the bug was and how it showed, per
+     `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
+
+     Run nothing else after the commit. The sweep has no end-of-sweep run.
+
+     When the regression test fails in the check, treat the report as `suite-failed`. A failing regression test is
+     always `suite-failed`, and attribution never covers it. When any other test fails outside the known-red ones, go to
+     step 7 to attribute it.
+   - `test-did-not-fail` or `suite-failed`: go to step 7. The fix agent's own regression test failed, so no check ran.
+7. **Attribute a failure, and roll back a failed fix.** A failing scoped check may come from an earlier commit's break.
+   Rule that out before demoting the fix. Never create or switch a branch or a worktree to do it, and never check out
+   an earlier commit, in any repo, submodule repos included. The earlier commit is the repo's HEAD with the fix
+   stashed.
+
+   Stash every file the fix agent changed, by path. Make one stash in each repo that owns some of them, with
+   `git -C <repo> stash push --include-untracked -m "bug-sweep: <bug file name>" -- <paths>`. The bug file and the
+   index stay out of the stash, since they hold the triage estimate. The stash takes the fix's regression test with it.
+
+   Write each stash's name and repo to the run file right away. A run that stops or loses its session before the pop
+   would otherwise leave the fix in a stash that no file names. Clear the entry after a pop.
+
+   Run the list from step 6 once, without that regression test. This one run is both the rollback run and the first
+   attribution rerun. Never run a second. Sort the tests that failed in the fix's check outside the known-red ones:
+
+   - A test that fails in this run too is a candidate. Run it twice more, so it has run 3 times at the earlier commit.
+     When it fails all 3, an earlier commit broke it, and it is pinned. A test that passes once is flaky, or the fix
+     broke it. Never pin it.
+   - A test that passes in this run was broken by the fix.
+
+   Add each pinned test to the known-red tests in the run file before judging the rollback run, so that run does not
+   stop on it. File a bug for each pinned break, after the bug in hand, per
+   `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. It names the commit range that holds the break. The range starts at
+   the last commit whose check ran that test green, or the baseline's commit when none did, and ends at HEAD. Then
+   compare the rollback run with the baseline and the known-red tests. When it does not match, stop the run.
+
+   - When every test the fix's check failed is pinned, keep the fix. Run `git -C <repo> stash pop` in each repo and
+     commit as step 6 says. The fix could be hiding its own break of a pinned test. Step 6 names it in the report.
+   - Otherwise leave the stash. When the fix agent set the bug's status or its index row to `fixed`, edit both back to
+     `open`. Append a `## Sweep Attempts` entry to the bug file: today's date, the report, each failing test, and the
+     stash's name. Add no `Triaged:` line. Commit the bug file.
+
+   When no scoped check of the fix has run, nothing is pinned. That is the case when the fix agent reported
+   `test-did-not-fail` or `suite-failed`, and when step 6's own stash-and-confirm found the regression test passing
+   without the fix. Build the list for the files the fix agent changed, as step 6 does in its items 1 to 3. Run it
+   after the stash, without the fix's regression test. That run is the rollback run alone.
+
+   When step 6's check ran and its regression test failed, the list already exists. Reuse it, and attribute nothing.
 8. **Record it.** Write the outcome and any commit subject to the run file.
 
 A bug that a subagent reported is not on the list. File it after the bug in hand, per
@@ -158,7 +234,7 @@ Stop the whole run on any of these:
 
 - The build breaks.
 - A commit is refused.
-- A rollback leaves the suite off its baseline.
+- A rollback run does not match the baseline and the known-red tests.
 - A `git stash pop` does not apply cleanly.
 - An agent edits a file it did not report.
 - A subagent ends without an outcome word.
@@ -173,6 +249,11 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
   the user did not see. `decision-making.md` requires that the user see each one.
 - Each `needs-design` bug with the decisions its estimate names. These are the bugs to take to `/bug-triage`.
 - Each `by-design-candidate` bug with the contract it cites. `/bug-triage` asks the user whether to close it.
+- Each bug's check list: its suites with their reasons, the suites that went to CI, and what widened. Name the reach
+  verdict, and say when the full suite was taken and why.
+- Each failure pinned on an earlier commit, with the commit range that holds it and the bug filed for it.
+- Each fix kept because its failing test also failed at the earlier commit. The fix's own break of that test would be
+  hidden, so the user should look at it.
 - Each stash, with its repo, and the bug it belongs to.
 - Each known-red test, and the bug that holds it.
 - Each bug filed during the run.
@@ -184,7 +265,12 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
   join it before approval.
 - Never shield a skipped bug with a `Triaged:` line. `bug-triage` writes one only for `inconclusive`. The user's next
   interactive run must still find the rest.
-- A fix lands only with a regression test that failed before it, a full suite that fails no test outside the known-red
+- A fix lands only with a regression test that failed before it, a scoped check that fails no test outside the known-red
   ones, and a critic that found no non-trivial decision.
+- The sweep has no end-of-sweep run. Each fix runs the scope that "Choosing the Check Scope" picks. A break that scoped
+  checks miss waits for landing. `/land-branch` runs `merge-fix-loop`. Before it opens a PR, that runs each changed
+  path's Makefile `ci` target, or else the project's documented test and lint commands. CI runs after. It fixes a
+  failure forward, with a regression test first, and never reverts. When the user pushes the sweep's commits without
+  `/land-branch`, nothing checks them again, and CI still runs on them.
 - This skill runs only when the user types `/bug-sweep`. Its frontmatter sets `disable-model-invocation: true`, so an
   autonomous run elsewhere cannot start it. Do not remove that field.
