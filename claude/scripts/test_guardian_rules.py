@@ -17,6 +17,7 @@ from typing import Any
 
 SCRIPT = Path(__file__).parent / "guardian_rules.py"
 TODAY = "2026-11-29"
+BEFORE_REVISIT = "2026-05-31"
 
 RULE = """\
 ## Rule: typo-fixes
@@ -663,3 +664,323 @@ def test_the_revisit_date_is_the_one_after_on_or_after(tmp_path: Path) -> None:
     env = Env(tmp_path)
 
     assert only_rule(env.status(repo))["revisit_date"] == "2026-09-01"
+
+
+def covers(env: Env, checkouts: Any, *paths: tuple[Path, str], today: str = TODAY, flags: tuple[str, ...] = ()) -> Any:
+    args = [arg for checkout, rel in paths for arg in ("--path", str(checkout), rel)]
+    return env.json("covers", "cas", "--today", today, *args, *flags, stdin=domain(checkouts))
+
+
+def accept_all(env: Env, repo: Path, *rule_ids: str, file: str = "guidance.md", extra: tuple[str, ...] = ()) -> None:
+    for rule_id in rule_ids:
+        assert env.change("accept", repo, file, rule_id, *extra).returncode == 0
+
+
+def test_covers_reports_decidable_only_when_every_path_is_inside_an_accepted_rules_globs(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE)
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    inside = covers(env, repo, (repo, "docs/guide/intro.md"), (repo, "README.md"))
+    assert inside["decidable"] is True
+    assert [rule["id"] for rule in inside["via"]] == ["typo-fixes"]
+    assert inside["expedient"] is False
+
+    straddling = covers(env, repo, (repo, "docs/intro.md"), (repo, "src/main.py"))
+    assert straddling["decidable"] is False
+    [rule] = straddling["rules"]
+    assert (rule["covers_all"], rule["uncovered"]) == (False, ["src/main.py"])
+
+
+def test_covers_ignores_a_rule_that_is_new_stale_unknown_or_revoked(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE)
+    env = Env(tmp_path)
+    candidate = (repo, "docs/a.md")
+
+    assert covers(env, repo, candidate)["decidable"] is False
+
+    accept_all(env, repo, "typo-fixes")
+    assert covers(env, repo, candidate)["decidable"] is True
+
+    write(repo / "guidance.md", RULE.replace("typo and wording fixes", "all wording fixes"))
+    assert covers(env, repo, candidate)["decidable"] is False
+
+    write(repo / "guidance.md", RULE)
+    assert env.change("revoke", repo, "guidance.md", "typo-fixes").returncode == 0
+    assert covers(env, repo, candidate)["decidable"] is False
+
+
+def test_covers_never_lets_a_rule_decide_a_guidance_file_or_a_file_that_defines_the_guardians_authority(
+    tmp_path: Path,
+) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE.replace("`docs/**`, `README.md`", "`**`"))
+    write(repo / "notes" / "rules-of-thumb.md", "# notes\n")
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    assert covers(env, repo, (repo, "src/a.py"))["decidable"] is True
+
+    excluded = [
+        "guidance.md",
+        "docs/guidance.md",
+        "rules/decision-making.md",
+        "claude/rules/decision-making.md",
+        "project-management/guardian.md",
+        "x/project-management/guardian.md",
+        "commands/guardian.md",
+        "claude/rules/disclosure.md",
+        "claude/rules/guardian-requests.md",
+        "notes/rules-of-thumb.md",
+    ]
+    for rel in excluded:
+        result = covers(env, repo, (repo, "src/a.py"), (repo, rel), flags=("--extra", "notes/rules-of-thumb.md"))
+        assert result["decidable"] is False, rel
+        assert [c["path"] for c in result["candidates"] if c["excluded"]] == [rel], rel
+
+    near_miss = covers(env, repo, (repo, "src/decision-making.md"), (repo, "myrules/disclosure.md"))
+    assert near_miss["decidable"] is True
+
+
+def test_covers_stops_when_only_a_rule_past_its_revisit_date_covers_the_fix_and_says_so(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", EXPEDIENT)
+    env = Env(tmp_path)
+    accept_all(env, repo, "quick-docs")
+
+    before = covers(env, repo, (repo, "docs/a.md"), today="2026-05-31")
+    assert (before["decidable"], before["expedient"]) == (True, True)
+
+    due = covers(env, repo, (repo, "docs/a.md"), today="2026-06-01")
+    assert due["decidable"] is False
+    [rule] = due["rules"]
+    assert (rule["state"], rule["active"], rule["covers_all"]) == ("past_revisit", False, True)
+    assert any("no active accepted rule" in reason for reason in due["reasons"])
+    assert any("revisit" in note for note in due["notes"])
+
+
+def test_covers_reports_a_matching_binding_pin_and_it_blocks_the_decision(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE + "\n" + PIN.replace("`**`", "`pkg/**`"))
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    clear = covers(env, repo, (repo, "docs/a.md"))
+    assert (clear["decidable"], clear["pins"]) == (True, [])
+
+    pinned = covers(env, repo, (repo, "docs/a.md"), (repo, "pkg/go.mod"))
+    assert pinned["decidable"] is False
+    [pin] = pinned["pins"]
+    assert (pin["id"], pin["topic"], pin["matched"]) == ("new-dependencies", "adding a dependency", ["pkg/go.mod"])
+
+    only_pin = covers(env, repo, (repo, "pkg/go.mod"))
+    assert [p["id"] for p in only_pin["pins"]] == ["new-dependencies"]
+
+
+def test_a_malformed_pin_without_readable_paths_matches_every_path_in_its_checkout(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    other = make_repo(tmp_path / "other")
+    write(repo / "guidance.md", "## Rule: ask\n\n- Topic: licensing\n- Verdict: always ask the user\n")
+    env = Env(tmp_path)
+
+    result = covers(env, [repo, other], (repo, "anything/at/all.md"), (other, "x.md"))
+
+    assert [p["checkout"] for p in result["pins"]] == [str(repo)]
+
+
+def test_covers_asks_when_the_ledger_sits_in_the_scratchpad_fallback_but_still_reports_pins(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE + "\n" + PIN)
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    result = covers(env, repo, (repo, "docs/a.md"), flags=("--fallback",))
+
+    assert result["decidable"] is False
+    assert any("scratchpad" in reason for reason in result["reasons"])
+    assert [p["id"] for p in result["pins"]] == ["new-dependencies"]
+
+
+def test_covers_marks_a_decision_expedient_only_when_every_covering_rule_is_expedient(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", EXPEDIENT + "\n" + RULE)
+    env = Env(tmp_path)
+    accept_all(env, repo, "quick-docs", "typo-fixes")
+
+    both = covers(env, repo, (repo, "docs/a.md"), today=BEFORE_REVISIT)
+    assert both["decidable"] is True
+    assert sorted(rule["id"] for rule in both["via"]) == ["quick-docs", "typo-fixes"]
+    assert (both["expedient"], both["mixed_expedient"]) == (False, True)
+
+    only_expedient = covers(
+        env, repo, (repo, "docs/a.md"), today=BEFORE_REVISIT, flags=("--rule", str(repo), "guidance.md", "quick-docs")
+    )
+    assert (only_expedient["expedient"], only_expedient["mixed_expedient"]) == (True, False)
+
+
+def test_a_fix_across_checkouts_needs_a_rule_per_part_from_one_offer_and_one_precedent(tmp_path: Path) -> None:
+    first = make_repo(tmp_path / "first")
+    second = make_repo(tmp_path / "second")
+    write(first / "guidance.md", RULE)
+    write(second / "guidance.md", RULE)
+    env = Env(tmp_path)
+    candidates = ((first, "docs/a.md"), (second, "docs/b.md"))
+    both = [first, second]
+
+    assert env.change("accept", first, "guidance.md", "typo-fixes", "--offer", "O1", "--precedent", "P4").returncode == 0
+    alone = covers(env, both, *candidates)
+    assert alone["decidable"] is False
+    assert any(str(second) in reason for reason in alone["reasons"])
+
+    assert env.change("accept", second, "guidance.md", "typo-fixes", "--offer", "O2", "--precedent", "P4").returncode == 0
+    unrelated = covers(env, both, *candidates)
+    assert unrelated["decidable"] is False
+    assert any("offer" in reason for reason in unrelated["reasons"])
+
+    assert env.change("update", second, "guidance.md", "typo-fixes", "--offer", "O1").returncode == 0
+    paired = covers(env, both, *candidates)
+    assert paired["decidable"] is True
+    assert {rule["checkout"] for rule in paired["via"]} == {str(first), str(second)}
+
+    assert env.change("update", second, "guidance.md", "typo-fixes", "--precedent", "P9").returncode == 0
+    other_precedent = covers(env, both, *candidates)
+    assert other_precedent["decidable"] is False
+    assert any("precedent" in reason for reason in other_precedent["reasons"])
+
+
+def test_a_joint_decision_uses_the_unmarked_bar_when_only_some_of_its_rules_are_expedient(tmp_path: Path) -> None:
+    first = make_repo(tmp_path / "first")
+    second = make_repo(tmp_path / "second")
+    write(first / "guidance.md", EXPEDIENT)
+    write(second / "guidance.md", RULE)
+    env = Env(tmp_path)
+    for repo, rule in ((first, "quick-docs"), (second, "typo-fixes")):
+        assert env.change("accept", repo, "guidance.md", rule, "--offer", "O1", "--precedent", "P1").returncode == 0
+
+    result = covers(env, [first, second], (first, "docs/a.md"), (second, "docs/b.md"), today=BEFORE_REVISIT)
+
+    assert (result["decidable"], result["expedient"]) == (True, False)
+
+
+def test_covers_refuses_a_bad_candidate_a_foreign_checkout_and_an_unknown_rule_key(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    other = make_repo(tmp_path / "other")
+    write(repo / "guidance.md", RULE)
+    env = Env(tmp_path)
+
+    for path in (("--path", str(repo), "/etc/passwd"), ("--path", str(repo), "../x.md"),
+                 ("--path", str(other), "docs/a.md")):
+        assert env.run("covers", "cas", *path, stdin=domain(repo)).returncode == 1, path
+
+    assert env.run("covers", "cas", "--path", str(repo), "docs/a.md", "--rule", str(repo), "guidance.md", "nope",
+                   stdin=domain(repo)).returncode == 1
+    assert env.run("covers", "cas", stdin=domain(repo)).returncode == 1
+
+
+def test_globs_follow_one_syntax_a_star_stays_in_a_directory_and_a_double_star_crosses_them(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    glob_rule = RULE.replace("`docs/**`, `README.md`", "`*.md`, `src/**/gen/*.py`, `lib/`, `a?.txt`")
+    write(repo / "guidance.md", glob_rule)
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    cases = {
+        "top.md": True,
+        "docs/nested.md": False,
+        "src/gen/a.py": True,
+        "src/x/y/gen/a.py": True,
+        "src/gen/deep/a.py": False,
+        "lib/a/b/c.txt": True,
+        "library/x.txt": False,
+        "ab.txt": True,
+        "abc.txt": False,
+    }
+    for rel, expected in cases.items():
+        assert covers(env, repo, (repo, rel))["decidable"] is expected, rel
+
+
+def test_pins_lists_each_binding_rule_with_the_fields_a_work_queue_run_takes(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    other = make_repo(tmp_path / "other")
+    write(repo / "guidance.md", RULE + "\n" + PIN.replace("`**`", "`pkg/**`, `go.mod`"))
+    write(other / "guidance.md", PIN.replace("new-dependencies", "licensing").replace("adding a dependency", "licenses"))
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+    out = tmp_path / "scratch" / "pins.json"
+
+    result = env.json("pins", "cas", "--out", str(out), stdin=domain([repo, other]))
+
+    pins = json.loads(out.read_text())
+    assert result == {"path": str(out), "count": 2}
+    assert sorted(pins, key=lambda p: p["rule_id"]) == [
+        {"rule_id": "licensing", "file": "guidance.md", "checkout": str(other), "topic": "licenses", "paths": ["**"]},
+        {"rule_id": "new-dependencies", "file": "guidance.md", "checkout": str(repo), "topic": "adding a dependency",
+         "paths": ["pkg/**", "go.mod"]},
+    ]
+
+    printed = env.json("pins", "cas", stdin=domain([repo]))
+    assert [pin["rule_id"] for pin in printed] == ["new-dependencies"]
+
+
+def test_pins_leaves_out_a_revoked_pin_and_covers_a_malformed_one_with_its_whole_checkout(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", PIN + "\n## Rule: ask\n\n- Topic: licensing\n- Verdict: always ask the user\n")
+    env = Env(tmp_path)
+
+    pins = {pin["rule_id"]: pin for pin in env.json("pins", "cas", stdin=domain(repo))}
+    assert pins["ask"]["paths"] == ["**"]
+    assert set(pins) == {"ask", "new-dependencies"}
+
+    assert env.change("revoke", repo, "guidance.md", "new-dependencies").returncode == 0
+    assert [pin["rule_id"] for pin in env.json("pins", "cas", stdin=domain(repo))] == ["ask"]
+
+
+def test_a_rule_past_its_revisit_date_only_informs_and_never_blocks_another_rule_that_covers_the_fix(
+    tmp_path: Path,
+) -> None:
+    repo = make_repo(tmp_path / "code")
+    src_rule = RULE.replace("typo-fixes", "src-fixes").replace("`docs/**`, `README.md`", "`src/**`")
+    write(repo / "guidance.md", EXPEDIENT + "\n" + src_rule)
+    env = Env(tmp_path)
+    accept_all(env, repo, "quick-docs", "src-fixes")
+    after = "2026-06-01"
+
+    elsewhere = covers(env, repo, (repo, "src/a.py"), today=after)
+    assert elsewhere["decidable"] is True
+    assert [rule["id"] for rule in elsewhere["via"]] == ["src-fixes"]
+    assert elsewhere["notes"] == []
+
+    docs_only = covers(env, repo, (repo, "docs/a.md"), today=after)
+    assert docs_only["decidable"] is False
+    assert any("no active accepted rule" in reason for reason in docs_only["reasons"])
+    assert any("quick-docs" in note and "revisit" in note for note in docs_only["notes"])
+
+    both = RULE.replace("`docs/**`, `README.md`", "`docs/**`")
+    write(repo / "guidance.md", EXPEDIENT + "\n" + both)
+    accept_all(env, repo, "typo-fixes")
+    covered = covers(env, repo, (repo, "docs/a.md"), today=after)
+    assert covered["decidable"] is True
+    assert [rule["id"] for rule in covered["via"]] == ["typo-fixes"]
+    assert any("quick-docs" in note for note in covered["notes"])
+
+
+def test_excluded_files_match_whatever_the_case_and_through_a_symlink(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "code")
+    write(repo / "guidance.md", RULE.replace("`docs/**`, `README.md`", "`**`"))
+    write(repo / "rules" / "decision-making.md", "# authority\n")
+    (repo / "src").mkdir()
+    (repo / "src" / "alias.md").symlink_to(repo / "rules" / "decision-making.md")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "loop.md").symlink_to(repo / "guidance.md")
+    env = Env(tmp_path)
+    accept_all(env, repo, "typo-fixes")
+
+    for rel in ("Guidance.md", "docs/GUIDANCE.MD", "Rules/Decision-Making.md", "x/PROJECT-MANAGEMENT/Guardian.md",
+                "src/alias.md", "docs/loop.md"):
+        result = covers(env, repo, (repo, rel))
+        assert result["decidable"] is False, rel
+        assert [c["path"] for c in result["candidates"] if c["excluded"]] == [rel], rel
+
+    assert covers(env, repo, (repo, "src/plain.py"))["decidable"] is True

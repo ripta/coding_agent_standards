@@ -27,10 +27,12 @@ defines the complete option, and it separates investment from speculation. If
 you cannot read it, say so and stop.
 
 The same section's "Overriding the Default" lists what can change that
-ranking: the project's own instructions, a proposal's `**Tradeoffs:**
-expedient` field, or the user in the caller's session. The caller passes the
-one that applies, with its source. A proposal's field you can read yourself.
-Apply an override the way that section says.
+ranking. The sources are the project's own instructions, a proposal's
+`**Tradeoffs:** expedient` field, the user in the caller's session, and an
+accepted guardian rule with an expedient marker. The caller passes the one that
+applies, with its source. For a rule, it also passes the text, scope, and
+marker. A proposal's field you can read yourself. Apply an override the way
+that section says.
 
 ## What the caller tells you
 

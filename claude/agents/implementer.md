@@ -26,6 +26,8 @@ project-specific deviation when one exists.
 - The session report path. It records the best guesses earlier milestones made.
   Stay consistent with them.
 - Any notes for the run
+- The pin list, when a guardian started the run. Each pin has a rule ID, a
+  topic, and path globs. A pin is a topic the user reserved for themselves.
 
 ## Work
 
@@ -102,6 +104,38 @@ Stop and report a blocker, leaving your work in place, when:
   would be costly to reverse
 - The work turns out to contradict the proposal or an ADR
 
+## A pinned choice
+
+A pinned choice is a decision on a pinned topic, or an edit to a path a pin's
+globs match, that decides the topic. The user reserved it. The run records the
+guess in a commit of its own, so the user can revert it alone.
+
+You reach one when the work needs a choice on a pinned topic that the plan did
+not foresee. It does not stop the milestone, and it is not a blocker. Make the
+best guess, then follow these steps.
+
+1. Finish everything else first. The tree you leave must build and pass the
+   checks without the pinned choice. When the milestone's own tests need the
+   choice, those tests ride in the patch with the dependent work. The tree
+   alone then has nothing that needs it.
+2. Do not apply the pinned edit to the tree. Write it as a patch instead, with
+   `git diff` against the tree you leave, one patch per pinned choice per repo.
+   A pinned choice that touches the code repo and a separate specs repo gets
+   one patch for each. Put every patch file in a temporary directory
+   outside both repos, and name each path in your report.
+3. Put work that depends on the pinned choice in its patch, tests included. The
+   commit before it then builds and passes without it.
+4. Say when one patch depends on another, and name the order they apply in.
+5. Run the local checks on every prefix in the order the patches apply: the tree
+   alone, the tree plus the first patch, the tree plus the first two, and so on
+   through all of them. The coordinator commits each of those trees, so each
+   must pass. Report every result.
+6. Rebuild every patch after each fix round, so they stay current with the tree.
+   Never leave a stale one.
+
+Report each patch with its path, its repo, the topic and rule ID it decides, the
+guess it carries, and any patch it depends on.
+
 ## Output
 
 Before you report, wait for every background command and Monitor you started to finish, or stop it. Work still running
@@ -130,4 +164,6 @@ Report to the coordinator:
 - **Other edits seen**: any edit to another proposal that you left alone
 - **Traces**: for a fix round, each traced finding and whether it was confirmed,
   and each finding whose regression test passed before the fix
+- **Patches**: each patch from "A pinned choice", as that section describes,
+  with the check results for every prefix
 - **Blocker**: the blocker and what is left unfinished, when you stopped early

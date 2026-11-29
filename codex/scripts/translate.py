@@ -525,14 +525,15 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
-        ("""path, and the run's notes. Do not
+        ("""   "When to stop" says. Do not
    re-enter plan mode, and do not present a plan for approval.""",
-         """path, and the run's notes. Include the implementer reference and approved
+         """   "When to stop" says. Include the implementer reference and approved
    run scope. Do not request another milestone plan approval."""),
-        ("""(`coding-standards:adr-impact`) on the working-tree diff.""",
-         """with the bundled ADR instructions on the working-tree diff."""),
+        ("""(`coding-standards:adr-impact`) on the working-tree diff,""",
+         """with the bundled ADR instructions on the working-tree diff,"""),
         ("""   Send the fix and trace findings to the same implementer with SendMessage,
-   so it keeps its context. It re-runs the local checks and reports again.
+   so it keeps its context. It re-runs the local checks, rebuilds its patches,
+   and reports again.
 
    While waiting on any agent, keep a fallback timer armed, such as a
    background `sleep 600`. A lost report or notification otherwise stalls the

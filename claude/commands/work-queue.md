@@ -1,6 +1,6 @@
 ---
 description: Plan a run of queue rows up front, then implement and commit their milestones one at a time
-argument-hint: "[next [N] | all | <PROJ-NNN>[ M<n>[-M<m>]] ...] [notes]"
+argument-hint: "[next [N] | all | <PROJ-NNN>[ M<n>[-M<m>]] ...] [--pins <path>] [notes]"
 model: opus
 ---
 
@@ -67,10 +67,42 @@ Nothing else is relaxed. Never push, never open a PR, and never run a
 destructive git operation. Commit on the branch that is checked out. Never
 create or switch branches. Never act on an edit this run did not make.
 
+## Pins from a guardian
+
+A guardian that starts a run may pass `--pins <path>`. The file is a JSON array
+of pins, each `{rule_id, file, checkout, topic, paths}`. The guardian writes it
+with `guardian_rules.py pins`. A pin is a topic the user reserved for
+themselves, with path globs relative to its checkout.
+
+A pin applies only to paths inside its own `checkout`, taken relative to that
+checkout's root. A path in another checkout, or a path outside every checkout,
+never matches it. Match each touched path in the checkout that owns it, then
+against that checkout's pins.
+
+The run never reads a guidance file or the guardian's state. It sees only this
+list. A run the user starts directly has no pins.
+
+The pin file fails closed. When it is missing, unreadable, or not a JSON array
+of objects that each carry `rule_id`, `file`, `checkout`, `topic`, and `paths`,
+the run stops before it presents a plan. It tells the user it could not read
+the pins, and names the file. It never proceeds as if there were none, since a missed pin
+means the user's reserved topic gets decided without them.
+
+A pin never blocks a row. It changes how a pinned question is asked, and how a
+pinned guess is kept:
+
+- A pinned question the plan can foresee is a front-loaded question, per
+  section 1 item 7.
+- A pinned question that appears mid-run gets the run's best guess, like any
+  other. The guess lands in a commit of its own, through the patch flow in
+  section 2. The report lists it at the top, as awaiting the user's ruling.
+  The guardian asks the user about it when the run ends.
+
 ## 1. Plan mode: build the run
 
-1. Parse the arguments into queue rows. Treat any trailing prose as notes for
-   the run. A note like "hold PROJ-004" holds that proposal's rows. The
+1. Parse the arguments into queue rows. Take a `--pins <path>` flag out first,
+   and read the file it names. Stop if it fails, as "Pins from a guardian"
+   says. Treat any trailing prose as notes for the run. A note like "hold PROJ-004" holds that proposal's rows. The
    arguments take one of three forms:
    - A count. `next N` means the next N rows the run can take, in queue order.
      N counts rows, not milestones. `next` alone, or no arguments at all,
@@ -175,6 +207,12 @@ create or switch branches. Never act on an edit this run did not make.
      constrain at all and that would be costly to reverse. A guess is costly
      to reverse only when it reaches users before the user can review it. The
      run never pushes, so its own commits are not costly to reverse.
+   - A pinned topic, for each milestone whose files overlap a pin's globs.
+     Match a file only against the pins of the checkout that holds it. Ask
+     it even when the plan does not foresee the question. Match
+     conservatively, since a missed pin is only found after the work.
+   - A pinned topic that one of the plan's best guesses decides. Move that
+     guess here, as a question.
 
    This list is closed. Everything else becomes a best guess in the plan.
    Never offer to hold, pause, or skip work, or to hand a step to the user,
@@ -196,6 +234,7 @@ create or switch branches. Never act on an edit this run did not make.
      touches
    - The local checks every milestone runs
    - The best guesses already made, each with the document it rests on
+   - The pins, and each milestone whose files overlap one
    - The session report directory
 
 Call ExitPlanMode. That approval is the only gate in the run.
@@ -283,24 +322,31 @@ For each milestone picked:
 2. Spawn a fresh `implementer` agent. Brief it with the milestone, its row,
    the proposal file, the specs repo when it differs from the code repo, any
    submodule the milestone changes, the plan's section for this milestone, the
-   local checks, the session report path, and the run's notes. Do not
+   local checks, the session report path, the run's notes, and the pin list.
+   Tell it to deliver a pinned choice it did not foresee as a patch, as its
+   "When to stop" says. Do not
    re-enter plan mode, and do not present a plan for approval.
 
 3. Read its report. If it reports a blocker, check it against section 5. A
-   blocker that section 5 does not cover becomes a best guess.
+   blocker that section 5 does not cover becomes a best guess. A pinned
+   choice it stopped on is not a blocker. Take its best guess, and route it to
+   the patch flow. The report names each patch file, the repo it applies to,
+   and any patch it depends on.
 
 4. Run `proposals.py check --proposals-dir <dir>`, and
    `proposals.py freeze --proposals-dir <dir>` with a `--row-commit` for each
    specs commit this row has made. Then spawn a fresh `reviewer` agent. Tell
    it the milestone, the proposal file, the specs repo, the row's specs
-   commits, and that an `adr-impact` agent runs beside it. In a superproject,
+   commits, each patch path, and that an `adr-impact` agent runs beside it. The
+   review covers the tree plus the patches, as one change. In a superproject,
    the working-tree diff shows a touched submodule as one dirty path. Say that
    its review diff includes each touched submodule's own diff, per
    "Submodules and Other Repos" in `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`.
    When the session reports live in the code repo, name their paths and say
    they are out of review scope. In the same message, spawn a fresh
    `adr-impact` agent
-   (`coding-standards:adr-impact`) on the working-tree diff. Triage what they
+   (`coding-standards:adr-impact`) on the working-tree diff, and name each
+   patch path to it too. Triage what they
    report, along with the two script results:
    - Mark comment, style, and plan-gap findings as fix. The exception is a
      shortcut the plan did not approve. Mark it as trace, and have it fixed the
@@ -338,7 +384,8 @@ For each milestone picked:
      decide this, but no further.
 
    Send the fix and trace findings to the same implementer with SendMessage,
-   so it keeps its context. It re-runs the local checks and reports again.
+   so it keeps its context. It re-runs the local checks, rebuilds its patches,
+   and reports again.
 
    While waiting on any agent, keep a fallback timer armed, such as a
    background `sleep 600`. A lost report or notification otherwise stalls the
@@ -397,45 +444,63 @@ For each milestone picked:
    for its answer to the follow-up.
 
 5. Check the implementer's last report. Every check must have run and passed.
-   The exception is a test failure the work did not cause. Its record must
+   When it delivered patches, the checks must have passed on every prefix in
+   commit order: the tree alone, the tree plus the first patch, the tree plus
+   the first two, and so on through all of them. Step 6 commits each of these
+   trees, so each must pass on its own. The exception is a test
+   failure the work did not cause. Its record must
    follow "Test Failures" in `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`,
    and it goes in the session report. Its file list must match `git status`
-   in the code repo, and the specs repo's status for the proposal. A
+   in the code repo, and the specs repo's status for the proposal. With
+   patches, it must match the tree plus the files the patches change. A
    submodule shows in `git status` as one path, so match its files against
    `git -C <submodule> status`. Leave the run's session reports out of this
    comparison. Ask the implementer about any mismatch before committing.
 
-6. Handle the implementer's Bugs found, per
-   `${CLAUDE_PLUGIN_ROOT}/rules/found-bugs.md`. Commit each fixed bug's files
-   by path, in its own commit before the milestone's, when the fix is
-   separable. File each open bug in the project's bugs directory, and commit
-   the bug files by path in their own commit. A bug that blocks the milestone
-   and needs a design call the documents do not cover falls under section 5.
+   Then backstop the pins. Match every path the implementer touched against
+   the globs of the pins whose `checkout` holds it, relative to that
+   checkout's root. Read the diff only for the paths that match. Match
+   generously. A doubtful match costs one diff.
 
-   Add the milestone's ADR candidates to the proposal's Decision Log as
-   `Undecided`, per "Recording ADR Candidates" in `design.md`. Skip one the log
-   already holds.
+   Judge whether the change decides a pinned topic. When it does and no patch
+   carries it, the choice is a pinned guess found only by this backstop. It
+   shares a commit with other work, so the report says so. Ask the implementer
+   to split it into a patch when that is cheap.
 
-   Commit the milestone. The review fixes land in the same commit. Commit each
-   path in the repo that owns it, with
-   `git -C <owning repo> commit -- <paths relative to it>`. Staging by path is
-   not enough. Another session may share the checkout and have its own files
-   staged, and a bare `git commit` takes them too. Never use `git add -A`,
-   `git add .`, or `git commit -a`.
+6. Handle the implementer's Bugs found, per `${CLAUDE_PLUGIN_ROOT}/rules/found-bugs.md`. Commit each fixed bug's files
+   by path, in its own commit before the milestone's, when the fix is separable. File each open bug in the project's
+   bugs directory, and commit the bug files by path in their own commit. A bug that blocks the milestone and needs a
+   design call the documents do not cover falls under section 5.
 
-   A change inside a submodule commits there first. The pointer bump is then its
-   own commit in the code repo. A milestone that spans repos makes one commit in
-   each, per "Submodules and Other Repos" in
+   Add the milestone's ADR candidates to the proposal's Decision Log as `Undecided`, per "Recording ADR Candidates" in
+   `design.md`. Skip one the log already holds.
+
+   Commit the milestone. The review fixes land in the same commit. Commit each path in the repo that owns it, with
+   `git -C <owning repo> commit -- <paths relative to it>`. Staging by path is not enough. Another session may share the
+   checkout and have its own files staged, and a bare `git commit` takes them too. Never use `git add -A`, `git add .`,
+   or `git commit -a`.
+
+   A change inside a submodule commits there first. The pointer bump is then its own commit in the code repo. A
+   milestone that spans repos makes one commit in each, per "Submodules and Other Repos" in
    `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`.
 
-   Write the message by `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Before
-   committing, check the message against it, including Forbidden Openers.
-   Reviewers see diffs, not messages, so this check is the coordinator's.
+   Write the message by `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Before committing, check the message against it,
+   including Forbidden Openers. Reviewers see diffs, not messages, so this check is the coordinator's.
 
-   When the specs live in a separate repo, also commit the proposal there, by
-   path, with a subject in that repo's own style. Record its SHA in the state
-   file's list of the row's specs commits. When they live in the code repo, the proposal goes in
-   the same commit.
+   When the specs live in a separate repo, also commit the proposal there, by path, with a subject in that repo's own
+   style. Record its SHA in the state file's list of the row's specs commits. When they live in the code repo, the
+   proposal goes in the same commit.
+
+   Then commit each patch, one at a time, in the order the implementer gave. A patch that depends on another comes after
+   it. That is the order the implementer checked each prefix in. Apply the patch to the repo it names, then commit it
+   alone, by path, in that repo. Check its message as above. A patch for the specs repo is a specs commit, so record its
+   SHA in the state file's list too.
+
+   A patch that does not apply goes back to the same implementer, which rebuilds it against the committed tree. Never
+   force one. When every patch is committed, delete the patch files.
+
+   Each patch is a pinned guess. Name its commit subject in the report, with the patch it depends on, when there is one.
+   Reverting a patch that dependent work rides in removes that work too, and the report says so.
 
 7. Amend the row's session report (see section 4). Copy in the implementer's
    best guesses and deviations, so the next implementer sees them. Copy in its
@@ -463,7 +528,11 @@ When the last milestone of a row in the run is committed:
    with the commit range and the milestones it covers in place of a single
    milestone. Commit the fixes as their own commit, in each repo they touch.
    Record any specs commit. Check its message as in section 2, step 6. Amend
-   the session report.
+   the session report. A fix that decides a pinned topic follows the patch
+   flow in section 2. The implementer delivers it as a patch, the review
+   covers the tree plus the patches, and the fixes commit first. Then each
+   patch commits alone, and its file is deleted. The final review's fixes
+   follow the same flow.
 
 3. Only now finish the row, per `plans.md` "Working a Milestone". A proposal
    whose milestones are all finished becomes `implemented`, and the proposal
@@ -492,6 +561,12 @@ when the row starts, and name it for the row, such as
 every milestone and review: re-read it and update it in place. The skill's rule
 to extend the slug on a filename collision applies only when creating a row's
 file, not when amending it. Do not start a new file per milestone.
+
+When the run has pinned guesses, the report lists them at the top. Each one is
+a pinned decision awaiting the user's ruling. It names the pin's rule ID and
+topic, the guess and its commit subject, and any patch it depends on. It also
+says whether only the path backstop found it, in a commit shared with other
+work.
 
 The report records, per milestone:
 
@@ -559,6 +634,8 @@ restore it. Read the conditions this way:
   amend the proposal to match, as section 2 step 4 describes.
 - A best guess the approved plan records stays a best guess when review
   confirms the ambiguity behind it. The plan approval already covered it.
+- A pinned question never blocks a row. It gets a best guess in its own
+  commit, per "Pins from a guardian". The user rules on it afterward.
 
 Before blocking, commit any finished work that passes the checks. Unfinished
 work must not leak into the next row's commits, and it must never be
@@ -571,6 +648,11 @@ separate, and a submodule's edits in the submodule. Record each stash, the
 unfinished work, and the blocker in the session report. The milestone stays
 `IN PROGRESS` in the proposal.
 
+A milestone that blocks before its patches are committed has pending patches.
+Apply each one to its repo, then stash it by path with the rest of the
+unfinished work, so no patch is lost. Delete the patch files once stashed. The
+report names each patch beside its stash.
+
 Mark the row's remaining milestones BLOCKED. Mark every milestone of a row
 that depends on it, directly or not, HELD. Then continue with the next ready
 row. Everything short of these conditions is a best guess, not a block.
@@ -579,6 +661,9 @@ row. Everything short of these conditions is a best guess, not a block.
 
 Report to the user:
 
+- Each pinned guess first, as awaiting the user's ruling, with the patch it
+  depends on and any found only by the path backstop. When a guardian started
+  the run, it asks the user about each one
 - The commits made, in order, in each repo
 - The session report paths
 - The best guesses that most deserve their review

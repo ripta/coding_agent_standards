@@ -3,6 +3,8 @@
 
     python3 guardian_rules.py scan DOMAIN_NAME [--extra PATH ...] < domain.json
     python3 guardian_rules.py status DOMAIN_NAME [--extra PATH ...] [--today DATE] < domain.json
+    python3 guardian_rules.py covers DOMAIN_NAME --path CHECKOUT REL ... [--rule CHECKOUT FILE ID ...] [--fallback] < domain.json
+    python3 guardian_rules.py pins DOMAIN_NAME [--out PATH] < domain.json
     python3 guardian_rules.py hash [--normalization NAME] < rule-text
     python3 guardian_rules.py accept DOMAIN_NAME --checkout DIR --file REL --rule ID [--precedent P ...] < domain.json
     python3 guardian_rules.py update DOMAIN_NAME --checkout DIR --file REL --rule ID < domain.json
@@ -23,6 +25,23 @@ accepted, stale, new, unknown, malformed, revoked, or previously revoked. A rule
 has come reports past_revisit. A rule that reads as "always ask the user" reports binds, even when
 it is malformed.
 
+`covers` answers whether accepted rules let the guardian decide a fix without asking. Each --path
+names a checkout of the domain and a path inside it that a candidate fix touches. A rule counts
+only when it is accepted, active, and its verdict is `choose`. Active means its revisit date has
+not come. A rule past its date only informs. It never blocks, and `notes` names it when its globs
+match a path. The result is decidable only when one such rule covers every path in each checkout, no
+path is a guidance file or a file that defines the guardian's authority, by name in any case or
+through a symlink, no binding pin matches a
+path, and the ledger is not in the scratchpad fallback. With --fallback, rules only inform. A fix
+across checkouts needs a covering rule in each, all from one offer and sharing a precedent. The
+caller compares the verdicts' prose. A joint decision is expedient only when every rule is. With
+--rule, only the named rules count. Globs use `*` within a directory, `**` across directories, `?`
+for one character, and a trailing `/` for everything beneath.
+
+`pins` lists every binding "always ask the user" rule as `{rule_id, file, checkout, topic, paths}`.
+With --out it writes that JSON array atomically for a `/work-queue` run. Otherwise it prints it. A
+pin with no readable paths covers its whole checkout, so its paths are `**`.
+
 `hash` prints the hash of the rule text on stdin under a named normalization. `accept`, `update`,
 and `revoke` write acceptance.json beside the ledger, atomically. They are the only code that
 writes it. They take the domain on stdin and refuse a checkout it does not hold, or a --file that
@@ -41,6 +60,7 @@ import difflib
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -670,6 +690,8 @@ def status(
                 "revisit_date": rule["revisit_date"],
                 "past_revisit": rule["past_revisit"],
                 "reads_as_pin": rule["reads_as_pin"],
+                "offer": entry.get("offer") if entry else None,
+                "entry_precedents": entry.get("precedents", []) if entry else [],
                 "hash": rule["hash"],
                 "unknown": rule["unknown"],
                 "problems": rule["problems"],
@@ -696,6 +718,244 @@ def status(
         ],
         "problems": scanned["problems"],
     }
+
+
+# -- covers and pins -------------------------------------------------------------------------
+
+EXCLUDED_FILES = (
+    "rules/decision-making.md",
+    "project-management/guardian.md",
+    "commands/guardian.md",
+    "rules/disclosure.md",
+    "rules/guardian-requests.md",
+)
+
+
+def glob_regex(glob: str) -> "re.Pattern[str]":
+    """Translate a rule glob. `*` stays in a directory, `**` crosses them, and `dir/` means all beneath."""
+    text = glob.strip()
+    while text.startswith("./"):
+        text = text[2:]
+    if text.endswith("/"):
+        text += "**"
+
+    out, i = [], 0
+    while i < len(text):
+        if text.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif text.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif text[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif text[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(text[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
+def glob_matches(globs: list[str], rel: str) -> bool:
+    """An empty list is a rule with no readable paths. It covers its whole checkout."""
+    return not globs or any(glob_regex(g).fullmatch(rel) for g in globs)
+
+
+def clean_candidate(path: str) -> str:
+    normal = posixpath.normpath(path.replace("\\", "/"))
+    if path.startswith("/") or normal == ".." or normal.startswith("../") or normal == ".":
+        raise RecordError(f"a candidate path must be relative and stay inside its checkout: {path}")
+    return normal
+
+
+def named(path: str, name: str) -> bool:
+    return path == name or path.endswith("/" + name)
+
+
+def same_file(left: str, right: str) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def excluded_reason(checkout: str, rel: str, guidance: set[str]) -> Optional[str]:
+    """Say why a path may never be decided by rule, or return None.
+
+    The names are compared case-folded, since a case-insensitive filesystem opens the same file
+    under any casing. The candidate is also resolved through symlinks, and compared by identity with
+    the guidance files found and the authority files the checkout holds.
+    """
+    full = os.path.join(checkout, rel)
+    spellings = [rel.casefold(), os.path.realpath(full).replace(os.sep, "/").casefold()]
+
+    for spelling in spellings:
+        if posixpath.basename(spelling) == GUIDANCE_NAME:
+            return "a guidance file"
+    for name in EXCLUDED_FILES:
+        if any(named(spelling, name) for spelling in spellings):
+            return f"defines the guardian's authority: {name}"
+
+    for known in guidance:
+        if same_file(full, known):
+            return "a guidance file"
+    for name in EXCLUDED_FILES:
+        if same_file(full, os.path.join(checkout, name)):
+            return f"defines the guardian's authority: {name}"
+    return None
+
+
+def rule_key(rule: dict[str, Any]) -> list[str]:
+    return [rule["checkout"], rule["file"], rule["id"]]
+
+
+def covers(
+    entries: list[dict[str, Any]], extras: list[str], today: datetime.date, path: Path,
+    candidates: list[tuple[str, str]], keys: list[tuple[str, str, str]], fallback: bool,
+) -> dict[str, Any]:
+    checkouts = {entry["checkout"] for entry in entries}
+    cleaned = []
+    for checkout, rel in candidates:
+        checkout = os.path.normpath(checkout)
+        if checkout not in checkouts:
+            raise RecordError(f"{checkout} is not a checkout of the domain")
+        cleaned.append((checkout, clean_candidate(rel)))
+    if not cleaned:
+        raise RecordError("name at least one candidate path with --path")
+
+    scanned = scan(entries, extras, today)
+    guidance = {info["real_path"] for info in scanned["files"]}
+    report = status(entries, extras, today, path)
+    rules = report["rules"]
+
+    for checkout, file, rule_id in keys:
+        if not any((r["checkout"], r["file"], r["id"]) == (os.path.normpath(checkout), file, rule_id) for r in rules):
+            raise RecordError(f"no rule {rule_id} in {file} of {checkout}")
+    wanted = {(os.path.normpath(c), f, i) for c, f, i in keys}
+
+    reasons: list[str] = []
+    notes: list[str] = []
+    candidate_report = []
+    for checkout, rel in cleaned:
+        reason = excluded_reason(checkout, rel, guidance)
+        candidate_report.append({"checkout": checkout, "path": rel, "excluded": reason is not None,
+                                 "excluded_reason": reason})
+        if reason:
+            reasons.append(f"{rel} is excluded: {reason}")
+
+    applicable = []
+    for rule in rules:
+        if rule["verdict"] != "choose" or rule["state"] not in ("accepted", "past_revisit"):
+            continue
+        if wanted and (rule["checkout"], rule["file"], rule["id"]) not in wanted:
+            continue
+        paths = [rel for checkout, rel in cleaned if checkout == rule["checkout"]]
+        if not paths:
+            continue
+
+        uncovered = [rel for rel in paths if not glob_matches(rule["paths"], rel)]
+        applicable.append({
+            "checkout": rule["checkout"], "file": rule["file"], "id": rule["id"], "state": rule["state"],
+            "active": rule["active"], "expedient": rule["expedient"] is not None, "verdict": rule["verdict"],
+            "topic": rule["topic"], "offer": rule["offer"], "precedents": rule["entry_precedents"],
+            "covers_all": not uncovered, "uncovered": uncovered,
+        })
+        if rule["past_revisit"] and len(uncovered) < len(paths):
+            notes.append(f"rule {rule['id']} is past its revisit date, so it only informs")
+
+    pins = []
+    for rule in rules:
+        if not rule["binds"]:
+            continue
+        matched = [rel for checkout, rel in cleaned if checkout == rule["checkout"] and glob_matches(rule["paths"], rel)]
+        if matched:
+            pins.append({"checkout": rule["checkout"], "file": rule["file"], "id": rule["id"],
+                         "topic": rule["topic"], "matched": matched})
+            reasons.append(f"the always-ask rule {rule['id']} matches {', '.join(matched)}")
+
+    if fallback:
+        reasons.append("the ledger sits in the scratchpad fallback, so rules only inform")
+
+    covering: dict[str, list[dict[str, Any]]] = {}
+    for checkout in dict.fromkeys(c for c, _ in cleaned):
+        covering[checkout] = [r for r in applicable if r["checkout"] == checkout and r["active"] and r["covers_all"]]
+        if not covering[checkout]:
+            reasons.append(f"no active accepted rule covers every path in {checkout}")
+
+    via: list[dict[str, Any]] = []
+    if all(covering.values()):
+        if len(covering) == 1:
+            via = next(iter(covering.values()))
+        else:
+            via = joint(covering, reasons)
+
+    decidable = bool(via) and not reasons
+    marked = [r["expedient"] for r in via]
+    return {
+        "today": today.isoformat(),
+        "fallback": fallback,
+        "candidates": candidate_report,
+        "rules": applicable,
+        "pins": pins,
+        "decidable": decidable,
+        "via": via if decidable else [],
+        "expedient": decidable and all(marked),
+        "mixed_expedient": decidable and any(marked) and not all(marked),
+        "reasons": reasons,
+        "notes": notes,
+        "problems": scanned["problems"],
+    }
+
+
+def joint(covering: dict[str, list[dict[str, Any]]], reasons: list[str]) -> list[dict[str, Any]]:
+    """Pick one rule per checkout from a single offer, with a precedent they all share."""
+    offers = None
+    for rules in covering.values():
+        found = {r["offer"] for r in rules if r["offer"]}
+        offers = found if offers is None else offers & found
+    if not offers:
+        reasons.append("the rules that cover each checkout do not come from one offer")
+        return []
+
+    for offer in sorted(offers):
+        chosen = [[r for r in rules if r["offer"] == offer] for rules in covering.values()]
+        common = set.intersection(*(set(p for r in group for p in r["precedents"]) for group in chosen))
+        if common:
+            return [r for group in chosen for r in group]
+
+    reasons.append("the rules from one offer do not share a precedent")
+    return []
+
+
+def pin_list(entries: list[dict[str, Any]], extras: list[str], today: datetime.date, path: Path) -> list[dict[str, Any]]:
+    pins = []
+    for rule in status(entries, extras, today, path)["rules"]:
+        if rule["binds"]:
+            pins.append({
+                "rule_id": rule["id"],
+                "file": rule["file"],
+                "checkout": rule["checkout"],
+                "topic": rule["topic"] or rule["id"],
+                "paths": rule["paths"] or ["**"],
+            })
+    return pins
+
+
+def write_json_atomic(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".pins-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=2)
+            out.write("\n")
+        os.replace(temp, path)
+    except BaseException:
+        if os.path.exists(temp):
+            os.unlink(temp)
+        raise
 
 
 # -- writes ----------------------------------------------------------------------------------
@@ -853,6 +1113,22 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--extra", action="append", default=[], metavar="PATH",
                          help="a guidance file the user named, absolute or relative to a checkout")
 
+    sub = commands.add_parser("covers", help="say whether accepted rules let the guardian decide a fix, with the domain on stdin")
+    common(sub)
+    sub.add_argument("--extra", action="append", default=[], metavar="PATH",
+                     help="a guidance file the user named, absolute or relative to a checkout")
+    sub.add_argument("--path", action="append", nargs=2, default=[], metavar=("CHECKOUT", "REL"),
+                     help="a path a candidate fix touches, relative to its checkout")
+    sub.add_argument("--rule", action="append", nargs=3, default=[], metavar=("CHECKOUT", "FILE", "ID"),
+                     help="consider only this rule. Repeat for more")
+    sub.add_argument("--fallback", action="store_true", help="the ledger sits in the scratchpad, so rules only inform")
+
+    sub = commands.add_parser("pins", help="list the binding always-ask rules for a /work-queue run, with the domain on stdin")
+    common(sub)
+    sub.add_argument("--extra", action="append", default=[], metavar="PATH",
+                     help="a guidance file the user named, absolute or relative to a checkout")
+    sub.add_argument("--out", help="write the JSON array here instead of printing it")
+
     sub = commands.add_parser("hash", help="print the hash of the rule text on stdin")
     sub.add_argument("--normalization", default=NORMALIZATION, choices=sorted(NORMALIZATIONS))
 
@@ -882,12 +1158,22 @@ def main(argv: list[str]) -> int:
                 "normalization": normalization,
                 "hash": hash_text(sys.stdin.read(), normalization),
             }
-        elif args.command in ("scan", "status"):
+        elif args.command in ("scan", "status", "covers", "pins"):
             entries = validate(json.load(sys.stdin))
             for entry in entries:
                 entry["checkout"] = os.path.normpath(entry["checkout"])
             if args.command == "scan":
                 result = scan(entries, args.extra, args.today)
+            elif args.command == "covers":
+                result = covers(entries, args.extra, args.today, record_path(args.domain_name, args.state_dir),
+                                args.path, args.rule, args.fallback)
+            elif args.command == "pins":
+                listed = pin_list(entries, args.extra, args.today, record_path(args.domain_name, args.state_dir))
+                if args.out:
+                    write_json_atomic(Path(args.out), listed)
+                    result = {"path": args.out, "count": len(listed)}
+                else:
+                    result = listed
             else:
                 result = status(entries, args.extra, args.today, record_path(args.domain_name, args.state_dir))
         else:

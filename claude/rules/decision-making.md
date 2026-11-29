@@ -10,10 +10,38 @@ ambiguous or requires a choice, ask.
 Dropping or deferring planned features counts as a design decision. Never unilaterally remove a planned feature --
 always ask first.
 
-The user can authorize deciding without asking, for one run, by choosing it explicitly. There are three ways: approving
-a `/work-queue` plan, choosing `proposal-reviewer`'s autonomous mode, and approving a `/bug-sweep` run. Each lists
-exactly which rules it relaxes. Nothing outside that list is relaxed, and the run ends with the user seeing every
-decision it made.
+The user can authorize deciding without asking by choosing it explicitly. An authorization is run-scoped or standing.
+Each lists exactly which rules it relaxes. Nothing outside that list is relaxed. Each entry below names what it relaxes,
+where it applies, how it ends, and how the user sees its decisions.
+
+Run-scoped authorizations last for one run. The run ends with the user seeing every decision it made.
+
+- **Approving a `/work-queue` plan.** The command lists the rules it relaxes.
+- **Choosing `proposal-reviewer`'s autonomous mode.** The skill lists the rules it relaxes.
+- **Approving a `/bug-sweep` run.** The skill lists the rules it relaxes.
+
+A standing authorization outlasts any run. It ends when the user revokes it or its revisit hook fires.
+
+- **An accepted guardian guidance rule.** The user accepted the rule through the guardian's acceptance record. See
+  `project-management/guardian.md` "Guidance Files".
+  - It relaxes only the rule to ask before a design decision, for a decision inside the rule's scope. The scope is the
+    rule's path globs and topic.
+  - It never relaxes disclosure approval. `disclosure.md` says an approval does not carry to the next promotion.
+  - It never covers a guidance file, or a file that defines the guardian's authority. Those are
+    `rules/decision-making.md`, `project-management/guardian.md`, `commands/guardian.md`, `rules/disclosure.md`, and
+    `rules/guardian-requests.md`. An "Always ask before" item is covered only when the rule's topic names it.
+  - It applies only in a guardian session, inside its own domain. In any run, rules only inform. That includes a
+    `/work-queue` run the guardian starts, a `/bug-sweep` run, and `proposal-reviewer`'s autonomous mode. The run's own
+    authorization governs, and a rule shapes a recommendation and nothing more.
+  - It also stops applying while the guardian's ledger sits in the session's scratchpad. A decision made there could be
+    lost with the session before the user saw it.
+  - The user sees each decision as one line in the guardian's next message. A new session's startup report counts as a
+    next message.
+  - A rule whose verdict is "always ask the user" is a pin. It removes authority, so it binds in the guardian session
+    and in the scratchpad fallback. In a `/work-queue` run the guardian starts, it becomes a front-loaded question. A
+    pinned question that still appears mid-run gets the run's best guess in a commit of its own. The guardian asks the
+    user about it when the run ends. Nothing blocks. Only `/work-queue` receives pins. A `/work-queue` run the user
+    starts directly does not see them, and neither does any other run. The guardian's rules only inform there.
 
 Use the AskUserQuestion tool for structured questions when encountering:
 
@@ -66,8 +94,8 @@ one it recommends, and each decision a run makes without asking. It covers a cri
 and what a step does when its budget runs out.
 
 A skill's procedure never outranks the ranking. When a step would produce a result the ranking rejects, follow the
-ranking, and say which step you overrode. A project, a document, or a session can change the ranking itself. See
-"Overriding the Default".
+ranking, and say which step you overrode. A project, a document, a session, or a guardian rule can change the ranking
+itself. See "Overriding the Default".
 
 Rank options by these criteria, in order:
 
@@ -221,8 +249,8 @@ mechanism under it is its own decision.
 
 ### Overriding the Default
 
-The ranking above is the default. Only a project, a document, or a session changes it. Never infer a change from the
-size of the task, the time it would take, or the tone of the conversation.
+The ranking above is the default. Only a project, a document, a session, or a guardian rule changes it. Never infer a
+change from the size of the task, the time it would take, or the tone of the conversation.
 
 - **For a project:** the project's own instructions state a different ranking, in any words. They may be its
   `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, or a standards document. A prototype that puts shipping speed first is
@@ -232,15 +260,21 @@ size of the task, the time it would take, or the tone of the conversation.
   to work driven by that proposal, including its queue rows
 - **For a session:** the user says so explicitly, such as "optimize for speed this time" or "the cheap option is fine
   here." The override lasts for that session only
+- **For a guardian rule:** an accepted guardian guidance rule carries an expedient marker, with a stated reason and a
+  dated revisit hook. The override applies only in a guardian session, inside the rule's scope. It decides only when
+  the cheaper option is equal on correctness to the complete one. Otherwise the guardian asks. See "Universal Rule"
+  for where a rule applies, and `project-management/guardian.md` "Guidance Files" for the marker
 
-The narrowest one that applies wins: a session over a document, and a document over a project. Name the source whenever
+The narrowest one that applies wins: a session over a guardian rule, a guardian rule over a document, and a document
+over a project. The order follows where each source applies. A guardian rule applies only in a guardian session, and
+only to questions inside its scope. A document applies to all work driven by it. Name the source whenever
 you apply one, in the option's description and in every critic or judge brief. A subagent cannot see the session, and
 may not read the project's instructions.
 
-A project's ranking applies as the project states it. Under an expedient override from a document or a session, rank
-implementation cost second, above robustness and maintainability. Correctness stays first: an expedient option may be
-less reliable or less polished, but it must not put data at risk. Still include the complete option, labeled as such,
-so the user sees what they are giving up.
+A project's ranking applies as the project states it. Under an expedient override from a document, a session, or a
+guardian rule, rank implementation cost second, above robustness and maintainability. Correctness stays first: an
+expedient option may be less reliable or less polished, but it must not put data at risk. Still include the complete
+option, labeled as such, so the user sees what they are giving up.
 
 ## Frontload Questions
 
