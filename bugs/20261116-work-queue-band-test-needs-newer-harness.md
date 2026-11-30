@@ -1,9 +1,11 @@
 # The work-queue band test fails on a harness older than the one its fixtures were fixed for
 
-**Status:** open
+**Status:** fixed 2026-11-29
 
-**Validation:** not confirmed as the cause; the harness version mismatch is the leading explanation, and was not
-tested by switching harness versions
+**Fixed:** 2026-11-29. `make test-plugin` passes on Claude Code 2.1.331 (31 pass, 0 fail), including "no run leaves the
+band to the engine". The failing machine ran 2.1.322, and updating the install resolved it. The cause was not confirmed
+by running 2.1.322, so the harness version mismatch stays the leading explanation. No repo change was made, and no
+minimum-version guard exists.
 
 ## Observed
 
