@@ -275,6 +275,7 @@ SRC="$SRC" OUT="$OUT" perl -0pi -e '
   s{with SendMessage,\s+so it keeps its context\.}{through the\n   subagent tool, passing its sessionID, so it keeps its context.}s;
   s{once with SendMessage\.}{once through the subagent tool, passing its\n   sessionID.}s;
   s{stop it with TaskStop\.\s+Stopping an agent also kills every background command it started\.\s+Never\s+stop one}{abandon it.\n   Never abandon one}s;
+  s{   The agent.s transcript is the notification.s \`<output-file>\`\..*?The agent is dead\.\n}{   OpenCode gives the coordinator no transcript to read, so judge a quiet agent by its working tree. Compare\n   \`git diff --stat\` with the previous check, not \`git status\`. New edits to files that were already modified do\n   not show in \`git status\`. When the milestone touches a submodule, compare\n   \`git submodule foreach --recursive \x27git diff --stat\x27\` too, since the superproject shows the submodule as one\n   path. A change since the previous check means the agent is alive. Re-arm the timer. No change means it is stuck\n   or running a long check. Do not stop it on one quiet check.\n}s;
   s{[ \t]*<!-- Workaround for bugs/20261005.*?\n\n}{}s;
   s{\Q$ENV{SRC}\E/commands/work-on\.md}{$ENV{OUT}/commands/work-on.md}g;
 ' "$OUT/commands/work-queue.md"
@@ -495,7 +496,7 @@ EOF
 # equivalent.
 perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$OUT/agents/implementer.md"
 
-leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent' \
+leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness' \
   --include='*.md' "$OUT" || true)"
 if [ -n "$leftovers" ]; then
   echo "error: Claude-only references survived translation:" >&2
