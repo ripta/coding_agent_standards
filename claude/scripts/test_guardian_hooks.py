@@ -217,6 +217,15 @@ def test_usage_errors(tmp_path: Path) -> None:
     assert run(tmp_path, "saved", "cas", "--detach").returncode == 1
 
 
+def test_help_prints_the_usage_and_exits_zero(tmp_path: Path) -> None:
+    """Catches `--help` reported as a usage error, which fails the Codex bundle's import check."""
+    for flag in ("-h", "--help"):
+        result = run(tmp_path, flag)
+
+        assert result.returncode == 0
+        assert "guardian_hooks.py start DOMAIN_NAME" in result.stdout
+
+
 def test_session_end_runs_the_stop_hooks_for_the_session_that_started(tmp_path: Path) -> None:
     out = tmp_path / "released"
     add_hook(tmp_path, "stop", "release", f"sleep 1; cat > {out}")

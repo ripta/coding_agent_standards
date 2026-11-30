@@ -305,9 +305,7 @@ class BaselineBuildTests(unittest.TestCase):
             output = Path(temporary) / "bundle"
             with patch.dict(self.namespace, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
                 self.builder["main"]()
-            # The bundle ships no guardian or wiki tooling, though two of its docs still name it.
             shipped = {path.name for path in (output / "scripts").iterdir()}
-            shipped |= {"guardian_hooks.py", "guardian_rules.py", "wiki.py"}
             missing = {}
             for doc in output.rglob("*.md"):
                 for name in re.findall(r"scripts/([a-z_]+\.py)\b", doc.read_text()):

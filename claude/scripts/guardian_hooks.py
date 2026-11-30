@@ -199,6 +199,10 @@ def detach_stop(domain_name: str) -> int:
 
 
 def main(argv: list[str]) -> int:
+    if argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+
     detach = argv[3:] == ["--detach"]
     if detach:
         argv = argv[:3]

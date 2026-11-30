@@ -1,9 +1,22 @@
 # The Codex bundle's guardian and wiki docs name scripts the bundle does not ship
 
-**Status:** open
+**Status:** fixed 2026-11-29
 
-**Validation:** confirmed on 2026-11-29 by a build test that scans the built bundle. Not reproduced in a Codex
-session.
+**Estimate:** medium; one non-trivial decision, how the bundle serves the two docs. Files: `bin/build-codex`,
+`codex/scripts/translate.py` for the third option, and `tests/test_build_codex.py` to drop its allowance. The bundle
+cannot drop either doc, because shipped docs cite both. `wiki.md` is cited by the `session-report` skill, and
+`guardian.md` by `guardian-requests.md`, `decision-making.md`, `proposals.md`, and the `work-queue` skill.
+`wiki.py` and `guardian_rules.py` import only the standard library. `guardian_hooks.py` reads
+`CLAUDE_CODE_SESSION_ID`, so it serves Claude Code hooks only.
+
+**Fixed:** 2026-11-29. `bin/build-codex` now ships `wiki.py`, `guardian_rules.py`, and `guardian_hooks.py`. The last
+ships only as a module, because `guardian_rules.py` imports it. The Codex build rewrites `guardian.md` so it never tells
+a run to call `guardian_hooks.py`, which reads a Claude Code session ID. Each rewrite fails the build when its text is
+missing. `guardian_hooks.py --help` now prints its usage and exits 0, as the bundle's import check expects. The build
+test no longer carries an allowance.
+
+**Confirmed:** 2026-11-29. The build test fails with the three names unlisted. Each of the two docs ships because
+`bin/build-codex` copies the `project-management/` and `knowledge/` directories whole.
 
 ## Observed
 
@@ -30,7 +43,7 @@ This needs a design call:
 
 - Ship the three scripts, with any module they import. The guardian scripts serve Claude Code hooks, so they may do
   nothing under Codex.
-- Leave the docs out of the Codex bundle, since the guardian protocol and the wiki layout are not Codex features.
+- Leave the docs out of the Codex bundle. Shipped docs cite both, so the citations would need translating too.
 - Keep the docs and translate their script calls away, as the Codex build does for other Claude-only text.
 
 The build test carries an allowance for these three names. Remove it once this is settled.

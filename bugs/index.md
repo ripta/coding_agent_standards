@@ -15,7 +15,7 @@ oldest open one.
 | [20261116-work-queue-band-test-needs-newer-harness](20261116-work-queue-band-test-needs-newer-harness.md) | fixed | The work-queue band test fails on a harness older than the one its fixtures were fixed for |
 | [20261121-preflight-may-read-unreadable-protection-as-none](20261121-preflight-may-read-unreadable-protection-as-none.md) | fixed | `pr_watch.py preflight` reports a non-admin's unreadable classic protection as no protection |
 | [20261122-find-base-remote-takes-a-lone-fork-remote](20261122-find-base-remote-takes-a-lone-fork-remote.md) | fixed | `find_base_remote` returns a lone fork remote as the base repo, so tracker-sync reads the fork |
-| [20261129-codex-bundle-docs-name-unshipped-tools](20261129-codex-bundle-docs-name-unshipped-tools.md) | open | The Codex bundle's guardian and wiki docs name scripts the bundle does not ship |
+| [20261129-codex-bundle-docs-name-unshipped-tools](20261129-codex-bundle-docs-name-unshipped-tools.md) | fixed | The Codex bundle's guardian and wiki docs name scripts the bundle does not ship |
 | [20261129-codex-bundle-lacks-ci-metrics](20261129-codex-bundle-lacks-ci-metrics.md) | fixed | The Codex bundle ships no `ci_metrics.py`, which its `practices/testing.md` tells a run to call |
 | [20261129-codex-work-queue-integration-names-status-tool](20261129-codex-work-queue-integration-names-status-tool.md) | fixed | Codex's `/work-queue` integration step still names the Claude status tool |
 | [20261129-memory-sweep-flags-migrated-memories](20261129-memory-sweep-flags-migrated-memories.md) | fixed | `memory.py sweep` flags every memory that legacy triage migrated as "no instances" |

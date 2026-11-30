@@ -18,8 +18,8 @@ SKILLS = (
     "risk-assessment", "schedule-proposal", "session-report", "test-audit", "testing-specialist",
 )
 COMMANDS = ("next-pr", "pr-description", "summary", "work-on", "work-queue")
-SCRIPTS = ("base_remote.py", "batch_plan.py", "ci_metrics.py", "detect_era.py", "land_batch.py", "pr_watch.py",
-           "proposals.py", "snips.py", "test_cost.py")
+SCRIPTS = ("base_remote.py", "batch_plan.py", "ci_metrics.py", "detect_era.py", "guardian_hooks.py",
+           "guardian_rules.py", "land_batch.py", "pr_watch.py", "proposals.py", "snips.py", "test_cost.py", "wiki.py")
 SKILL_IGNORE = shutil.ignore_patterns("__pycache__", "test_*.py")
 ROLES = ("implementer", "reviewer", "adr-impact", "design-critic", "design-judge", "citation-verifier")
 UNSUPPORTED = re.compile(
@@ -158,6 +158,46 @@ def convert_skill(text, name, command=False):
     return result, explicit
 
 
+def rewrite_exactly(path, old, new, flags=0):
+    """Replace `old` in a bundled file, and fail when it matches nothing, so a source edit cannot skip it."""
+    text = path.read_text()
+    result, count = re.subn(old, lambda _: new, text, count=1, flags=flags)
+    if count != 1:
+        raise ValueError(f"{path.name}: expected text for the Codex rewrite was not found: {old[:60]}")
+    path.write_text(result)
+
+
+def rewrite_guardian_for_codex(path):
+    """Stop telling a run to call `guardian_hooks.py`, which reads a Claude Code session ID.
+
+    The bundle still ships it, because `guardian_rules.py` imports it as a module.
+    """
+    rewrite_exactly(
+        path,
+        r"`python3 <plugin root>/scripts/guardian_hooks\.py saved <domain name>` prints it with a list of "
+        r"problems\. With no\n   problems, reuse",
+        "`domain.json` beside the ledger holds it. When every entry has its commit policy and visibility,\n   reuse",
+    )
+    rewrite_exactly(path, r"For each problem, take the\n   missing setting from the ledger header first\.",
+                    "For each missing setting, take it\n   from the ledger header first.")
+    rewrite_exactly(
+        path,
+        r"5\. Run the start hooks\..*?and carry on\.\n",
+        "5. Save the domain as `domain.json` beside the ledger. It is JSON with an `entries` list. Each entry holds\n"
+        "   its `checkout`, its `scopes`, its `commit_policy` with `branch`, `push`, and `style`, and its\n"
+        "   `visibility`. An entry with no scopes covers the whole checkout. A restart reuses the file. Codex has no\n"
+        "   script that runs the machine's `start` hooks, so none run.\n",
+        flags=re.DOTALL,
+    )
+    rewrite_exactly(path, r"the ledger's path, and which hooks ran\.", "and the ledger's path.")
+    rewrite_exactly(
+        path,
+        r"The plugin's\n  `scripts/guardian_hooks\.py` runs it\. It saves the domain as `domain\.json` beside the "
+        r"ledger, and records the domain\n  name under the session's ID in `guardians/by-session/`\.",
+        "Codex has no script that runs it.",
+    )
+
+
 def convert_role(text, name):
     parts = text.split("---\n", 2)
     if len(parts) != 3 or parts[0]:
@@ -238,6 +278,7 @@ def main():
     text = decisions.read_text().replace("AskUserQuestion", "available user-question")
     text = text.replace(" (up to 4 questions)", "")
     decisions.write_text(text)
+    rewrite_guardian_for_codex(OUTPUT / "project-management" / "guardian.md")
     shutil.copytree(REPO / "rumdl", OUTPUT / "rumdl")
     tracking = OUTPUT / "project-management" / "tracking.md"
     tracking.write_text(tracking.read_text().replace("claude/rules/", "rules/"))
