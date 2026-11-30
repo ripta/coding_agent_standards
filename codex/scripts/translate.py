@@ -391,6 +391,25 @@ creating ADRs, or committing without the caller's required user choice."""),
 - Read a file at a revision with `git show <rev>:<path>`. Never run a command that changes state."""),
     ),
     'work-queue': (
+        ("""## 7. Parallel rows
+""",
+         _worktrees("the state file") + """## 7. Parallel rows
+"""),
+        ("""range in lowercase, such as `proj-004-m3-m5`. `<toplevel>` is
+`git rev-parse --show-toplevel` in the main checkout.
+""",
+         """range in lowercase, such as `proj-004-m3-m5`.
+"""),
+        ("""<toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`""",
+         """<worktrees>/work-queue-<row slug> HEAD`"""),
+        ("""in the state file. When `git check-ignore` says the main checkout
+does not ignore `.claude/worktrees/`, add that directory to the `info/exclude`
+that `git rev-parse --git-path info/exclude` names. Never edit `.gitignore` for
+it.
+""",
+         """in the state file. The worktree is outside the checkout, so no ignore entry is
+needed.
+"""),
         ("""Start by calling the EnterPlanMode tool, before any other action. Skip this
 step if the session is already in plan mode.
 """,
@@ -557,9 +576,11 @@ and reasons live in the run report, which remains the recovery source.
      timer.
    - A pending call is to a tool whose name ends in `cg_run` or `cg_wait`. Find
      its run with `cg_list`, `state: running`, and this session's `session_id`
-     from `cg_info`. Subagents share it. Match the run by its command. Read the
-     run's output with `cg_stdout`, `from: tail`, and compare its elapsed time
-     with `cg_stats` for the same command. Output that grew since the previous
+     from `cg_info`. Subagents share it. Match the run by its command. Two
+     parallel rows run the same command, so match by the directory it ran in
+     too. `agent_liveness.py` reports a pending call's `cwd` when the call
+     names one. Read the run's output with `cg_stdout`, `from: tail`, and
+     compare its elapsed time with `cg_stats` for the same command. Output that grew since the previous
      check, or an elapsed time within the usual range, means wait. Neither
      means the run is stuck. A `running` run with no `started_at` carries no
      liveness signal. Treat it as unknown.

@@ -21,8 +21,9 @@
 
 ## Branches the Agent Owns
 
-A branch the agent created for its own work is agent-owned. Examples are a worktree's branch, a staging branch, and a PR
-branch a skill opened. Every other branch is the user's, including the checked-out branch and the mainline.
+A branch the agent created for its own work is agent-owned. Examples are a worktree's branch, a staging branch, a PR
+branch a skill opened, and a parallel row's branch in a `/work-queue` run. Every other branch is the user's, including
+the checked-out branch and the mainline.
 
 Name an agent-owned branch with the repo's branch prefix, then its parts, such as a topic and a batch. The prefix is
 `agent/` unless `~/.config/coding_agent_standards/branches.json` saves another for the base repo. Set one when the
@@ -50,6 +51,10 @@ reject a branch named with it.
   moves that ref. It can then overwrite a push the agent never saw. Never use a bare `--force`
 - Once the branch's PR has merged, or its work is confirmed on the target, delete it with `git branch -D`. A squash
   merge stops `git branch -d` from seeing the work, so the merge record is the evidence. Delete the remote branch too
+- A `/work-queue` run may give a parallel row its own agent-owned branch in a worktree. It never pushes that branch. It
+  rebases the branch onto the checked-out branch, then fast-forwards the checked-out branch to it. The plan the user
+  approves authorizes that one fast-forward. It removes the worktree and the branch with the plain commands in
+  "Worktrees". See `commands/work-queue.md` section 7
 - Never push to, reset, rebase, or delete a user's branch. `git fetch` is fine. `git pull` into a user's branch is not
 
 ## Snip Commits

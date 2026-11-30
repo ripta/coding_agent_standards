@@ -30,6 +30,9 @@ project-specific deviation when one exists.
 - The session report path. It records the best guesses earlier milestones made.
   Stay consistent with them.
 - Any notes for the run
+- The row's worktree, when the row runs in parallel with another. Work only
+  there. Every git command, check, and file-list comparison runs in it, and
+  every path you write is inside it. The main checkout is another row's
 - The pin list, when a guardian started the run. Each pin has a rule ID, a
   topic, and path globs. A pin is a topic the user reserved for themselves.
 
@@ -44,8 +47,10 @@ project-specific deviation when one exists.
    verifies it whenever that is possible. A security change has tests by
    default. When no test is possible, say why in your report.
 4. Update the proposal. Set the milestone's status to `DONE`, and write its As
-   built block by `proposals.md` "As Built". Amend any decision or milestone
-   text the work changed, narrowed, or corrected, per "Amending a Proposal".
+   built block by `proposals.md` "As Built". For a parallel row, leave the
+   status `IN PROGRESS`. The coordinator sets `DONE` when the row integrates.
+   Amend any decision or milestone text the work changed, narrowed, or
+   corrected, per "Amending a Proposal".
    Never leave a divergence only in the Decision Log, and never tick the
    checks. Do not write `implemented` or edit `queue.md`. The coordinator does
    that after the row's review.
@@ -68,6 +73,12 @@ command. Resume waiting on it with `cg_wait` and its run ID. The coordinator
 watches these runs to tell a slow check from a stuck one. A check run through
 Bash is invisible to it. Never wrap a check in `timeout` or anything else that
 kills it.
+
+A parallel row's checks may run beside the other row's. Run them as usual, and
+do not ask first. When you meet contention, stop and tell the coordinator what
+you saw, and offer to yield. Contention is a port already in use, a failure that
+does not follow from your change, or a file or state that changed when you did
+not expect it. The coordinator rules on it.
 
 Do not ask the user anything. The user approved the run up front. Make the best
 guess the proposals and design documents support, and report it.

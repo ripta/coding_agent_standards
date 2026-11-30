@@ -9,8 +9,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 import agent_liveness
 
 
-def _use(ts, call_id, name, command=None):
+def _use(ts, call_id, name, command=None, cwd=None):
     tool_input = {"command": command} if command is not None else {"file_path": "x"}
+    if cwd is not None:
+        tool_input["cwd"] = cwd
     block = {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
     return json.dumps({"type": "assistant", "timestamp": ts, "message": {"content": [block]}})
 
@@ -30,6 +32,20 @@ def test_pending_call_reports_name_and_command():
         "last": "t3",
         "pending": [{"name": "mcp__cg__cg_run", "command": ["make", "test"]}],
     }
+
+
+def test_pending_calls_to_one_command_are_told_apart_by_cwd():
+    """Catches two rows' runs of the same check looking identical, so a stuck one hides behind a live one."""
+    command = ["make", "test"]
+    lines = [
+        _use("t1", "a", "mcp__cg__cg_run", command, cwd="/repo/.claude/worktrees/work-queue-one"),
+        _use("t2", "b", "mcp__cg__cg_run", command, cwd="/repo/.claude/worktrees/work-queue-two"),
+    ]
+    pending = agent_liveness.liveness(lines)["pending"]
+    assert [call["cwd"] for call in pending] == [
+        "/repo/.claude/worktrees/work-queue-one",
+        "/repo/.claude/worktrees/work-queue-two",
+    ]
 
 
 def test_finished_calls_are_not_pending():

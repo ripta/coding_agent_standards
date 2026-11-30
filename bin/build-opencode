@@ -295,6 +295,33 @@ another tool started may record a worktree inside the checkout. Resume it where 
 EOF
 }
 
+rewrite "$OUT/commands/work-queue.md" <<EOF
+## 7. Parallel rows
+--->
+$(worktrees_section "the state file")
+
+## 7. Parallel rows
+EOF
+
+rewrite "$OUT/commands/work-queue.md" <<'EOF'
+range in lowercase, such as `proj-004-m3-m5`. `<toplevel>` is
+`git rev-parse --show-toplevel` in the main checkout.
+--->
+range in lowercase, such as `proj-004-m3-m5`.
+===
+<toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`
+--->
+<worktrees>/work-queue-<row slug> HEAD`
+===
+in the state file. When `git check-ignore` says the main checkout
+does not ignore `.claude/worktrees/`, add that directory to the `info/exclude`
+that `git rev-parse --git-path info/exclude` names. Never edit `.gitignore` for
+it.
+--->
+in the state file. The worktree is outside the checkout, so no ignore entry is
+needed.
+EOF
+
 rewrite "$OUT/skills/land-branch/SKILL.md" <<EOF
 ## Step 1: Detect, without asking
 --->

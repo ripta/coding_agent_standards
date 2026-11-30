@@ -5,9 +5,11 @@
 
 TRANSCRIPT is the JSONL file a task notification names as its `<output-file>`.
 The result is JSON on stdout. `last` is the timestamp of the latest entry.
-`pending` lists each tool call that has no result yet, with its tool name and,
-when the call has one, its command. Lines that are not JSON are skipped, since
-the agent may be writing the last one. Errors go to stderr with exit status 1.
+`pending` lists each tool call that has no result yet, with its tool name, its
+command when the call has one, and its `cwd` when the call names one. A `cwd`
+tells two rows' runs of the same check apart, since each row runs it in its own
+worktree. Lines that are not JSON are skipped, since the agent may be writing
+the last one. Errors go to stderr with exit status 1.
 """
 
 import json
@@ -41,8 +43,12 @@ def liveness(lines: list[str]) -> dict[str, Any]:
         for block in _blocks(entry):
             if entry.get("type") == "assistant" and block.get("type") == "tool_use":
                 tool_input = block.get("input")
-                command = tool_input.get("command") if isinstance(tool_input, dict) else None
-                calls[block.get("id", "")] = {"name": block.get("name"), "command": command}
+                if not isinstance(tool_input, dict):
+                    tool_input = {}
+                call = {"name": block.get("name"), "command": tool_input.get("command")}
+                if tool_input.get("cwd"):
+                    call["cwd"] = tool_input["cwd"]
+                calls[block.get("id", "")] = call
             elif entry.get("type") == "user" and block.get("type") == "tool_result":
                 done.add(block.get("tool_use_id", ""))
     pending = [call for call_id, call in calls.items() if call_id not in done]

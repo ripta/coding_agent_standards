@@ -17,6 +17,16 @@ The change under review is the working-tree diff. Read it with `git diff` (and
 instead, review that range: read it with `git log` and `git diff <base>..HEAD`.
 Read surrounding code as needed to judge a change in context.
 
+When the caller names a worktree, the row runs in parallel. Run every git
+command there, and read the diff and the surrounding code from there, never from
+the main checkout.
+
+A parallel row's checks may run beside the other row's. When you meet
+contention, stop and tell the caller what you saw, and offer to yield.
+Contention is a port already in use, a failure that does not follow from the
+change, or a file or state that changed when you did not expect it. The caller
+rules on it. Do not ask before routine check runs.
+
 ## What the caller tells you
 
 The caller names the milestone (e.g. `PROJ-326 M2`) and the proposal file. For a
@@ -73,7 +83,9 @@ The proposal must say what shipped. Check the work's proposal edits:
   an accepted ADR records changes the ADR too. It is amended in place, or
   superseded when its reason no longer holds.
 - **Milestone state.** The milestone is `DONE` with an As built block that
-  follows `proposals.md` "As Built". Its checks are not ticked. A `DROPPED`
+  follows `proposals.md` "As Built". Its checks are not ticked. When the caller
+  says the row runs in parallel, its milestones stay `IN PROGRESS` with an As
+  built block until the row integrates. A missing `DONE` is not a finding. A `DROPPED`
   milestone links its Decision Log entry. `implemented` and the move of the
   queue row come after the review, so their absence is not a finding.
 - **The freeze.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/proposals.py

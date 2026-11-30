@@ -108,7 +108,9 @@ progress view.
 The queue follows these rules:
 
 - **Order.** When a row's milestones all finish, the row moves from `queue.md` to the end of `history.md`, with its
-  cells unchanged. Rows in `history.md` never move again, so it always records the order work was built in. `queue.md`
+  cells unchanged. Rows in `history.md` never move again, so it always records the order work was built in. A parallel
+  row of a `/work-queue` run finishes when it integrates into the checked-out branch. So `history.md` records the order
+  work reached that branch, which can differ from the order the rows started in. `queue.md`
   holds only unfinished rows, and `history.md` only finished ones
 - **Splits.** When other work is built between milestones of one row, the row splits at that point. Every row of a
   proposal that has more than one row carries a note saying why
