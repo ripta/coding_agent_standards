@@ -32,6 +32,14 @@ def _lesson(tier: str, instances: list[str], home: str = 'CLAUDE.md "Committing"
     return f"Tier: {tier}\nHome: {home}\nScope: test scope\n{extra}\nThe lesson.\n\n## Instances\n\n{lines}\n"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_state(tmp_path: Path, monkeypatch) -> None:
+    """Keep every test off the machine's real sweep state, which a real `sweep --record` writes."""
+    monkeypatch.setattr(memory, "SWEEP_STATE", tmp_path / "isolated-state" / "memory-sweep.json")
+    monkeypatch.setattr(memory, "SWEEP_LOG", tmp_path / "isolated-state" / "memory-sweep-log.jsonl")
+    monkeypatch.setattr(memory, "TRASH_DIR", tmp_path / "isolated-state" / "memory-trash")
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     root = tmp_path / "projects"
