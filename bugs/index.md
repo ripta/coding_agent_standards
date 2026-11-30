@@ -15,3 +15,4 @@ oldest open one.
 | [20261116-work-queue-band-test-needs-newer-harness](20261116-work-queue-band-test-needs-newer-harness.md) | open | The work-queue band test fails on a harness older than the one its fixtures were fixed for |
 | [20261121-preflight-may-read-unreadable-protection-as-none](20261121-preflight-may-read-unreadable-protection-as-none.md) | open | `pr_watch.py preflight` reports a non-admin's unreadable classic protection as no protection |
 | [20261122-find-base-remote-takes-a-lone-fork-remote](20261122-find-base-remote-takes-a-lone-fork-remote.md) | fixed | `find_base_remote` returns a lone fork remote as the base repo, so tracker-sync reads the fork |
+| [20261129-memory-sweep-flags-migrated-memories](20261129-memory-sweep-flags-migrated-memories.md) | open | `memory.py sweep` flags every memory that legacy triage migrated as "no instances" |
