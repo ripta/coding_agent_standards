@@ -169,8 +169,29 @@ when a required check those attempts produced concluded `failure` or `timed_out`
 left out of the rate. So is a failed one whose SHA later passed. The window is the last 50 merged code PRs within 90
 days.
 
-Until a project states a threshold and the run has data, the factor does not apply. Missing data is not read as CI
-being absent. The approval or the report says when the factor was skipped, and why.
+The run reads the rate from `python3 <root>/scripts/ci_metrics.py analyze --tables <dir> --anchor <now> --json`, where
+`<root>` is the plugin root. The `first_try` object of its report holds the rate. `<dir>` is the output directory that
+the project names in its instructions. `CLAUDE.local.md` serves when the directory is machine-local. The anchor is the
+run's current time in UTC. The approval names it, so the figure can be reproduced. The run adds `--repo OWNER/NAME`
+before `analyze` when the tables hold more than one repository. It does the same when they hold none.
+
+Each of these counts as no data:
+
+- `analyze` exits with an error, such as unreadable protection
+- `first_try.status` is `no_rate`, such as when no costly runner class is marked
+- `first_try.status` is `not_applicable`, such as on a repo with no required checks
+- The project names no directory, or the directory holds no tables
+- The data is older than 30 days, measured against the anchor. The run reads its age from the end of the last collected
+  range, or from `collected.collected_at` when no range is recorded
+- `first_try.collected.covers_window` is false, so the window reaches past the collected data and the rate covers the
+  wrong PRs. A null value, which means the coverage is unknown, counts the same
+
+With no data, the factor does not apply. Missing data is not read as CI being absent, so the gate test stays as the
+other conditions leave it. The approval or the report says the factor was skipped, and why.
+
+Until a project states a threshold, the factor does not apply either, whatever the data holds. A rate above the
+threshold removes the gate from every suite. When that moved the default, the approval names the rate, its numerator and
+denominator, and its window.
 
 In a submodule or polyrepo layout, the run reads the protection and the map of the repo that owns the changed paths.
 
