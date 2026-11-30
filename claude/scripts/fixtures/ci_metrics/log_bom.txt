@@ -1,0 +1,3 @@
+﻿2026-11-20T12:00:00.0000000Z ##[group]Run synthetic build and test
+2026-11-20T12:00:01.5000000Z Build started
+2026-11-20T12:00:31.5000000Z Build succeeded

@@ -1,0 +1,10 @@
+2026-11-20T12:00:00.0000000Z ##[group]Run synthetic build and test
+2026-11-20T12:00:01.5000000Z Build started
+2026-11-20T12:00:31.5000000Z Build succeeded
+2026-11-20T12:00:32.0000000Z Test Suite 'All tests' started at 2026-11-20 12:00:32.000
+2026-11-20T12:00:32.1000000Z Test Case '-[ExampleTests.WidgetTests testResize]' started.
+2026-11-20T12:00:32.2000000Z Test Case '-[ExampleTests.WidgetTests testResize]' passed (0.100 seconds).
+2026-11-20T12:00:33.0000000Z Test Case '-[ExampleTests.WidgetTests testRender]' failed (0.500 seconds). token=synthetic-secret
+2026-11-20T12:00:33.1000000Z Test Case '-[ExampleTests.GadgetTests testSpin]' failed (0.200 seconds).
+2026-11-20T12:00:34.0000000Z Test Case '-[ExampleTests.WidgetTests testRender]' failed (0.500 seconds). token=synthetic-secret
+2026-11-20T12:01:17.2500000Z Test Suite 'All tests' failed at 2026-11-20 12:01:17.250

@@ -1770,3 +1770,426 @@ def test_analyze_needs_repo_when_the_tables_hold_several(tmp_path: Path, capsys:
 
     assert code == 1
     assert "--repo" in json.loads(capsys.readouterr().err)["error"]
+
+
+# -- logs ----------------------------------------------------------------------------------------
+
+XCTEST_LOG = (FIXTURES / "log_xctest.txt").read_text(encoding="utf-8")
+SWIFT_TESTING_LOG = (FIXTURES / "log_swift_testing.txt").read_text(encoding="utf-8")
+XCTEST_PATTERNS = FIXTURES / "patterns_xctest.json"
+SWIFT_TESTING_PATTERNS = FIXTURES / "patterns_swift_testing.json"
+
+
+class Logs:
+    """A fake `gh` for job logs. A job id with an error entry fails, and one with text answers it."""
+
+    def __init__(self) -> None:
+        self.text: dict[int, str] = {}
+        self.errors: dict[int, str] = {}
+        self.calls: list[int] = []
+
+    def __call__(self, args: list[str]) -> str:
+        match = re.fullmatch(rf"repos/{SLUG}/actions/jobs/(\d+)/logs", args[1])
+        assert args[0] == "api" and match, args
+        job_id = int(match.group(1))
+        self.calls.append(job_id)
+        if job_id in self.errors:
+            raise pr_watch.GhError(self.errors[job_id])
+        return self.text[job_id]
+
+
+@pytest.fixture
+def logs(monkeypatch: pytest.MonkeyPatch) -> Logs:
+    fake = Logs()
+    monkeypatch.setattr(cm, "gh_text", fake)
+    monkeypatch.setattr(cm, "SLEEP", lambda seconds: None)
+    return fake
+
+
+def job_row(job_id: int, run_id: int = 1, attempt: int = 1, status: str = "completed",
+            conclusion: str | None = "failure", carried: bool | None = False) -> dict[str, Any]:
+    raw = raw_job(job_id, run_id, attempt, started=ts(20, 12))
+    raw.update({"status": status, "conclusion": conclusion})
+    record = cm.job_record(SLUG, raw)
+    record["carried_over"] = carried
+    return record
+
+
+def write_jobs(out: Path, *rows: dict[str, Any]) -> None:
+    cm.write_table(out, "jobs", list(rows))
+
+
+def extract(tables: Path, cache: Path, patterns: Path = XCTEST_PATTERNS) -> dict[str, Any]:
+    return cm.extract_logs(SLUG, tables, cache, cm.load_patterns(patterns), NOW)
+
+
+def test_logs_fetches_completed_jobs_that_ran_into_the_cache_and_skips_a_cached_log(logs: Logs,
+                                                                                    tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11), job_row(12, conclusion="success"), job_row(13, status="in_progress",
+                                                                            conclusion=None),
+               job_row(14, attempt=2, carried=True), job_row(15, conclusion="skipped"))
+    logs.text = {11: XCTEST_LOG, 12: XCTEST_LOG}
+
+    first = extract(tables, cache)
+
+    assert logs.calls == [11, 12]
+    assert (first["jobs"], first["fetched"], first["cached"]) == (2, 2, 0)
+    assert (cache / "example-owner__example-repo" / "11.log").read_text(encoding="utf-8") == XCTEST_LOG
+
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"test_failures": [{"pattern": "Test Case", "groups": []}]}))
+    second = extract(tables, cache, other)
+
+    assert logs.calls == [11, 12]
+    assert (second["fetched"], second["cached"]) == (0, 2)
+
+
+def test_an_expired_log_is_reported_and_keeps_the_jobs_old_record_and_a_crash_keeps_the_rest(
+        logs: Logs, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11), job_row(12), job_row(13), job_row(14))
+    logs.text = {11: XCTEST_LOG}
+    logs.errors = {12: "HTTP 410: Gone", 13: "gh: Not Found (HTTP 404)", 14: "HTTP 500: server error"}
+
+    with pytest.raises(pr_watch.GhError):
+        extract(tables, cache)
+    assert [r["job_id"] for r in table(tables, "test_failures")] == [11]
+
+    del logs.errors[14]
+    logs.text[14] = XCTEST_LOG
+    code = cm.main(["--repo", SLUG, "logs", "--tables", str(tables), "--cache", str(cache),
+                    "--patterns", str(XCTEST_PATTERNS)])
+    stats = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert stats["expired"] == [12, 13]
+    assert [r["job_id"] for r in table(tables, "test_failures")] == [11, 14]
+
+
+def test_the_pattern_file_is_the_only_source_of_failures_and_phases(logs: Logs, tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    logs.text = {11: XCTEST_LOG}
+    none = tmp_path / "none.json"
+    none.write_text(json.dumps({"test_failures": [{"pattern": "NO SUCH TEXT"}]}))
+
+    extract(tables, cache, none)
+
+    assert [r["items"] for r in table(tables, "test_failures")] == [[]]
+    assert not (tables / "phases.jsonl").exists()
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    with pytest.raises(cm.PatternError, match="declares no"):
+        cm.load_patterns(empty)
+
+
+def test_a_record_holds_one_job_attempt_and_a_fixed_pattern_file_replaces_it_whole(logs: Logs,
+                                                                                  tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11), job_row(21, run_id=2, attempt=2))
+    logs.text = {11: XCTEST_LOG, 21: XCTEST_LOG}
+    loose = tmp_path / "loose.json"
+    loose.write_text(json.dumps({"test_failures": [{"pattern": "(?P<line>Test Case .* started)", "groups": ["line"]}]}))
+
+    extract(tables, cache, loose)
+    first = table(tables, "test_failures")
+
+    assert [(r["job_id"], r["attempt"], len(r["items"])) for r in first] == [(11, 1, 1), (21, 2, 1)]
+    loose_print = first[0]["pattern_fingerprint"]
+    assert {r["pattern_fingerprint"] for r in first} == {loose_print}
+
+    (cache / "example-owner__example-repo" / "11.log").unlink()
+    logs.calls.clear()
+    extract(tables, cache, loose)
+    assert logs.calls == []
+
+    extract(tables, cache)
+    fixed = table(tables, "test_failures")
+
+    assert logs.calls == [11]
+    assert [(r["job_id"], r["attempt"]) for r in fixed] == [(11, 1), (21, 2)]
+    assert fixed[0]["items"] == [{"suite": "ExampleTests.WidgetTests", "test": "testRender"},
+                                 {"suite": "ExampleTests.GadgetTests", "test": "testSpin"}]
+    assert {r["pattern_fingerprint"] for r in fixed} == {extract_fingerprint(XCTEST_PATTERNS)} != {loose_print}
+    assert all(r["repo"] == SLUG and r["run_id"] in (1, 2) for r in fixed)
+
+
+def extract_fingerprint(path: Path) -> str:
+    return cm.load_patterns(path).fingerprint
+
+
+def test_the_fingerprint_ignores_formatting_and_changes_with_any_pattern(tmp_path: Path) -> None:
+    data = json.loads(XCTEST_PATTERNS.read_text())
+    spaced = tmp_path / "spaced.json"
+    spaced.write_text(json.dumps(dict(reversed(list(data.items()))), indent=8))
+    changed = tmp_path / "changed.json"
+    data["phases"][0]["end"] = "^Build finished"
+    changed.write_text(json.dumps(data))
+
+    assert extract_fingerprint(spaced) == extract_fingerprint(XCTEST_PATTERNS)
+    assert extract_fingerprint(changed) != extract_fingerprint(XCTEST_PATTERNS)
+
+
+def test_only_the_named_groups_the_pattern_file_declares_reach_the_tables(logs: Logs, tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    logs.text = {11: XCTEST_LOG}
+
+    extract(tables, cache)
+
+    stored = (tables / "test_failures.jsonl").read_text() + (tables / "phases.jsonl").read_text()
+    assert "synthetic-secret" not in stored and "duration" not in stored and "rest" not in stored
+    record = table(tables, "test_failures")[0]
+    assert all(set(item) == {"suite", "test"} for item in record["items"])
+    assert set(record) == set(cm.FIELDS["test_failures"])
+
+
+@pytest.mark.parametrize(("data", "message"), [
+    ({"test_failures": [{"pattern": "(unclosed"}]}, "not a valid regular expression"),
+    ({"test_failures": [{"pattern": "(?P<a>x)", "groups": ["b"]}]}, "does not name"),
+    ({"test_failures": [{"pattern": "(?P<a>x)", "groups": ["a", "a"]}]}, "twice"),
+    ({"test_failures": [{"pattern": "x", "extra": 1}]}, "must be an object"),
+    ({"phases": [{"name": "p", "start": "(?P<seconds>x)", "end": "y", "groups": ["seconds"]}]}, "already holds"),
+    ({"phases": [{"name": "p", "start": "x", "end": "y"}, {"name": "p", "start": "x", "end": "y"}]}, "twice"),
+    ({"phases": {"name": "p"}}, "must be a list"),
+    ({"toolchain": []}, "unknown keys"),
+])
+def test_a_bad_pattern_file_is_an_error_that_says_what_is_wrong(tmp_path: Path, data: Any, message: str) -> None:
+    path = tmp_path / "patterns.json"
+    path.write_text(json.dumps(data))
+
+    with pytest.raises(cm.PatternError, match=message):
+        cm.load_patterns(path)
+
+
+def test_the_xctest_example_patterns_match_a_synthetic_log() -> None:
+    patterns = cm.load_patterns(XCTEST_PATTERNS)
+    lines = XCTEST_LOG.splitlines()
+
+    assert cm.extract_failures(lines, patterns) == [
+        {"suite": "ExampleTests.WidgetTests", "test": "testRender"},
+        {"suite": "ExampleTests.GadgetTests", "test": "testSpin"},
+    ]
+    assert cm.extract_phases(lines, patterns) == [
+        {"phase": "build", "started_at": "2026-11-20T12:00:01.5000000Z", "ended_at": "2026-11-20T12:00:31.5000000Z",
+         "seconds": 30.0},
+        {"phase": "test", "started_at": "2026-11-20T12:00:32.0000000Z", "ended_at": "2026-11-20T12:01:17.2500000Z",
+         "seconds": 45.25},
+    ]
+
+
+def test_the_swift_testing_example_patterns_match_a_synthetic_log() -> None:
+    patterns = cm.load_patterns(SWIFT_TESTING_PATTERNS)
+    lines = SWIFT_TESTING_LOG.splitlines()
+
+    assert cm.extract_failures(lines, patterns) == [{"test": "renders widget"}, {"test": "spins gadget"}]
+    assert cm.extract_phases(lines, patterns) == [
+        {"phase": "test run", "started_at": "2026-11-20T12:00:00.0000000Z", "ended_at": "2026-11-20T12:00:07.0000000Z",
+         "seconds": 7.0},
+    ]
+
+
+def test_a_phase_that_never_starts_has_no_item_and_one_that_never_ends_has_null_end_fields() -> None:
+    patterns = cm.Patterns({"phases": [
+        {"name": "setup", "start": "^setup begins", "end": "^setup ends"},
+        {"name": "build", "start": "^build (?P<target>\\w+)", "end": "^build ends", "groups": ["target"]},
+    ]})
+    lines = ["2026-11-20T12:00:00Z build alpha", "no stamp on this line"]
+
+    assert cm.extract_phases(lines, patterns) == [
+        {"phase": "build", "started_at": "2026-11-20T12:00:00Z", "ended_at": None, "seconds": None, "target": "alpha"}]
+
+    unstamped = ["build beta", "build ends"]
+    assert cm.extract_phases(unstamped, patterns) == [
+        {"phase": "build", "started_at": None, "ended_at": None, "seconds": None, "target": "beta"}]
+
+
+@pytest.mark.parametrize("name", ["test_failures", "phases"])
+def test_logs_refuses_a_table_that_holds_a_newer_schema_version(logs: Logs, tmp_path: Path, name: str) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    (tables / f"{name}.jsonl").write_text(json.dumps({"repo": SLUG, "job_id": 1, "attempt": 1,
+                                                       "schema_version": cm.SCHEMA_VERSION + 1}) + "\n")
+    logs.text = {11: XCTEST_LOG}
+
+    with pytest.raises(cm.TableError, match=f"{name} holds schema_version {cm.SCHEMA_VERSION + 1}"):
+        extract(tables, cache)
+
+    assert logs.calls == []
+
+
+def test_logs_migrates_an_older_record_it_keeps(logs: Logs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11), job_row(12))
+    logs.text = {11: XCTEST_LOG, 12: XCTEST_LOG}
+    extract(tables, cache)
+    monkeypatch.setattr(cm, "SCHEMA_VERSION", 2)
+    monkeypatch.setitem(cm.MIGRATIONS, 1, lambda record: dict(record))
+
+    extract(tables, cache, SWIFT_TESTING_PATTERNS)
+
+    assert {r["job_id"]: r["schema_version"] for r in table(tables, "test_failures")} == {11: 2, 12: 2}
+
+
+def test_an_expired_log_leaves_the_jobs_old_record_unchanged(logs: Logs, tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11), job_row(12))
+    old = failure_record(job_row(11), "oldTest", fingerprint="0" * 64)
+    cm.write_table(tables, "test_failures", [old])
+    logs.errors = {11: "HTTP 410: Gone"}
+    logs.text = {12: XCTEST_LOG}
+
+    stats = extract(tables, cache)
+
+    assert stats["expired"] == [11]
+    stored = {r["job_id"]: r for r in table(tables, "test_failures")}
+    assert stored[11] == old
+    assert stored[12]["pattern_fingerprint"] == extract_fingerprint(XCTEST_PATTERNS)
+
+
+def test_the_record_counts_cover_only_the_repository_logs_ran_for(logs: Logs, tmp_path: Path) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    other = dict(failure_record(job_row(99), "x"), repo="other-owner/other-repo")
+    cm.write_table(tables, "test_failures", [other])
+    cm.write_table(tables, "phases", [other])
+    logs.text = {11: XCTEST_LOG}
+
+    stats = extract(tables, cache)
+
+    assert stats["records"] == {"test_failures": 1, "phases": 1}
+
+
+def test_a_failed_merge_never_masks_the_error_that_stopped_the_run_and_no_empty_table_is_made(
+        logs: Logs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    logs.errors = {11: "HTTP 500: server error"}
+
+    with pytest.raises(pr_watch.GhError, match="500"):
+        extract(tables, cache)
+    assert not (tables / "test_failures.jsonl").exists() and not (tables / "phases.jsonl").exists()
+
+    write_jobs(tables, job_row(11), job_row(12))
+    logs.errors = {12: "HTTP 500: server error"}
+    logs.text = {11: XCTEST_LOG}
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cm, "merge_table", broken)
+    with pytest.raises(pr_watch.GhError, match="500"):
+        extract(tables, cache)
+
+
+def test_a_log_that_starts_with_a_byte_order_mark_still_yields_its_first_line(logs: Logs, tmp_path: Path) -> None:
+    """A real Actions job log starts with a UTF-8 BOM, which would hide the first line's timestamp."""
+    tables, cache = tmp_path / "tables", tmp_path / "cache"
+    tables.mkdir()
+    write_jobs(tables, job_row(11))
+    logs.text = {11: (FIXTURES / "log_bom.txt").read_text(encoding="utf-8")}
+    assert logs.text[11].startswith("\ufeff")
+    patterns = tmp_path / "patterns.json"
+    patterns.write_text(json.dumps({"phases": [{"name": "run", "start": "^##\\[group\\]Run",
+                                                "end": "^Build succeeded"}]}))
+
+    extract(tables, cache, patterns)
+
+    assert table(tables, "phases")[0]["items"] == [
+        {"phase": "run", "started_at": "2026-11-20T12:00:00.0000000Z", "ended_at": "2026-11-20T12:00:31.5000000Z",
+         "seconds": 31.5}]
+
+
+# -- analyze: the later-passed mark ------------------------------------------------------------
+
+
+def failure_record(job: dict[str, Any], *tests: str, fingerprint: str = "f" * 64) -> dict[str, Any]:
+    return cm.log_record(SLUG, job, [{"test": t} for t in tests], fingerprint, "2026-11-28T00:00:00Z")
+
+
+def failure_scenario(b: Built) -> Built:
+    """Three PRs. The failures on each are marked by the head SHA's outcome, worked out here.
+
+    PR 1 head 1...: run 1 attempt 1 failed its `build` job, which logged testA and testB. Attempt 2
+    passed, so the SHA's latest attempt passes. Both failures later passed.
+
+    PR 2 head 2...: run 2 failed `build`, which logged testC, and was never rerun. The SHA fails, so
+    that failure did not later pass.
+
+    PR 3 head 3...: run 3 produced only a `lint` job, which logged testD. No required check ran,
+    so the SHA is unmeasured and the mark is unknown.
+    """
+    b.pr(1, ago(5), merged=ago(4), head="1" * 40)
+    b.run(1, 1, ago(5), "1" * 40, attempt=1, conclusion="failure")
+    b.run(1, 1, ago(5), "1" * 40, attempt=2)
+    first = b.job(1, "build", ago(5), attempt=1, conclusion="failure")
+    b.job(1, "build", ago(5, 2), attempt=2)
+    b.pr(2, ago(5), merged=ago(4), head="2" * 40)
+    b.run(2, 2, ago(5), "2" * 40, conclusion="failure")
+    second = b.job(2, "build", ago(5), conclusion="failure")
+    b.pr(3, ago(5), merged=ago(4), head="3" * 40)
+    b.run(3, 3, ago(5), "3" * 40)
+    third = b.job(3, "lint", ago(5))
+    b.rows["test_failures"] = [failure_record(first, "testA", "testB"), failure_record(second, "testC"),
+                               failure_record(third, "testD")]
+    return b
+
+
+def test_analyze_marks_each_failure_by_whether_its_sha_later_passed_and_never_stores_the_mark(
+        tmp_path: Path) -> None:
+    report = run_analyze(failure_scenario(Built()), tmp_path)["test_failures"]
+
+    assert [(f["failure"]["test"], f["head_sha"][0], f["pr"], f["later_passed"]) for f in report["failures"]] == [
+        ("testA", "1", 1, True), ("testB", "1", 1, True), ("testC", "2", 2, False), ("testD", "3", 3, None)]
+    assert (report["records"], report["later_passed"], report["not_passed"], report["unknown"]) == (3, 2, 1, 1)
+    assert report["pattern_fingerprints"] == ["f" * 64]
+    assert "later_passed" not in cm.FIELDS["test_failures"] and "later_passed" not in cm.FIELDS["phases"]
+    assert "later_passed" not in (tmp_path / "test_failures.jsonl").read_text()
+
+
+def test_analyze_notes_failures_extracted_by_different_pattern_files(tmp_path: Path) -> None:
+    b = failure_scenario(Built())
+    b.rows["test_failures"][1]["pattern_fingerprint"] = "e" * 64
+
+    report = run_analyze(b, tmp_path)
+
+    assert report["test_failures"]["pattern_fingerprints"] == ["e" * 64, "f" * 64]
+    assert any("2 different pattern files" in note for note in report["notes"])
+
+
+def test_analyze_reports_no_failures_when_logs_never_ran(tmp_path: Path) -> None:
+    report = run_analyze(hand_scenario(Built()), tmp_path)["test_failures"]
+
+    assert report["failures"] == [] and report["records"] == 0 and report["pattern_fingerprints"] == []
+
+
+def test_analyze_refuses_a_log_table_that_holds_a_newer_schema_version(tmp_path: Path) -> None:
+    b = failure_scenario(Built())
+    b.rows["test_failures"][0]["schema_version"] = cm.SCHEMA_VERSION + 1
+    b.write(tmp_path)
+
+    with pytest.raises(cm.TableError, match="newer"):
+        cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")
+
+
+def test_the_text_report_lists_each_failure_with_its_mark(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    failure_scenario(Built()).write(tmp_path)
+
+    code = cm.main(["analyze", "--tables", str(tmp_path), "--anchor", "2026-11-29"])
+    text = capsys.readouterr().out
+
+    assert code == 0
+    assert "Extracted test failures: 4 in 3 job record(s), 2 on a SHA that later passed, 1 on one that did not, " \
+           "1 unknown" in text
+    assert '{"test": "testC"}, not passed' in text

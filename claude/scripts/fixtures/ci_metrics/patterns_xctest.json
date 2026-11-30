@@ -1,0 +1,12 @@
+{
+  "test_failures": [
+    {
+      "pattern": "Test Case '-\\[(?P<suite>[\\w.]+) (?P<test>\\w+)\\]' failed \\((?P<duration>[\\d.]+) seconds\\)\\.(?P<rest>.*)$",
+      "groups": ["suite", "test"]
+    }
+  ],
+  "phases": [
+    {"name": "build", "start": "^Build started", "end": "^Build (succeeded|failed)"},
+    {"name": "test", "start": "^Test Suite 'All tests' started", "end": "^Test Suite 'All tests' (passed|failed)"}
+  ]
+}

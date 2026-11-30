@@ -1,0 +1,11 @@
+{
+  "test_failures": [
+    {
+      "pattern": "^✘ Test \"(?P<test>[^\"]+)\" failed after",
+      "groups": ["test"]
+    }
+  ],
+  "phases": [
+    {"name": "test run", "start": "^◇ Test run started", "end": "^[✔✘] Test run with"}
+  ]
+}

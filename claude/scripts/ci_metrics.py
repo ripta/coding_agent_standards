@@ -3,13 +3,14 @@
 
     python3 ci_metrics.py [--repo OWNER/NAME] collect --out DIR --since DATE [--until DATE] [--override FILE]
     python3 ci_metrics.py [--repo OWNER/NAME] analyze --tables DIR --anchor DATE [--override FILE] [--json]
+    python3 ci_metrics.py [--repo OWNER/NAME] logs --tables DIR --cache DIR --patterns FILE
 
 `collect` pulls PRs, PR timelines, workflow runs, job attempts, and commit trees for one repository
 through `gh api`, and writes one JSONL file per table into DIR: `prs`, `runs`, `jobs`, `steps`,
 `timeline_events`, `trees`, and `facts`. Every record carries the repository's `owner/name` and a
 `schema_version`, so files from several repositories concatenate. DuckDB reads them as they are.
-`analyze` reads only those tables and an optional override file. It never calls `gh`. The log
-extractor is a separate subcommand that has not landed.
+`analyze` reads only those tables and an optional override file. It never calls `gh`. `logs` adds
+two more tables, `test_failures` and `phases`, which `collect` never writes.
 
 Run it from inside the repository's checkout, or pass the global `--repo OWNER/NAME` before the
 subcommand. One invocation names one repository.
@@ -126,7 +127,42 @@ later event creates on the first head SHA, such as `labeled`, is part of it. The
 together by the SHA rules above, so required checks split across workflows combine. A first try
 that was cancelled, or has no required check produced or no jobs collected, is left out.
 
-A pattern file for the log extractor will be documented here when that subcommand lands.
+`logs` reads the `jobs` table in DIR and fetches the log of each completed job that ran, except a
+carried-over copy, into the cache directory the caller names. The cache is the caller's to delete.
+A log already in the cache is not fetched again. A log that GitHub no longer serves, answered with
+404 or 410, is listed under `expired` in the output, and the job keeps any record it already has.
+
+The plugin ships no toolchain's patterns. Everything `logs` extracts comes from a JSON pattern file
+the caller passes with `--patterns`. Examples for XCTest and Swift Testing sit beside the tests, in
+fixtures/ci_metrics/. The file holds a `test_failures` list, a `phases` list, or both:
+
+    {
+      "test_failures": [{"pattern": "<regex>", "groups": ["suite", "test"]}],
+      "phases": [{"name": "build", "start": "<regex>", "end": "<regex>", "groups": []}]
+    }
+
+A `test_failures` regex is searched in each log line, after the line's timestamp is removed. A
+match yields one item that holds the groups the entry declares in `groups`. A group the regex names
+but `groups` leaves out is never stored, so a pattern can match on text it must not keep. A line
+that repeats an item adds nothing. A `phases` entry names a phase, and its `start` regex marks the
+first line that begins it. Its `end` regex marks the first line after that which ends it. The item
+holds the phase `name`, the timestamps of those two lines, and `seconds` between them. Its `groups`
+are taken from the start line. A phase whose start never matches yields no item. A phase that
+never ends has null end fields.
+
+`logs` writes one record per repository, job, and attempt to each table whose section the pattern
+file holds. A record carries its `items`, the `run_id`, and a `pattern_fingerprint`, the SHA-256 of
+the pattern file's canonical JSON. A job whose record has this file's fingerprint is skipped. Any
+other job is extracted again from its cached log, or from a fresh fetch, and its record is replaced
+whole. A job with no failures still gets a record with no items. The tables follow the version and
+merge rules of the others, and `logs` refuses one that holds a newer `schema_version`. A section
+the pattern file no longer holds is left alone. Its records keep the fingerprint of the file that
+wrote them, so a reader can tell they are stale.
+
+`analyze` marks each stored failure by whether its head SHA later passed. The SHA is judged by the
+latest attempt of each run on it, by the rules above. The mark is true when the SHA passed, false
+when it failed or was cancelled, and null when it is unmeasured. The mark is never stored. It is the
+`later_passed` field of each entry in the `test_failures` object of `analyze --json`.
 """
 
 from __future__ import annotations
@@ -135,6 +171,7 @@ import argparse
 import contextlib
 import fcntl
 import functools
+import hashlib
 import json
 import math
 import os
@@ -168,6 +205,9 @@ OVERRIDE_KEYS = ("default_branch", "required_checks", "costly_runner_classes", "
 
 TABLES = ("prs", "runs", "jobs", "steps", "timeline_events", "trees", "facts")
 
+# Written by `logs`, never by `collect`.
+LOG_TABLES = ("test_failures", "phases")
+
 KEYS: dict[str, tuple[str, ...]] = {
     "prs": ("repo", "number"),
     "runs": ("repo", "id", "attempt"),
@@ -176,6 +216,8 @@ KEYS: dict[str, tuple[str, ...]] = {
     "timeline_events": ("repo", "pr", "event", "event_key"),
     "trees": ("repo", "sha"),
     "facts": ("repo", "fact"),
+    "test_failures": ("repo", "job_id", "attempt"),
+    "phases": ("repo", "job_id", "attempt"),
 }
 
 # The allowlist. A record holds exactly these fields, with null where one does not apply.
@@ -193,6 +235,10 @@ FIELDS: dict[str, tuple[str, ...]] = {
                         "schema_version"),
     "trees": ("repo", "sha", "tree", "parents", "schema_version"),
     "facts": ("repo", "fact", "value", "source", "observed_at", "schema_version"),
+    "test_failures": ("repo", "job_id", "run_id", "attempt", "items", "pattern_fingerprint", "extracted_at",
+                      "schema_version"),
+    "phases": ("repo", "job_id", "run_id", "attempt", "items", "pattern_fingerprint", "extracted_at",
+               "schema_version"),
 }
 
 # Fields recomputed from stored inputs on every rewrite. A record that lacks one is not refetched.
@@ -253,16 +299,28 @@ def is_gone(error: Exception) -> bool:
     return any(marker in text for marker in GONE)
 
 
-def api(path: str) -> Any:
+def gh_text(args: list[str]) -> str:
+    return pr_watch.gh(args)
+
+
+def retrying(call: Callable[[], Any]) -> Any:
     for attempt in range(RATE_RETRIES + 1):
         try:
-            return gh_json(["api", path])
+            return call()
         except pr_watch.GhError as e:
             if attempt < RATE_RETRIES and rate_limited(e):
                 SLEEP(min(60 * 2 ** attempt, 900))
                 continue
             raise
     raise AssertionError("unreachable")
+
+
+def api(path: str) -> Any:
+    return retrying(lambda: gh_json(["api", path]))
+
+
+def api_text(path: str) -> str:
+    return retrying(lambda: gh_text(["api", path]))
 
 
 def with_query(path: str, **params: Any) -> str:
@@ -513,8 +571,8 @@ def merge_table(out: Path, table: str, fetched: list[dict[str, Any]],
     return records
 
 
-def check_versions(out: Path) -> None:
-    for table in TABLES:
+def check_versions(out: Path, tables: tuple[str, ...] = TABLES) -> None:
+    for table in tables:
         read_table(out, table)
 
 
@@ -990,9 +1048,11 @@ class Data:
     """One repository's rows from every table, indexed for the analysis."""
 
     def __init__(self, out: Path, slug: str) -> None:
-        check_versions(out)
-        rows = {table: [r for r in read_table(out, table) if r.get("repo") == slug] for table in TABLES}
+        check_versions(out, TABLES + LOG_TABLES)
+        rows = {table: [r for r in read_table(out, table) if r.get("repo") == slug] for table in TABLES + LOG_TABLES}
         self.slug = slug
+        self.log_rows = {table: rows[table] for table in LOG_TABLES}
+        self.job_by_id = {job["id"]: job for job in rows["jobs"]}
         self.fact_rows = rows["facts"]
         self.prs = {r["number"]: r for r in rows["prs"]}
         self.attempts: dict[int, dict[int, dict[str, Any]]] = {}
@@ -1422,6 +1482,50 @@ def first_try_report(ctx: Context, anchor: datetime, code_prs: list[dict[str, An
     return done("rate", "", f"{len(never)} of {denominator} first tries failed.")
 
 
+def failure_report(ctx: Context, notes: list[str]) -> dict[str, Any]:
+    """Mark each extracted test failure by whether its head SHA later passed.
+
+    The mark comes from `runs`, `jobs`, and the SHA rules, and is never stored. The SHA is judged
+    by the latest attempt of each run on it, as in the first-try figure. A SHA whose outcome is
+    unmeasured gives an unknown mark.
+    """
+    data = ctx.data
+    outcomes: dict[str, bool | None] = {}
+
+    def passed(sha: str | None) -> bool | None:
+        if not sha:
+            return None
+        if sha not in outcomes:
+            rows = latest_per_run([r for r in data.all_runs if r.get("head_sha") == sha])
+            outcome, _ = sha_outcome(rows, data, ctx.gate)
+            outcomes[sha] = None if outcome == "unmeasured" else outcome == "pass"
+        return outcomes[sha]
+
+    records = sorted(data.log_rows["test_failures"], key=lambda r: (r["job_id"], r["attempt"]))
+    failures: list[dict[str, Any]] = []
+    for record in records:
+        job = data.job_by_id.get(record["job_id"]) or {}
+        run = data.attempts.get(record["run_id"], {}).get(record["attempt"]) or {}
+        sha = run.get("head_sha") or job.get("head_sha")
+        mark = passed(sha)
+        for item in record["items"]:
+            failures.append({"job_id": record["job_id"], "run_id": record["run_id"], "attempt": record["attempt"],
+                             "head_sha": sha, "pr": run.get("pr_number"), "failure": item, "later_passed": mark})
+
+    fingerprints = sorted({r["pattern_fingerprint"] for r in records})
+    if len(fingerprints) > 1:
+        notes.append(f"The extracted test failures come from {len(fingerprints)} different pattern files. Run `logs` "
+                     f"with the current one to extract them all again.")
+    return {
+        "records": len(records),
+        "pattern_fingerprints": fingerprints,
+        "failures": failures,
+        "later_passed": sum(1 for f in failures if f["later_passed"] is True),
+        "not_passed": sum(1 for f in failures if f["later_passed"] is False),
+        "unknown": sum(1 for f in failures if f["later_passed"] is None),
+    }
+
+
 def analyze(out: Path, slug: str, anchor: datetime, override: dict[str, Any], override_source: str) -> dict[str, Any]:
     data = Data(out, slug)
     ctx = Context(data, resolve_facts(data.fact_rows, override, override_source))
@@ -1492,6 +1596,7 @@ def analyze(out: Path, slug: str, anchor: datetime, override: dict[str, Any], ov
         "periods": period_report(ctx, notes),
         "overlaps": overlaps,
         "first_try": first_try_report(ctx, anchor, code_prs),
+        "test_failures": failure_report(ctx, notes),
     }
 
 
@@ -1550,7 +1655,251 @@ def render_text(report: dict[str, Any]) -> str:
             lines.append("  WARNING: the window reaches past the collected range")
         elif c["covers_window"] is None:
             lines.append("  WARNING: the collected range is unknown")
+
+    tf = report["test_failures"]
+    lines.append("")
+    lines.append(f"Extracted test failures: {len(tf['failures'])} in {tf['records']} job record(s), "
+                 f"{tf['later_passed']} on a SHA that later passed, {tf['not_passed']} on one that did not, "
+                 f"{tf['unknown']} unknown")
+    marks = {True: "later passed", False: "not passed", None: "unknown"}
+    for f in tf["failures"]:
+        lines.append(f"  job {f['job_id']} attempt {f['attempt']}, sha {f['head_sha'] or '-'}: "
+                     f"{json.dumps(f['failure'], sort_keys=True)}, {marks[f['later_passed']]}")
     return "\n".join(lines) + "\n"
+
+
+# -- logs ----------------------------------------------------------------------------------------
+
+PATTERN_SECTIONS = ("test_failures", "phases")
+PHASE_RESERVED = ("phase", "started_at", "ended_at", "seconds")
+LOG_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z ?")
+
+
+class PatternError(CollectError):
+    pass
+
+
+class Patterns:
+    """A pattern file, read and compiled. It holds the only rules that decide what a log yields."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.fingerprint = hashlib.sha256(
+            json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        self.sections = [name for name in PATTERN_SECTIONS if name in data]
+        self.failures = [self.failure(number, entry) for number, entry in enumerate(data.get("test_failures", []))]
+        self.phases: list[dict[str, Any]] = []
+        for number, entry in enumerate(data.get("phases", [])):
+            self.phases.append(self.phase(number, entry))
+
+    @staticmethod
+    def compile(where: str, text: Any) -> re.Pattern[str]:
+        if not isinstance(text, str):
+            raise PatternError(f"{where} must be a regular expression string")
+        try:
+            return re.compile(text)
+        except re.error as e:
+            raise PatternError(f"{where} is not a valid regular expression: {e}") from e
+
+    @staticmethod
+    def groups(where: str, entry: dict[str, Any], regex: re.Pattern[str], reserved: tuple[str, ...] = ()) -> list[str]:
+        declared = entry.get("groups", [])
+        if not isinstance(declared, list) or not all(isinstance(g, str) for g in declared):
+            raise PatternError(f"{where} `groups` must be a list of group names")
+        if len(set(declared)) != len(declared):
+            raise PatternError(f"{where} `groups` names a group twice")
+        for group in declared:
+            if group not in regex.groupindex:
+                raise PatternError(f"{where} declares the group {group!r}, which its regular expression does not name")
+            if group in reserved:
+                raise PatternError(f"{where} declares {group!r}, which a phase item already holds")
+        return declared
+
+    def failure(self, number: int, entry: Any) -> dict[str, Any]:
+        where = f"test_failures[{number}]"
+        if not isinstance(entry, dict) or set(entry) - {"pattern", "groups"} or "pattern" not in entry:
+            raise PatternError(f"{where} must be an object with `pattern` and optional `groups`")
+        regex = self.compile(f"{where}.pattern", entry["pattern"])
+        return {"regex": regex, "groups": self.groups(where, entry, regex)}
+
+    def phase(self, number: int, entry: Any) -> dict[str, Any]:
+        where = f"phases[{number}]"
+        if not isinstance(entry, dict) or set(entry) - {"name", "start", "end", "groups"} \
+                or not {"name", "start", "end"} <= set(entry):
+            raise PatternError(f"{where} must be an object with `name`, `start`, `end`, and optional `groups`")
+        if not isinstance(entry["name"], str) or not entry["name"]:
+            raise PatternError(f"{where}.name must be a non-empty string")
+        start = self.compile(f"{where}.start", entry["start"])
+        end = self.compile(f"{where}.end", entry["end"])
+        return {"name": entry["name"], "start": start, "end": end,
+                "groups": self.groups(where, entry, start, PHASE_RESERVED)}
+
+
+def load_patterns(path: Path) -> Patterns:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise PatternError(f"cannot read the pattern file {path}: {e}") from e
+    if not isinstance(data, dict):
+        raise PatternError(f"the pattern file {path} must hold a JSON object")
+    unknown = sorted(set(data) - set(PATTERN_SECTIONS))
+    if unknown:
+        raise PatternError(f"the pattern file {path} has unknown keys {unknown}. Known keys: {list(PATTERN_SECTIONS)}")
+    if not data:
+        raise PatternError(f"the pattern file {path} declares no `test_failures` or `phases`")
+    for section in PATTERN_SECTIONS:
+        if section in data and not isinstance(data[section], list):
+            raise PatternError(f"`{section}` in the pattern file {path} must be a list")
+    names = [entry.get("name") for entry in data.get("phases", []) if isinstance(entry, dict)]
+    if len(set(names)) != len(names):
+        raise PatternError(f"the pattern file {path} names a phase twice")
+    return Patterns(data)
+
+
+def split_stamp(line: str) -> tuple[str | None, str]:
+    """Split the timestamp GitHub puts at the start of each log line from the text after it.
+
+    A raw job log starts with a UTF-8 byte order mark, which would hide the first line's timestamp.
+    """
+    line = line.lstrip("\ufeff")
+    match = LOG_STAMP.match(line)
+    if not match:
+        return None, line
+    return match.group(0).strip(), line[match.end():]
+
+
+def stamp_seconds(stamp: str) -> float | None:
+    match = LOG_STAMP.match(stamp)
+    if not match:
+        return None
+    try:
+        whole = parse_time(match.group(1) + "Z").timestamp()
+    except CollectError:
+        return None
+    return whole + float(match.group(2) or 0)
+
+
+def captured(match: re.Match[str], groups: list[str]) -> dict[str, Any]:
+    """Return only the groups the pattern file declares. Any other named group is dropped."""
+    return {group: match.group(group) for group in groups}
+
+
+def extract_failures(lines: list[str], patterns: Patterns) -> list[dict[str, Any]]:
+    """List the declared groups of each matching line. A repeated line yields one item."""
+    items: list[dict[str, Any]] = []
+    for line in lines:
+        _, text = split_stamp(line)
+        for rule in patterns.failures:
+            match = rule["regex"].search(text)
+            if match:
+                item = captured(match, rule["groups"])
+                if item not in items:
+                    items.append(item)
+    return items
+
+
+def extract_phases(lines: list[str], patterns: Patterns) -> list[dict[str, Any]]:
+    """Time each phase from its first start line to the first end line after it."""
+    split = [split_stamp(line) for line in lines]
+    items: list[dict[str, Any]] = []
+    for phase in patterns.phases:
+        for index, (started, text) in enumerate(split):
+            match = phase["start"].search(text)
+            if not match:
+                continue
+            end_index = next((i for i in range(index + 1, len(split)) if phase["end"].search(split[i][1])), None)
+            ended = split[end_index][0] if end_index is not None else None
+            begin, finish = (stamp_seconds(started) if started else None), (stamp_seconds(ended) if ended else None)
+            seconds = round(finish - begin, 3) if begin is not None and finish is not None else None
+            items.append({"phase": phase["name"], "started_at": started, "ended_at": ended, "seconds": seconds,
+                          **captured(match, phase["groups"])})
+            break
+    return items
+
+
+def log_record(slug: str, job: dict[str, Any], items: list[dict[str, Any]], fingerprint: str,
+               extracted_at: str) -> dict[str, Any]:
+    return {"repo": slug, "job_id": job["id"], "run_id": job["run_id"], "attempt": job["attempt"], "items": items,
+            "pattern_fingerprint": fingerprint, "extracted_at": extracted_at, "schema_version": SCHEMA_VERSION}
+
+
+def wants_log(job: dict[str, Any]) -> bool:
+    """A completed job that ran has a log. A carried-over copy repeats an earlier attempt's job."""
+    return (job.get("status") == "completed" and job.get("carried_over") is not True and bool(job.get("started_at"))
+            and job.get("conclusion") != "skipped")
+
+
+def cache_path(cache: Path, slug: str, job_id: int) -> Path:
+    return cache / slug.replace("/", "__") / f"{job_id}.log"
+
+
+def write_cache(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def extract_logs(slug: str, tables: Path, cache: Path, patterns: Patterns, now: datetime) -> dict[str, Any]:
+    """Fetch the logs of completed jobs into `cache`, then write one record per job attempt.
+
+    A job whose stored record already holds this pattern file's fingerprint is left alone, so its
+    log is not fetched again. Any other job is read from the cache, or fetched when the cache lacks
+    it. A log that GitHub no longer serves is reported and its old record stays.
+    """
+    check_versions(tables, LOG_TABLES)
+    jobs = sorted((j for j in read_table(tables, "jobs") if j["repo"] == slug and wants_log(j)),
+                  key=lambda j: (j["id"], j["attempt"]))
+    stored = {name: {record_key(name, r): r for r in read_table(tables, name) if r["repo"] == slug}
+              for name in patterns.sections}
+    stats: dict[str, Any] = {"jobs": len(jobs), "fetched": 0, "cached": 0, "current": 0, "expired": []}
+    records: dict[str, list[dict[str, Any]]] = {name: [] for name in patterns.sections}
+    extracted_at = iso(now)
+
+    def write_records() -> None:
+        for name, fetched in records.items():
+            if fetched:
+                merge_table(tables, name, fetched)
+
+    try:
+        for job in jobs:
+            key = (slug, job["id"], job["attempt"])
+            if all(stored[name].get(key, {}).get("pattern_fingerprint") == patterns.fingerprint
+                   for name in patterns.sections):
+                stats["current"] += 1
+                continue
+
+            path = cache_path(cache, slug, job["id"])
+            if path.exists():
+                stats["cached"] += 1
+            else:
+                try:
+                    text = api_text(f"repos/{slug}/actions/jobs/{job['id']}/logs")
+                except pr_watch.GhError as e:
+                    if not is_gone(e):
+                        raise
+                    stats["expired"].append(job["id"])
+                    continue
+                write_cache(path, text)
+                stats["fetched"] += 1
+
+            lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            if "test_failures" in records:
+                items = extract_failures(lines, patterns)
+                records["test_failures"].append(log_record(slug, job, items, patterns.fingerprint, extracted_at))
+            if "phases" in records:
+                items = extract_phases(lines, patterns)
+                records["phases"].append(log_record(slug, job, items, patterns.fingerprint, extracted_at))
+    except BaseException:
+        # What was extracted before the stop is kept, but a failed write must not hide the real error.
+        with contextlib.suppress(Exception):
+            write_records()
+        raise
+    write_records()
+
+    stats["records"] = {name: sum(1 for r in read_table(tables, name) if r["repo"] == slug) for name in LOG_TABLES}
+    stats["pattern_fingerprint"] = patterns.fingerprint
+    return stats
 
 
 # -- command line --------------------------------------------------------------------------------
@@ -1572,6 +1921,12 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument("--anchor", required=True, help="end of the first-try window, in UTC")
     analyze_parser.add_argument("--override", type=Path, help="JSON file that replaces derived facts")
     analyze_parser.add_argument("--json", action="store_true", help="print the machine-readable report")
+
+    logs_parser = sub.add_parser("logs", help="Extract failing tests and phase timings from job logs.")
+    logs_parser.add_argument("--tables", required=True, type=Path,
+                             help="directory that holds the tables. Records are written here.")
+    logs_parser.add_argument("--cache", required=True, type=Path, help="directory that holds the downloaded logs")
+    logs_parser.add_argument("--patterns", required=True, type=Path, help="JSON pattern file")
     return parser
 
 
@@ -1598,6 +1953,16 @@ def main(argv: list[str]) -> int:
             print(json.dumps(report, indent=1, sort_keys=True))
         else:
             print(render_text(report), end="")
+        return 0
+    if args.command == "logs":
+        try:
+            owner, name = pr_watch.repo_slug(args.repo)
+            stats = extract_logs(f"{owner}/{name}", args.tables, args.cache, load_patterns(args.patterns),
+                                 datetime.now(timezone.utc).replace(microsecond=0))
+        except (CollectError, pr_watch.GhError) as e:
+            print(json.dumps({"error": str(e)}), file=sys.stderr)
+            return 1
+        print(json.dumps(stats, indent=1))
         return 0
     try:
         owner, name = pr_watch.repo_slug(args.repo)
