@@ -2,13 +2,14 @@
 """Measure how pull requests iterate through CI on GitHub Actions.
 
     python3 ci_metrics.py [--repo OWNER/NAME] collect --out DIR --since DATE [--until DATE] [--override FILE]
+    python3 ci_metrics.py [--repo OWNER/NAME] analyze --tables DIR --anchor DATE [--override FILE] [--json]
 
 `collect` pulls PRs, PR timelines, workflow runs, job attempts, and commit trees for one repository
 through `gh api`, and writes one JSONL file per table into DIR: `prs`, `runs`, `jobs`, `steps`,
 `timeline_events`, `trees`, and `facts`. Every record carries the repository's `owner/name` and a
 `schema_version`, so files from several repositories concatenate. DuckDB reads them as they are.
-Only `collect` exists so far. The analyzer and the log extractor are separate subcommands that
-have not landed.
+`analyze` reads only those tables and an optional override file. It never calls `gh`. The log
+extractor is a separate subcommand that has not landed.
 
 Run it from inside the repository's checkout, or pass the global `--repo OWNER/NAME` before the
 subcommand. One invocation names one repository.
@@ -44,6 +45,87 @@ to be committed in the repository. Its keys are:
     runner_cap               the most concurrent jobs the repository's runners allow
     periods                  a list of pipeline-change boundaries, which skips reading history
 
+A `periods` entry is an object with `reached_at`, the time the change reached the default branch.
+It may also carry `paths`, a list of workflow paths, and `sha` and `via`, which the report prints.
+An entry with no `paths` applies to "(all workflows)". `collect` also writes a `collected_range`
+fact, the list of `since` and `until` ranges it has covered, which `analyze` checks the window
+against.
+
+`analyze` takes the same override file, and applies it without a new collect. A costly runner class
+given only there changes which PRs are code PRs, since no table stores that status. A runner
+class, a runner cap, or a gate given there changes the report the same way. Pass `--repo` when the
+tables hold more than one repository. `--anchor` is required, so the first-try figure is the same
+on every rerun. The report prints every fact it used, with its source and `observed_at`. A fact
+from the override file has a null `observed_at`.
+
+How `analyze` reads the tables:
+
+    A job's runner class comes from its labels. A job counts toward executions, job-minutes,
+    queue time, and concurrency when it started, is not flagged `carried_over`, and has a runner
+    class the costly list names. With no costly list, every class counts, no code and docs-only
+    split is printed, and the report says so. A job row with an unknown `carried_over` is left out
+    and counted in a note. A PR is a code PR when an expensive job started in any attempt of one of
+    its `pull_request` or `pull_request_target` runs. A merge-group run, or a skipped or queued-out
+    job, never makes one. No table stores that status.
+
+    A head SHA is judged by the latest attempt of each run on it. With required checks, only the
+    jobs that produced them count, carried-over rows included. A check from a cancelled run is
+    cancelled whatever its job reported. The SHA fails when a check failed outside a cancelled run,
+    even when another run was cancelled. Otherwise it is cancelled when any check is. It is
+    unmeasured when no required check was produced or one has no conclusion yet. Otherwise it
+    passes. A skipped or neutral check job passes, as GitHub treats it. With no required checks,
+    the runs' own conclusions combine: `failure`, `timed_out`, and `startup_failure` fail, an
+    all-skipped run is neutral, and `cancelled` and `action_required` are counted on their own.
+    Unreadable protection stops `analyze` with an error that names the override key `required_checks`.
+
+    Per-PR figures are runs, reruns, failed and cancelled runs by each run's own conclusion,
+    job executions, expensive job-minutes, mean queue seconds, peak concurrency, occupancy of the
+    runner cap, and the job-minutes of default-branch `push` runs on the PR's merge commit. A run's
+    attempt 2 after an `action_required` attempt 1 is not a rerun. Each is summarized as n, min,
+    median, mean, p90, and max over the PRs. The p90 is the nearest rank, ceil(0.9 * n). With no
+    runner cap, occupancy is not computed, and the report gives the observed peak concurrency.
+
+    Each default-branch push run on a merged PR's merge commit is retested, not retested, or
+    unknown. It is retested when its tree equals the tree of a PR head, a run head, or a merge-group
+    commit of the PR. A different tree is not retested only when a tested commit sits directly on
+    the base tip the merge landed on, which shows the head was not behind the base. Every other
+    case is unknown.
+
+    Pipeline periods are kept per workflow path. Each boundary is the time the change reached the
+    default branch, printed with its commit SHA, so a change committed one day and merged later
+    starts its period at the merge.
+
+The first-try figure is the `first_try` object of `analyze --json`. It is a stable contract, and
+`report_version` at the top of the report is 1 for this shape. Its fields are:
+
+    status        "rate", "no_rate", or "not_applicable"
+    reason        "" for a rate, else "no_required_checks", "no_costly_runner_class",
+                  "no_code_prs_in_window", or "every_first_try_left_out"
+    message       the reason in words
+    rate          failed first tries over the denominator, 0 to 1, or null with no rate
+    numerator     first tries that failed and whose SHA never passed, or null
+    denominator   numerator plus first tries that passed, or null
+    later_passed  first tries that failed and whose SHA later passed. They are in neither count.
+    left_out      {"cancelled": n, "unmeasured": n}, first tries left out of both counts
+    override_key  the override key that fixes a missing mark, else null
+    window        {"anchor", "start", "end", "days", "max_prs", "bound", "prs"}. The window holds
+                  the merged code PRs from the last 50 merged within 90 days of the anchor. `bound` is
+                  "count", "days", or "none", whichever cut PRs out. Open and closed-unmerged PRs
+                  are never in it. `start` is the oldest included merge time when the count bound
+                  binds, else the anchor less 90 days.
+    collected     {"ranges", "collected_at", "covers_window"}. `ranges` are the collected
+                  `since` and `until` pairs, `collected_at` is the latest fact `observed_at`, and
+                  `covers_window` is true, false, or null when no range is recorded.
+    details       one object per PR in the window: `pr`, `first_head_sha`, `outcome`, `reason`,
+                  and `later_passed`
+
+A first try is attempt 1 of every `pull_request` and `pull_request_target` run on a PR's first
+head SHA, which is the head SHA of its earliest such run. A fork run whose attempt 1 awaited
+approval is judged by its attempt 2. A `push` run on the PR branch is never a first try. A run a
+later event creates on the first head SHA, such as `labeled`, is part of it. The attempts are judged
+together by the SHA rules above, so required checks split across workflows combine. A first try
+that was cancelled, or has no required check produced or no jobs collected, is left out.
+
 A pattern file for the log extractor will be documented here when that subcommand lands.
 """
 
@@ -52,6 +134,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import functools
 import json
 import math
 import os
@@ -406,10 +489,13 @@ def locked(path: Path) -> Iterator[None]:
 
 
 def merge_table(out: Path, table: str, fetched: list[dict[str, Any]],
-                derive: Callable[[list[dict[str, Any]]], None] | None = None) -> list[dict[str, Any]]:
+                derive: Callable[[list[dict[str, Any]]], None] | None = None,
+                reconcile: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
+                ) -> list[dict[str, Any]]:
     """Overlay `fetched` on the stored table by key, and write the result.
 
     The table is read again under its lock, so a collector that wrote since this one started is kept.
+    A `reconcile` function combines a stored record with a fetched one that has the same key.
     """
     for record in fetched:
         extra = outside_allowlist(table, record)
@@ -418,7 +504,8 @@ def merge_table(out: Path, table: str, fetched: list[dict[str, Any]],
     with locked(table_path(out, table)):
         merged = {record_key(table, r): r for r in read_table(out, table)}
         for record in fetched:
-            merged[record_key(table, record)] = record
+            key = record_key(table, record)
+            merged[key] = reconcile(merged[key], record) if reconcile and key in merged else record
         records = list(merged.values())
         if derive:
             derive(records)
@@ -657,6 +744,24 @@ def workflow_changes(slug: str, branch: str, since: datetime, known: list[dict[s
     return result + [entry for entry in known if entry["sha"] not in listed]
 
 
+def merge_ranges(ranges: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Join collected ranges that overlap or touch."""
+    merged: list[dict[str, str]] = []
+    for item in sorted(ranges, key=lambda r: (r["since"], r["until"])):
+        if merged and item["since"] <= merged[-1]["until"]:
+            merged[-1] = {"since": merged[-1]["since"], "until": max(merged[-1]["until"], item["until"])}
+        else:
+            merged.append(dict(item))
+    return merged
+
+
+def reconcile_fact(stored: dict[str, Any], fetched: dict[str, Any]) -> dict[str, Any]:
+    """Keep the ranges a concurrent collector wrote, which this one could not have read earlier."""
+    if fetched["fact"] != "collected_range":
+        return fetched
+    return {**fetched, "value": merge_ranges((stored.get("value") or []) + fetched["value"])}
+
+
 def load_override(path: Path | None) -> dict[str, Any]:
     if path is None:
         return {}
@@ -804,6 +909,8 @@ def collect(slug: str, out: Path, since: datetime, until: datetime, override: di
             stats["gone"] += 1
     stats["fetched"]["trees"] = len(tree_records)
 
+    add_fact("collected_range", [{"since": iso(since), "until": iso(end)}], "collect")
+
     if "periods" in override:
         add_fact("workflow_changes", override["periods"], override_source)
     else:
@@ -815,7 +922,7 @@ def collect(slug: str, out: Path, since: datetime, until: datetime, override: di
     # stored, so a collect that stops partway fetches them again.
     merge_table(out, "timeline_events", event_records)
     merge_table(out, "trees", tree_records)
-    merge_table(out, "facts", facts)
+    merge_table(out, "facts", facts, reconcile=reconcile_fact)
     merge_table(out, "prs", pr_records)
 
     fetched_started = {(r["repo"], r["id"], r["attempt"]): r["run_started_at"] for r in run_records}
@@ -838,6 +945,614 @@ def collect(slug: str, out: Path, since: datetime, until: datetime, override: di
     return stats
 
 
+# -- analyze -------------------------------------------------------------------------------------
+
+REPORT_VERSION = 1
+WINDOW_DAYS = 90
+WINDOW_PRS = 50
+
+RUN_FAILED = ("failure", "timed_out", "startup_failure")
+NO_JOBS_EXPECTED = ("startup_failure", "action_required", "skipped")
+CHECK_PASSED = ("success", "skipped", "neutral")
+ALL_WORKFLOWS = "(all workflows)"
+GATE_KEY = "required_checks"
+COSTLY_KEY = "costly_runner_classes"
+
+
+class AnalyzeError(CollectError):
+    pass
+
+
+@functools.lru_cache(maxsize=None)
+def epoch(text: str) -> float:
+    return parse_time(text).timestamp()
+
+
+def summarize(values: list[float]) -> dict[str, Any]:
+    """Return n, min, median, mean, p90, and max. The p90 is the nearest rank, ceil(0.9 * n)."""
+    n = len(values)
+    if n == 0:
+        return {"n": 0, "min": None, "median": None, "mean": None, "p90": None, "max": None}
+    ordered = sorted(values)
+    mid = n // 2
+    median = ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    return {
+        "n": n,
+        "min": round(ordered[0], 4),
+        "median": round(median, 4),
+        "mean": round(sum(ordered) / n, 4),
+        "p90": round(ordered[math.ceil(0.9 * n) - 1], 4),
+        "max": round(ordered[-1], 4),
+    }
+
+
+class Data:
+    """One repository's rows from every table, indexed for the analysis."""
+
+    def __init__(self, out: Path, slug: str) -> None:
+        check_versions(out)
+        rows = {table: [r for r in read_table(out, table) if r.get("repo") == slug] for table in TABLES}
+        self.slug = slug
+        self.fact_rows = rows["facts"]
+        self.prs = {r["number"]: r for r in rows["prs"]}
+        self.attempts: dict[int, dict[int, dict[str, Any]]] = {}
+        self.runs_of_pr: dict[int, list[dict[str, Any]]] = {}
+        for run in rows["runs"]:
+            self.attempts.setdefault(run["id"], {})[run["attempt"]] = run
+            if run.get("pr_number") is not None:
+                self.runs_of_pr.setdefault(run["pr_number"], []).append(run)
+        self.jobs: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        for job in rows["jobs"]:
+            self.jobs.setdefault((job["run_id"], job["attempt"]), []).append(job)
+        self.job_names = {job["name"] for job in rows["jobs"]}
+        self.with_steps = {step["job_id"] for step in rows["steps"]}
+        self.trees = {tree["sha"]: tree for tree in rows["trees"]}
+        self.timeline: dict[int, list[dict[str, Any]]] = {}
+        for event in rows["timeline_events"]:
+            self.timeline.setdefault(event["pr"], []).append(event)
+        self.all_runs = [run for attempts in self.attempts.values() for run in attempts.values()]
+
+    def jobs_of(self, run: dict[str, Any]) -> list[dict[str, Any]]:
+        return self.jobs.get((run["id"], run["attempt"]), [])
+
+    def started(self, job: dict[str, Any]) -> bool:
+        """A job started when it got a runner. A skipped job, or one cancelled in the queue, has no steps."""
+        return bool(job.get("started_at")) and job.get("conclusion") != "skipped" and job["id"] in self.with_steps
+
+
+def resolve_facts(rows: list[dict[str, Any]], override: dict[str, Any], source: str) -> dict[str, dict[str, Any]]:
+    """Return each fact with its source and `observed_at`. The override file wins over the table."""
+    facts = {r["fact"]: {"value": r["value"], "source": r["source"], "observed_at": r["observed_at"]} for r in rows}
+    for key, value in override.items():
+        name = "workflow_changes" if key == "periods" else key
+        if key == GATE_KEY:
+            value = {"status": "read" if value else "none", "checks": list(value), "unreadable": []}
+        facts[name] = {"value": value, "source": source, "observed_at": None}
+    return facts
+
+
+def gate_of(facts: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    fact = facts.get(GATE_KEY)
+    if fact is None:
+        raise AnalyzeError(f"the tables hold no {GATE_KEY} fact. Run collect, or name the gate with the "
+                           f"override key `{GATE_KEY}`, a list of check names or [] for none")
+    value = fact["value"]
+    if value.get("status") == "unreadable":
+        parts = ", ".join(value.get("unreadable") or []) or "a source"
+        raise AnalyzeError(f"the required checks could not be read ({parts}), so no run can be judged. Name the "
+                           f"gate with the override key `{GATE_KEY}`, a list of check names or [] for none")
+    return value
+
+
+def latest_per_run(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    best: dict[int, dict[str, Any]] = {}
+    for run in rows:
+        if run["id"] not in best or run["attempt"] > best[run["id"]]["attempt"]:
+            best[run["id"]] = run
+    return [best[key] for key in sorted(best)]
+
+
+def first_try_attempts(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[int]]:
+    """Pick each run's first try. It is attempt 1, or attempt 2 when attempt 1 awaited approval.
+
+    A run whose attempt 1 was never collected cannot be judged, and is returned apart.
+    """
+    attempts: dict[int, dict[int, dict[str, Any]]] = {}
+    for run in rows:
+        attempts.setdefault(run["id"], {})[run["attempt"]] = run
+    selected: list[dict[str, Any]] = []
+    unknown: list[int] = []
+    for run_id in sorted(attempts):
+        first = attempts[run_id].get(1)
+        if first is None:
+            unknown.append(run_id)
+        elif first.get("conclusion") != "action_required":
+            selected.append(first)
+        elif 2 in attempts[run_id]:
+            selected.append(attempts[run_id][2])
+    return selected, unknown
+
+
+def rerun_count(attempts: dict[int, dict[str, Any]]) -> int:
+    """Count the attempts after the first. An approved fork run's attempt 2 is its first try."""
+    count = max(attempts) - 1
+    first = attempts.get(1)
+    if first is not None and first.get("conclusion") == "action_required" and count > 0:
+        count -= 1
+    return count
+
+
+def required_outcome(selected: list[dict[str, Any]], data: Data, checks: list[str]) -> tuple[str, str]:
+    """Judge a SHA by the required checks that Actions jobs produced in the selected attempts.
+
+    A check from a cancelled run is cancelled, whatever its job reported. A SHA fails when a check
+    failed outside a cancelled run, even when another run was cancelled. Otherwise it is cancelled
+    when any check is. A SHA that produced no required check is unmeasured, never a pass.
+    """
+    states: list[str] = []
+    for check in checks:
+        for run in selected:
+            for job in jobs_for_check(check, data.jobs_of(run)):
+                conclusion = job.get("conclusion")
+                if run.get("conclusion") == "cancelled" or conclusion == "cancelled":
+                    states.append("cancelled")
+                elif conclusion in ("failure", "timed_out"):
+                    states.append("fail")
+                elif conclusion in CHECK_PASSED:
+                    states.append("pass")
+                else:
+                    states.append("pending")
+    if "fail" in states:
+        return "fail", "a required check failed"
+    if "cancelled" in states:
+        return "cancelled", "a run that produced a required check was cancelled"
+    if not states:
+        return "unmeasured", "no required check was produced"
+    if "pending" in states:
+        return "unmeasured", "a required check has no conclusion yet"
+    return "pass", "every required check it produced passed"
+
+
+def runs_outcome(selected: list[dict[str, Any]], data: Data) -> tuple[str, str]:
+    """Judge a SHA by its runs' own conclusions, for a repo with no required checks."""
+    states: list[str] = []
+    for run in selected:
+        conclusion = run.get("conclusion")
+        jobs = data.jobs_of(run)
+        if conclusion == "success":
+            skipped = bool(jobs) and all(job.get("conclusion") == "skipped" for job in jobs)
+            states.append("neutral" if skipped else "pass")
+        elif conclusion in RUN_FAILED:
+            states.append("fail")
+        elif conclusion == "cancelled":
+            states.append("cancelled")
+        elif conclusion in ("skipped", "neutral"):
+            states.append("neutral")
+        else:
+            states.append("pending")
+    if "fail" in states:
+        return "fail", "a run failed"
+    if "cancelled" in states:
+        return "cancelled", "a run was cancelled"
+    if "pending" in states:
+        return "unmeasured", "a run is unfinished or awaits approval"
+    if "pass" in states:
+        return "pass", "every run that ran jobs succeeded"
+    return "unmeasured", "every run was skipped"
+
+
+def sha_outcome(selected: list[dict[str, Any]], data: Data, gate: dict[str, Any]) -> tuple[str, str]:
+    if gate.get("status") == "read":
+        return required_outcome(selected, data, gate.get("checks") or [])
+    return runs_outcome(selected, data)
+
+
+class Context:
+    """The facts one report reads, resolved once."""
+
+    def __init__(self, data: Data, facts: dict[str, dict[str, Any]]) -> None:
+        self.gate = gate_of(facts)
+        branch = facts.get("default_branch")
+        if branch is None:
+            raise AnalyzeError("the tables hold no default_branch fact. Run collect, or name the branch with the "
+                               "override key `default_branch`")
+        self.branch = branch["value"]
+        self.costly = list((facts.get(COSTLY_KEY) or {}).get("value") or [])
+        cap = (facts.get("runner_cap") or {}).get("value")
+        self.cap = cap if isinstance(cap, (int, float)) and cap > 0 else None
+        self.facts = facts
+        self.data = data
+        self.unknown_carried: set[int] = set()
+
+    def counts_toward_cost(self, job: dict[str, Any]) -> bool:
+        return not self.costly or runner_class(job.get("labels") or []) in self.costly
+
+    def executed(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return the cost-class jobs that started and were not carried over from an earlier attempt."""
+        found = []
+        for run in rows:
+            for job in self.data.jobs_of(run):
+                if job.get("carried_over") is None:
+                    self.unknown_carried.add(job["id"])
+                    continue
+                if (job["carried_over"] is False and self.data.started(job) and job.get("completed_at")
+                        and self.counts_toward_cost(job)):
+                    found.append(job)
+        return found
+
+
+def peak_concurrency(jobs: list[dict[str, Any]]) -> int:
+    moves: list[tuple[float, int]] = []
+    for job in jobs:
+        moves.append((epoch(job["started_at"]), 1))
+        moves.append((epoch(job["completed_at"]), -1))
+    peak = current = 0
+    for _, step in sorted(moves):
+        current += step
+        peak = max(peak, current)
+    return peak
+
+
+def minutes(job: dict[str, Any]) -> float:
+    return (epoch(job["completed_at"]) - epoch(job["started_at"])) / 60
+
+
+def is_code_pr(ctx: Context, number: int) -> bool:
+    """A PR is a code PR when an expensive job started in one of its PR-event runs."""
+    for run in ctx.data.runs_of_pr.get(number, []):
+        if run.get("event") not in PR_EVENTS:
+            continue
+        for job in ctx.data.jobs_of(run):
+            if ctx.data.started(job) and runner_class(job.get("labels") or []) in ctx.costly:
+                return True
+    return False
+
+
+def retest_of(ctx: Context, pr: dict[str, Any], push_run: dict[str, Any]) -> dict[str, Any]:
+    """Say whether a default-branch push run retested a tree the PR had already tested.
+
+    A tree is tested when it belongs to a PR head, a run head, or a merge-group commit of the PR. A
+    different tree counts as untested only when a tested commit sits on the base tip the merge landed
+    on, which shows the PR head was not behind the base. Otherwise the answer is unknown.
+    """
+    data = ctx.data
+    tested = {event["sha"] for event in data.timeline.get(pr["number"], [])
+              if event.get("sha") and event.get("event") != "merged"}
+    tested |= {r["head_sha"] for r in data.runs_of_pr.get(pr["number"], []) if r.get("head_sha")}
+    if pr.get("head_sha"):
+        tested.add(pr["head_sha"])
+    tested.discard(push_run["head_sha"])
+
+    result = {"pr": pr["number"], "run_id": push_run["id"], "sha": push_run["head_sha"]}
+    pushed = data.trees.get(push_run["head_sha"])
+    known = [data.trees[sha] for sha in sorted(tested) if sha in data.trees]
+    if pushed is None or not known:
+        return {**result, "result": "unknown", "reason": "a tree was not collected"}
+    if pushed["tree"] in {t["tree"] for t in known}:
+        return {**result, "result": "retested", "reason": "its tree equals one the PR tested"}
+    base_tip = (pushed.get("parents") or [None])[0]
+    if base_tip is not None and any(base_tip in (t.get("parents") or []) for t in known):
+        return {**result, "result": "not_retested", "reason": "its tree is new and the PR head was on the base"}
+    return {**result, "result": "unknown", "reason": "the PR head may have been behind the base"}
+
+
+def pr_metrics(ctx: Context, pr: dict[str, Any]) -> dict[str, Any]:
+    data = ctx.data
+    rows = data.runs_of_pr.get(pr["number"], [])
+    by_run: dict[int, dict[int, dict[str, Any]]] = {}
+    for run in rows:
+        by_run.setdefault(run["id"], {})[run["attempt"]] = run
+    latest = [attempts[max(attempts)] for attempts in by_run.values()]
+
+    jobs = ctx.executed(rows)
+    queue = [epoch(j["started_at"]) - epoch(j["created_at"]) for j in jobs if j.get("created_at")]
+    peak = peak_concurrency(jobs)
+
+    push_jobs: list[dict[str, Any]] = []
+    retests: list[dict[str, Any]] = []
+    if pr.get("merged_at") and pr.get("merge_commit_sha"):
+        pushes = [r for r in data.all_runs if r.get("event") == "push" and r.get("head_branch") == ctx.branch
+                  and r.get("head_sha") == pr["merge_commit_sha"]]
+        push_jobs = ctx.executed(pushes)
+        retests = [retest_of(ctx, pr, run) for run in latest_per_run(pushes)]
+
+    return {
+        "number": pr["number"],
+        "merged": bool(pr.get("merged_at")),
+        "runs": len(by_run),
+        "reruns": sum(rerun_count(a) for a in by_run.values()),
+        "failed_runs": sum(1 for r in latest if r.get("conclusion") in RUN_FAILED),
+        "cancelled_runs": sum(1 for r in latest if r.get("conclusion") == "cancelled"),
+        "job_executions": len(jobs),
+        "job_minutes": round(sum(minutes(j) for j in jobs), 4),
+        "queue_seconds": round(sum(queue) / len(queue), 4) if queue else None,
+        "peak_concurrency": peak,
+        "cap_occupancy": round(peak / ctx.cap, 4) if ctx.cap else None,
+        "push_job_minutes": round(sum(minutes(j) for j in push_jobs), 4) if pr.get("merged_at") else None,
+        "retests": retests,
+    }
+
+
+METRICS = ("runs", "reruns", "failed_runs", "cancelled_runs", "job_executions", "job_minutes", "queue_seconds",
+           "peak_concurrency", "cap_occupancy", "push_job_minutes")
+
+
+def summaries(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {"prs": len(rows)}
+    for metric in METRICS:
+        result[metric] = summarize([r[metric] for r in rows if r[metric] is not None])
+    return result
+
+
+def period_report(ctx: Context, notes: list[str]) -> dict[str, Any]:
+    """Keep pipeline periods per workflow path, so one workflow's change never splits another's."""
+    entries = (ctx.facts.get("workflow_changes") or {}).get("value") or []
+    by_path: dict[str, list[dict[str, Any]]] = {}
+    skipped = 0
+    for entry in entries:
+        if not entry.get("reached_at"):
+            skipped += 1
+            continue
+        for path in entry.get("paths") or [ALL_WORKFLOWS]:
+            by_path.setdefault(path, []).append(entry)
+    if skipped:
+        notes.append(f"{skipped} workflow change(s) have no time they reached the default branch and are left out of "
+                     "the periods")
+
+    first_run: dict[tuple[int, str], dict[str, Any]] = {}
+    for number, rows in ctx.data.runs_of_pr.items():
+        for run in rows:
+            if run.get("event") in PR_EVENTS and run.get("path"):
+                key = (number, run["path"])
+                if key not in first_run or run["created_at"] < first_run[key]["created_at"]:
+                    first_run[key] = run
+
+    report: dict[str, Any] = {}
+    for path, changes in sorted(by_path.items()):
+        ordered = sorted(changes, key=lambda e: e["reached_at"])
+        periods = [{"start": None, "end": ordered[0]["reached_at"], "sha": None, "via": None}]
+        for index, entry in enumerate(ordered):
+            end = ordered[index + 1]["reached_at"] if index + 1 < len(ordered) else None
+            periods.append({"start": entry["reached_at"], "end": end, "sha": entry.get("sha"), "via": entry.get("via")})
+        for period in periods:
+            rows = [(n, run) for (n, p), run in first_run.items()
+                    if p == path and (period["start"] is None or run["created_at"] >= period["start"])
+                    and (period["end"] is None or run["created_at"] < period["end"])]
+            counts = [len({r["id"] for r in ctx.data.runs_of_pr[n] if r.get("path") == path
+                           and r.get("event") in PR_EVENTS}) for n, _ in rows]
+            period["prs"] = len(rows)
+            period["runs_per_pr"] = summarize(counts)
+        report[path] = periods
+    return report
+
+
+def collected_report(ctx: Context, start: str | None, end: str) -> dict[str, Any]:
+    ranges = (ctx.facts.get("collected_range") or {}).get("value")
+    times = [r["observed_at"] for r in ctx.data.fact_rows if r.get("observed_at")]
+    covers: bool | None = None
+    if ranges is not None and start is not None:
+        covers = any(r["since"] <= start and r["until"] >= end for r in ranges)
+    return {"ranges": ranges, "collected_at": max(times) if times else None, "covers_window": covers}
+
+
+def first_try_of(ctx: Context, pr: dict[str, Any]) -> dict[str, Any]:
+    data = ctx.data
+    rows = data.runs_of_pr.get(pr["number"], [])
+    sha = first_head_sha(rows)
+    result: dict[str, Any] = {"pr": pr["number"], "first_head_sha": sha, "outcome": "unmeasured", "reason": "",
+                              "later_passed": None}
+    if sha is None:
+        result["reason"] = "the PR has no pull request run"
+        return result
+
+    on_sha = [r for r in rows if r.get("event") in PR_EVENTS and r.get("head_sha") == sha]
+    selected, unknown = first_try_attempts(on_sha)
+    if unknown:
+        result["reason"] = f"attempt 1 of run(s) {unknown} was not collected"
+        return result
+    if not selected:
+        result["reason"] = "no first-try run was approved"
+        return result
+
+    outcome, reason = sha_outcome(selected, data, ctx.gate)
+    unfetched = any(not data.jobs_of(r) and r.get("conclusion") not in NO_JOBS_EXPECTED for r in selected)
+    if outcome != "fail" and unfetched:
+        outcome, reason = "unmeasured", "jobs were not collected"
+    result["outcome"], result["reason"] = outcome, reason
+
+    if outcome == "fail":
+        final, _ = sha_outcome(latest_per_run([r for r in rows if r.get("head_sha") == sha]), data, ctx.gate)
+        result["later_passed"] = final == "pass"
+    return result
+
+
+def first_try_report(ctx: Context, anchor: datetime, code_prs: list[dict[str, Any]]) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "status": None, "reason": None, "message": None, "rate": None, "numerator": None, "denominator": None,
+        "later_passed": None, "left_out": None, "override_key": None, "window": None, "collected": None,
+        "details": [],
+    }
+
+    def done(status: str, reason: str, message: str, key: str | None = None) -> dict[str, Any]:
+        report.update({"status": status, "reason": reason, "message": message, "override_key": key})
+        return report
+
+    if ctx.gate.get("status") != "read":
+        return done("not_applicable", "no_required_checks",
+                    "The repository has no required checks, so a first try has no gate to fail. There is no rate.")
+    if not ctx.costly:
+        return done("no_rate", "no_costly_runner_class",
+                    f"No costly runner class is marked, so code PRs cannot be told from docs-only PRs. Mark one with "
+                    f"the override key `{COSTLY_KEY}`.", COSTLY_KEY)
+
+    cutoff = anchor - timedelta(days=WINDOW_DAYS)
+    merged = [p for p in code_prs if p.get("merged_at")]
+    in_days = sorted((p for p in merged if iso(cutoff) <= p["merged_at"] <= iso(anchor)),
+                     key=lambda p: (p["merged_at"], p["number"]), reverse=True)
+    included = in_days[:WINDOW_PRS]
+    if len(in_days) > WINDOW_PRS:
+        bound = "count"
+    elif any(p["merged_at"] < iso(cutoff) for p in merged):
+        bound = "days"
+    else:
+        bound = "none"
+    start = included[-1]["merged_at"] if bound == "count" else iso(cutoff)
+    report["window"] = {"anchor": iso(anchor), "start": start, "end": iso(anchor), "days": WINDOW_DAYS,
+                        "max_prs": WINDOW_PRS, "bound": bound, "prs": len(included)}
+    report["collected"] = collected_report(ctx, start, iso(anchor))
+
+    details = [first_try_of(ctx, p) for p in included]
+    report["details"] = details
+    passed = [d for d in details if d["outcome"] == "pass"]
+    failed = [d for d in details if d["outcome"] == "fail"]
+    never = [d for d in failed if not d["later_passed"]]
+    later = [d for d in failed if d["later_passed"]]
+    cancelled = [d for d in details if d["outcome"] == "cancelled"]
+    unmeasured = [d for d in details if d["outcome"] == "unmeasured"]
+    denominator = len(passed) + len(never)
+    report.update({"numerator": len(never), "denominator": denominator, "later_passed": len(later),
+                   "left_out": {"cancelled": len(cancelled), "unmeasured": len(unmeasured)}})
+
+    if denominator == 0:
+        reason = "no_code_prs_in_window" if not included else "every_first_try_left_out"
+        message = ("No merged code PR falls in the window." if not included else
+                   "Every first try in the window was left out: cancelled, unmeasured, or failed and later passed.")
+        return done("no_rate", reason, message + " There is no rate.")
+    report["rate"] = round(len(never) / denominator, 4)
+    return done("rate", "", f"{len(never)} of {denominator} first tries failed.")
+
+
+def analyze(out: Path, slug: str, anchor: datetime, override: dict[str, Any], override_source: str) -> dict[str, Any]:
+    data = Data(out, slug)
+    ctx = Context(data, resolve_facts(data.fact_rows, override, override_source))
+    notes: list[str] = []
+
+    if not ctx.costly:
+        notes.append(f"No costly runner class is marked, so every runner class counts toward cost figures and code "
+                     f"PRs are not told from docs-only PRs. Mark one with the override key `{COSTLY_KEY}`.")
+
+    metrics = [pr_metrics(ctx, pr) for _, pr in sorted(data.prs.items())]
+    code_numbers = {pr["number"] for pr in data.prs.values() if ctx.costly and is_code_pr(ctx, pr["number"])}
+    if ctx.costly:
+        stats = {"code": summaries([m for m in metrics if m["number"] in code_numbers]),
+                 "docs_only": summaries([m for m in metrics if m["number"] not in code_numbers])}
+    else:
+        stats = {"all": summaries(metrics)}
+
+    every_job = ctx.executed(data.all_runs)
+    observed_peak = peak_concurrency(every_job)
+    if ctx.cap is None:
+        notes.append(f"No runner cap was given, so occupancy is not computed. The observed peak concurrency is "
+                     f"{observed_peak}. Give a cap with the override key `runner_cap`.")
+
+    checks = ctx.gate.get("checks") or []
+    unmeasured_checks = sorted(c for c in checks if c not in data.job_names)
+    if unmeasured_checks:
+        notes.append(f"Required checks that no Actions job in the tables produced are unmeasured: {unmeasured_checks}")
+    if ctx.unknown_carried:
+        notes.append(f"{len(ctx.unknown_carried)} job row(s) have an unknown carried-over flag and are left out of the "
+                     "execution and job-minute counts.")
+
+    retests = [r for m in metrics for r in m["retests"]]
+    conclusions: dict[str, int] = {}
+    for run in latest_per_run(data.all_runs):
+        key = run.get("conclusion") or run.get("status") or "unknown"
+        conclusions[key] = conclusions.get(key, 0) + 1
+
+    overlaps = [{"run_id": run["id"], "join": run.get("pr_join"), "candidates": run["pr_candidates"]}
+                for run in latest_per_run(data.all_runs) if len(run.get("pr_candidates") or []) > 1]
+
+    code_prs = [pr for number, pr in sorted(data.prs.items()) if number in code_numbers]
+    used = ["default_branch", GATE_KEY, "workflow_changes", "collected_range"]
+    if ctx.costly:
+        used.append(COSTLY_KEY)
+    if ctx.cap is not None:
+        used.append("runner_cap")
+    facts_used = [{"fact": name, **ctx.facts[name]} for name in used if name in ctx.facts]
+    for name in ("workflow_changes", "collected_range"):
+        if name not in ctx.facts:
+            notes.append(f"The tables hold no {name} fact.")
+
+    return {
+        "report_version": REPORT_VERSION,
+        "repo": slug,
+        "anchor": iso(anchor),
+        "facts": facts_used,
+        "notes": notes,
+        "required_checks": {"status": ctx.gate.get("status"), "checks": checks, "unmeasured": unmeasured_checks},
+        "runner": {"costly_classes": ctx.costly or None, "cap": ctx.cap, "observed_peak_concurrency": observed_peak},
+        "stats": stats,
+        "run_conclusions": dict(sorted(conclusions.items())),
+        "push_retests": {
+            "retested": sum(1 for r in retests if r["result"] == "retested"),
+            "not_retested": sum(1 for r in retests if r["result"] == "not_retested"),
+            "unknown": sum(1 for r in retests if r["result"] == "unknown"),
+            "runs": retests,
+        },
+        "periods": period_report(ctx, notes),
+        "overlaps": overlaps,
+        "first_try": first_try_report(ctx, anchor, code_prs),
+    }
+
+
+def render_stats(label: str, group: dict[str, Any]) -> list[str]:
+    lines = [f"{label}: {group['prs']} PR(s)", f"  {'metric':<18}{'n':>5}{'min':>10}{'median':>10}{'mean':>10}"
+             f"{'p90':>10}{'max':>10}"]
+    for metric in METRICS:
+        s = group[metric]
+        cells = ["-" if s[k] is None else f"{s[k]:g}" for k in ("min", "median", "mean", "p90", "max")]
+        lines.append(f"  {metric:<18}{s['n']:>5}" + "".join(f"{c:>10}" for c in cells))
+    return lines
+
+
+def render_text(report: dict[str, Any]) -> str:
+    lines = [f"CI iteration report for {report['repo']}, anchored at {report['anchor']}", ""]
+    lines.append("Facts used")
+    for fact in report["facts"]:
+        lines.append(f"  {fact['fact']}: {json.dumps(fact['value'], sort_keys=True)}")
+        lines.append(f"    source {fact['source'] or '-'}, observed_at {fact['observed_at'] or '-'}")
+    for note in report["notes"]:
+        lines.append(f"Note: {note}")
+    lines.append("")
+
+    for label, group in report["stats"].items():
+        lines += render_stats(label, group) + [""]
+
+    pushes = report["push_retests"]
+    lines.append(f"Default-branch pushes: {pushes['retested']} retested a tested tree, {pushes['not_retested']} did "
+                 f"not, {pushes['unknown']} unknown")
+    lines.append("Run conclusions (latest attempts): " + ", ".join(f"{k} {v}" for k, v in report["run_conclusions"].items()))
+    for item in report["overlaps"]:
+        lines.append(f"Overlap: run {item['run_id']} joined by {item['join']} could belong to PRs {item['candidates']}")
+    lines.append("")
+
+    lines.append("Periods per workflow path")
+    for path, periods in report["periods"].items():
+        lines.append(f"  {path}")
+        for p in periods:
+            lines.append(f"    {p['start'] or 'start'} to {p['end'] or 'now'}: {p['prs']} PR(s), sha {p['sha'] or '-'}, "
+                         f"via {p['via'] or '-'}")
+    lines.append("")
+
+    ft = report["first_try"]
+    lines.append(f"First-try failure rate: {ft['status']}. {ft['message']}")
+    if ft["numerator"] is not None:
+        lines.append(f"  numerator {ft['numerator']}, denominator {ft['denominator']}, failed and later passed "
+                     f"{ft['later_passed']}, left out {ft['left_out']}")
+    if ft["rate"] is not None:
+        lines.append(f"  rate {ft['rate'] * 100:.1f}%")
+    if ft["window"]:
+        w = ft["window"]
+        lines.append(f"  window {w['start']} to {w['end']}, {w['prs']} PR(s), bound by {w['bound']}")
+        c = ft["collected"]
+        lines.append(f"  collected {json.dumps(c['ranges'])} at {c['collected_at']}")
+        if c["covers_window"] is False:
+            lines.append("  WARNING: the window reaches past the collected range")
+        elif c["covers_window"] is None:
+            lines.append("  WARNING: the collected range is unknown")
+    return "\n".join(lines) + "\n"
+
+
 # -- command line --------------------------------------------------------------------------------
 
 
@@ -851,11 +1566,39 @@ def build_parser() -> argparse.ArgumentParser:
     collect_parser.add_argument("--since", required=True, help="start of the range, in UTC")
     collect_parser.add_argument("--until", help="end of the range, in UTC. Defaults to now.")
     collect_parser.add_argument("--override", type=Path, help="JSON file that replaces derived facts")
+
+    analyze_parser = sub.add_parser("analyze", help="Report CI iteration statistics from the JSONL tables.")
+    analyze_parser.add_argument("--tables", required=True, type=Path, help="directory that holds the tables")
+    analyze_parser.add_argument("--anchor", required=True, help="end of the first-try window, in UTC")
+    analyze_parser.add_argument("--override", type=Path, help="JSON file that replaces derived facts")
+    analyze_parser.add_argument("--json", action="store_true", help="print the machine-readable report")
     return parser
+
+
+def analysis_repo(arg: str | None, tables: Path) -> str:
+    """Name the repository to report on. It is the only one the tables hold, unless `--repo` says."""
+    if arg:
+        return arg
+    repos = sorted({r["repo"] for r in read_table(tables, "prs") if r.get("repo")})
+    if len(repos) == 1:
+        return repos[0]
+    raise AnalyzeError(f"the tables hold {len(repos)} repositories ({repos}). Pass --repo OWNER/NAME")
 
 
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "analyze":
+        try:
+            report = analyze(args.tables, analysis_repo(args.repo, args.tables), parse_time(args.anchor),
+                             load_override(args.override), f"override:{args.override}" if args.override else "")
+        except CollectError as e:
+            print(json.dumps({"error": str(e)}), file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(report, indent=1, sort_keys=True))
+        else:
+            print(render_text(report), end="")
+        return 0
     try:
         owner, name = pr_watch.repo_slug(args.repo)
         now = datetime.now(timezone.utc).replace(microsecond=0)

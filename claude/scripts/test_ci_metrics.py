@@ -836,3 +836,937 @@ def test_main_reports_an_error_as_json_and_exits_nonzero(world: World, tmp_path:
 
     assert code == 1
     assert "cannot read the date" in json.loads(capsys.readouterr().err)["error"]
+
+
+# -- collect: the collected range --------------------------------------------------------------
+
+
+def test_collect_records_the_ranges_it_covered_and_joins_the_ones_that_overlap(world: World, tmp_path: Path) -> None:
+    basic_world(world)
+    run_collect(world, tmp_path, since=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                until=datetime(2026, 11, 10, tzinfo=timezone.utc))
+    run_collect(world, tmp_path, since=datetime(2026, 11, 8, tzinfo=timezone.utc),
+                until=datetime(2026, 11, 15, tzinfo=timezone.utc))
+    run_collect(world, tmp_path, since=datetime(2026, 11, 18, tzinfo=timezone.utc),
+                until=datetime(2026, 11, 19, tzinfo=timezone.utc))
+
+    fact = next(r for r in table(tmp_path, "facts") if r["fact"] == "collected_range")
+    assert fact["value"] == [{"since": "2026-11-01T00:00:00Z", "until": "2026-11-15T00:00:00Z"},
+                             {"since": "2026-11-18T00:00:00Z", "until": "2026-11-19T00:00:00Z"}]
+    assert fact["source"] == "collect"
+
+
+def test_two_collectors_covering_different_ranges_lose_neither_range(world: World, tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    basic_world(world)
+    real = cm.workflow_changes
+    nested = {"done": False}
+
+    def racing(*args: Any, **kwargs: Any) -> Any:
+        if not nested["done"]:
+            nested["done"] = True
+            run_collect(world, tmp_path, since=datetime(2026, 11, 15, tzinfo=timezone.utc),
+                        until=datetime(2026, 11, 16, tzinfo=timezone.utc))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cm, "workflow_changes", racing)
+    run_collect(world, tmp_path, since=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                until=datetime(2026, 11, 3, tzinfo=timezone.utc))
+
+    fact = next(r for r in table(tmp_path, "facts") if r["fact"] == "collected_range")
+    assert fact["value"] == [{"since": "2026-11-01T00:00:00Z", "until": "2026-11-03T00:00:00Z"},
+                             {"since": "2026-11-15T00:00:00Z", "until": "2026-11-16T00:00:00Z"}]
+
+
+# -- analyze: building tables by hand ----------------------------------------------------------
+
+ANCHOR = datetime(2026, 11, 29, tzinfo=timezone.utc)
+MAC = ["macos-14"]
+LINUX = ["ubuntu-latest"]
+
+
+def ago(days: int, hours: int = 0) -> str:
+    return cm.iso(ANCHOR - timedelta(days=days) + timedelta(hours=hours))
+
+
+def tree_rec(sha: str, tree: str, parent: str) -> dict[str, Any]:
+    return cm.tree_record(SLUG, sha, {"tree": {"sha": tree}, "parents": [{"sha": parent}]})
+
+
+class Built:
+    """Tables written by hand, so every expected figure in a test is worked out from these rows."""
+
+    def __init__(self, checks: tuple[str, ...] = ("build",), costly: tuple[str, ...] = ("macos",),
+                 cap: int | None = None, collected: Any = "wide") -> None:
+        self.rows: dict[str, list[dict[str, Any]]] = {name: [] for name in cm.TABLES}
+        self.next_job = 1000
+        self.fact("default_branch", "main")
+        self.fact("required_checks", {"status": "read" if checks else "none", "checks": list(checks),
+                                      "unreadable": []})
+        if costly:
+            self.fact("costly_runner_classes", list(costly))
+        if cap:
+            self.fact("runner_cap", cap)
+        self.fact("workflow_changes", [])
+        if collected == "wide":
+            collected = [{"since": "2026-01-01T00:00:00Z", "until": "2026-12-31T00:00:00Z"}]
+        if collected is not None:
+            self.fact("collected_range", collected, source="collect")
+
+    def fact(self, name: str, value: Any, source: str = "api:test") -> None:
+        self.rows["facts"] = [r for r in self.rows["facts"] if r["fact"] != name]
+        self.rows["facts"].append(cm.fact_record(SLUG, name, value, source, "2026-11-28T00:00:00Z"))
+
+    def pr(self, number: int, created: str, merged: str | None = None, state: str | None = None,
+           head: str | None = None, merge_sha: str | None = None) -> dict[str, Any]:
+        state = state or ("closed" if merged else "open")
+        record = cm.pr_record(SLUG, raw_pr(number, created, merged or created, state, merged=merged,
+                                           sha=head or f"{number:040x}"))
+        if merge_sha:
+            record["merge_commit_sha"] = merge_sha
+        self.rows["prs"].append(record)
+        return record
+
+    def run(self, run_id: int, pr: int | None, created: str, sha: str, attempt: int = 1, event: str = "pull_request",
+            conclusion: str | None = "success", path: str = "ci.yml", branch: str = "topic") -> dict[str, Any]:
+        raw = raw_run(run_id, created, event=event, sha=sha, branch=branch, attempt=attempt, conclusion=conclusion)
+        raw["path"] = f".github/workflows/{path}"
+        record = cm.run_record(SLUG, raw)
+        record["pr_number"], record["pr_join"] = pr, ("array" if pr else None)
+        self.rows["runs"].append(record)
+        return record
+
+    def job(self, run_id: int, name: str, created: str, started: str | None = None, completed: str | None = None,
+            attempt: int = 1, labels: list[str] | None = None, conclusion: str | None = "success",
+            carried: bool | None = False, steps: bool = True) -> dict[str, Any]:
+        self.next_job += 1
+        started = started or created
+        raw = raw_job(self.next_job, run_id, attempt, name, started=started, labels=labels or LINUX)
+        raw.update({"created_at": created, "completed_at": completed or started, "conclusion": conclusion})
+        record = cm.job_record(SLUG, raw)
+        record["carried_over"] = carried
+        self.rows["jobs"].append(record)
+        if steps:
+            self.rows["steps"].extend(cm.step_records(SLUG, raw))
+        return record
+
+    def write(self, out: Path) -> Path:
+        for name, records in self.rows.items():
+            cm.write_table(out, name, records)
+        return out
+
+
+def run_analyze(b: Built, out: Path, override: dict[str, Any] | None = None, anchor: datetime = ANCHOR) -> dict[str, Any]:
+    b.write(out)
+    return cm.analyze(out, SLUG, anchor, override or {}, "override:test.json" if override else "")
+
+
+def hand_scenario(b: Built) -> Built:
+    """Three merged PRs. Every expected figure in the tests below was worked out from these rows.
+
+    PR 1 is a code PR. Run 11 failed on attempt 1 and passed on attempt 2. It ran macOS jobs of 10
+    and 20 minutes, each queued for 2 minutes. Attempt 2 also lists a carried-over macOS job of 7
+    minutes that must not count. Run 12 is a Linux-only lint run. Its merge commit was tested again by
+    a 5-minute macOS push job on main. A 99-minute push job on a branch other than main must not count.
+
+    PR 2 is a code PR. Run 21 failed. Its two macOS jobs overlap, 30 minutes queued 0 seconds and
+    15 minutes queued 300 seconds. Its merge commit was tested again by a 12-minute macOS push job.
+
+    PR 3 touched only docs. Run 31 ran one 4-minute Linux job. It has no push run.
+    """
+    b.pr(1, ts(10, 8), merged=ts(10, 13), head="1" * 40, merge_sha="b" * 40)
+    b.run(11, 1, ts(10, 9), "1" * 40, attempt=1, conclusion="failure")
+    b.run(11, 1, ts(10, 9), "1" * 40, attempt=2, conclusion="success")
+    b.job(11, "mac", ts(10, 9, 58), ts(10, 10, 0), ts(10, 10, 10), attempt=1, labels=MAC)
+    b.job(11, "mac", ts(10, 10, 58), ts(10, 11, 0), ts(10, 11, 20), attempt=2, labels=MAC)
+    b.job(11, "mac-extra", ts(10, 10, 0), ts(10, 10, 0), ts(10, 10, 7), attempt=2, labels=MAC, carried=True)
+    b.run(12, 1, ts(10, 9), "1" * 40, path="lint.yml")
+    b.job(12, "lint", ts(10, 9, 0), ts(10, 9, 0), ts(10, 9, 5), labels=LINUX)
+    b.run(13, None, ts(11, 1), "b" * 40, event="push", branch="main")
+    b.job(13, "mac", ts(11, 1, 0), ts(11, 1, 0), ts(11, 1, 5), labels=MAC)
+    b.run(14, None, ts(12, 1), "b" * 40, event="push", branch="topic")
+    b.job(14, "mac", ts(12, 1, 0), ts(12, 1, 0), ts(12, 2, 39), labels=MAC)
+
+    b.pr(2, ts(10, 8), merged=ts(10, 15), head="2" * 40, merge_sha="c" * 40)
+    b.run(21, 2, ts(10, 12), "2" * 40, conclusion="failure")
+    b.job(21, "mac", ts(10, 12, 0), ts(10, 12, 0), ts(10, 12, 30), labels=MAC)
+    b.job(21, "mac", ts(10, 12, 5), ts(10, 12, 10), ts(10, 12, 25), labels=MAC)
+    b.run(22, None, ts(13, 1), "c" * 40, event="push", branch="main")
+    b.job(22, "mac", ts(13, 1, 0), ts(13, 1, 0), ts(13, 1, 12), labels=MAC)
+
+    b.pr(3, ts(10, 9), merged=ts(10, 10), head="3" * 40, merge_sha="d" * 40)
+    b.run(31, 3, ts(10, 9, 30), "3" * 40)
+    b.job(31, "docs", ts(10, 9, 30), ts(10, 9, 30), ts(10, 9, 34), labels=LINUX)
+
+    b.rows["trees"] += [
+        tree_rec("1" * 40, "tree-1", "base-1"), tree_rec("b" * 40, "tree-1", "base-1"),
+        tree_rec("2" * 40, "tree-2", "base-2"), tree_rec("c" * 40, "tree-2-merged", "base-2"),
+    ]
+    return b
+
+
+def stat(n: int, low: float, median: float, mean: float, p90: float, high: float) -> dict[str, Any]:
+    return {"n": n, "min": low, "median": median, "mean": mean, "p90": p90, "max": high}
+
+
+# -- analyze: figures and the code split -------------------------------------------------------
+
+
+def test_the_statistics_match_a_fixture_whose_expected_values_were_worked_out_by_hand(tmp_path: Path) -> None:
+    report = run_analyze(hand_scenario(Built(cap=4)), tmp_path)
+
+    code, docs = report["stats"]["code"], report["stats"]["docs_only"]
+    assert (code["prs"], docs["prs"]) == (2, 1)
+    assert code["runs"] == stat(2, 1, 1.5, 1.5, 2, 2)
+    assert code["reruns"] == stat(2, 0, 0.5, 0.5, 1, 1)
+    assert code["failed_runs"] == stat(2, 0, 0.5, 0.5, 1, 1)
+    assert code["cancelled_runs"] == stat(2, 0, 0, 0, 0, 0)
+    assert code["job_executions"] == stat(2, 2, 2, 2, 2, 2)
+    assert code["job_minutes"] == stat(2, 30, 37.5, 37.5, 45, 45)
+    assert code["queue_seconds"] == stat(2, 120, 135, 135, 150, 150)
+    assert code["peak_concurrency"] == stat(2, 1, 1.5, 1.5, 2, 2)
+    assert code["cap_occupancy"] == stat(2, 0.25, 0.375, 0.375, 0.5, 0.5)
+    assert code["push_job_minutes"] == stat(2, 5, 8.5, 8.5, 12, 12)
+    assert docs["runs"] == stat(1, 1, 1, 1, 1, 1)
+    assert docs["job_executions"] == stat(1, 0, 0, 0, 0, 0)
+    assert docs["queue_seconds"]["n"] == 0 and docs["queue_seconds"]["median"] is None
+    assert docs["push_job_minutes"] == stat(1, 0, 0, 0, 0, 0)
+
+
+def test_the_p90_is_the_nearest_rank() -> None:
+    assert cm.summarize(list(range(1, 11)))["p90"] == 9
+    assert cm.summarize(list(range(1, 12)))["p90"] == 10
+    assert cm.summarize([4])["p90"] == 4
+    assert cm.summarize([1, 2, 3, 4])["median"] == 2.5
+
+
+def test_execution_and_job_minute_counts_skip_carried_over_rows_but_pass_evaluation_reads_them(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ts(10, 8), merged=ts(10, 13))
+    sha = f"{1:040x}"
+    b.run(1, 1, ts(10, 9), sha, attempt=1, conclusion="failure")
+    b.run(1, 1, ts(10, 9), sha, attempt=2, conclusion="success")
+    b.job(1, "build", ts(10, 9), ts(10, 9), ts(10, 9, 10), attempt=1, labels=MAC)
+    b.job(1, "extra", ts(10, 9), ts(10, 9), ts(10, 9, 20), attempt=1, labels=MAC, conclusion="failure")
+    b.job(1, "build", ts(10, 9), ts(10, 9), ts(10, 9, 10), attempt=2, labels=MAC, carried=True)
+    b.job(1, "extra", ts(10, 11), ts(10, 11), ts(10, 11, 5), attempt=2, labels=MAC)
+    b.write(tmp_path)
+    data = cm.Data(tmp_path, SLUG)
+    ctx = cm.Context(data, cm.resolve_facts(data.fact_rows, {}, ""))
+
+    figures = cm.pr_metrics(ctx, data.prs[1])
+    outcome, _ = cm.sha_outcome(cm.latest_per_run(data.runs_of_pr[1]), data, ctx.gate)
+
+    assert figures["job_executions"] == 3
+    assert figures["job_minutes"] == 10 + 20 + 5
+    assert outcome == "pass"
+
+
+def test_a_sha_whose_required_checks_passed_while_another_job_failed_and_was_rerun_is_a_pass_with_a_rerun(
+        tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ts(10, 8), merged=ts(10, 13))
+    sha = f"{1:040x}"
+    b.run(1, 1, ts(10, 9), sha, attempt=1, conclusion="failure")
+    b.run(1, 1, ts(10, 9), sha, attempt=2, conclusion="success")
+    b.job(1, "build", ts(10, 9), labels=MAC, attempt=1)
+    b.job(1, "extra", ts(10, 9), labels=MAC, attempt=1, conclusion="failure")
+    b.job(1, "build", ts(10, 9), labels=MAC, attempt=2, carried=True)
+    b.job(1, "extra", ts(10, 11), labels=MAC, attempt=2)
+    b.write(tmp_path)
+    data = cm.Data(tmp_path, SLUG)
+    ctx = cm.Context(data, cm.resolve_facts(data.fact_rows, {}, ""))
+
+    first_try, _ = cm.sha_outcome(cm.first_try_attempts(data.runs_of_pr[1])[0], data, ctx.gate)
+    latest, _ = cm.sha_outcome(cm.latest_per_run(data.runs_of_pr[1]), data, ctx.gate)
+
+    assert (first_try, latest) == ("pass", "pass")
+    assert cm.pr_metrics(ctx, data.prs[1])["reruns"] == 1
+
+
+def test_no_costly_mark_counts_every_class_and_prints_no_split(tmp_path: Path) -> None:
+    report = run_analyze(hand_scenario(Built(costly=())), tmp_path)
+
+    assert list(report["stats"]) == ["all"]
+    assert report["stats"]["all"]["prs"] == 3
+    assert any("costly_runner_classes" in note for note in report["notes"])
+    assert report["stats"]["all"]["job_executions"]["max"] == 3
+    assert report["first_try"]["status"] == "no_rate"
+    assert report["first_try"]["override_key"] == "costly_runner_classes"
+
+
+def code_numbers(out: Path, override: dict[str, Any]) -> set[int]:
+    data = cm.Data(out, SLUG)
+    ctx = cm.Context(data, cm.resolve_facts(data.fact_rows, override, "override:test.json"))
+    return {number for number in data.prs if cm.is_code_pr(ctx, number)}
+
+
+def test_an_override_file_changes_the_split_without_a_recollect_and_no_table_stores_the_status(
+        tmp_path: Path) -> None:
+    b = hand_scenario(Built(cap=4))
+    before = run_analyze(b, tmp_path)
+    stored = {name: (tmp_path / f"{name}.jsonl").read_bytes() for name in cm.TABLES}
+
+    after = run_analyze(b, tmp_path, override={"costly_runner_classes": ["linux"], "runner_cap": 2})
+
+    assert code_numbers(tmp_path, {}) == {1, 2}
+    assert code_numbers(tmp_path, {"costly_runner_classes": ["linux"]}) == {1, 3}
+    assert (before["stats"]["code"]["prs"], after["stats"]["code"]["prs"]) == (2, 2)
+    assert before["stats"]["code"]["job_minutes"] != after["stats"]["code"]["job_minutes"]
+    assert {name: (tmp_path / f"{name}.jsonl").read_bytes() for name in cm.TABLES} == stored
+    used = {f["fact"]: f for f in after["facts"]}
+    assert used["costly_runner_classes"]["source"] == "override:test.json"
+    assert used["costly_runner_classes"]["value"] == ["linux"]
+    assert used["runner_cap"]["value"] == 2
+    assert used["default_branch"]["source"] == "api:test"
+    assert used["default_branch"]["observed_at"] == "2026-11-28T00:00:00Z"
+
+
+def test_a_costly_mark_given_only_in_the_override_file_splits_code_from_docs(tmp_path: Path) -> None:
+    b = hand_scenario(Built(costly=()))
+
+    report = run_analyze(b, tmp_path, override={"costly_runner_classes": ["macos"]})
+
+    assert (report["stats"]["code"]["prs"], report["stats"]["docs_only"]["prs"]) == (2, 1)
+
+
+def test_a_gate_override_changes_the_first_try_the_same_way(tmp_path: Path) -> None:
+    b = Built(checks=("build",))
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure"), ("lint", "success")])])
+    b.write(tmp_path)
+
+    assert cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")["first_try"]["numerator"] == 1
+    overridden = cm.analyze(tmp_path, SLUG, ANCHOR, {"required_checks": ["lint"]}, "override:test.json")
+    assert overridden["first_try"]["numerator"] == 0 and overridden["first_try"]["denominator"] == 1
+
+
+def test_a_missing_runner_cap_reports_the_observed_peak_and_says_so(tmp_path: Path) -> None:
+    report = run_analyze(hand_scenario(Built(cap=None)), tmp_path)
+
+    assert report["runner"]["cap"] is None
+    assert report["runner"]["observed_peak_concurrency"] == 2
+    assert any("No runner cap was given" in note and "peak concurrency is 2" in note for note in report["notes"])
+    assert report["stats"]["code"]["cap_occupancy"]["n"] == 0
+
+
+def test_unreadable_protection_stops_analyze_with_an_error_naming_the_override_key(tmp_path: Path) -> None:
+    b = Built()
+    b.fact("required_checks", {"status": "unreadable", "checks": None, "unreadable": ["classic protection"]})
+    b.write(tmp_path)
+
+    with pytest.raises(cm.AnalyzeError, match="override key `required_checks`"):
+        cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")
+    assert cm.analyze(tmp_path, SLUG, ANCHOR, {"required_checks": []}, "override:test.json")["required_checks"][
+        "status"] == "none"
+
+
+# -- analyze: the retested tree ----------------------------------------------------------------
+
+
+def test_a_push_run_is_retested_not_retested_or_unknown_by_a_stated_rule(tmp_path: Path) -> None:
+    report = run_analyze(hand_scenario(Built(cap=4)), tmp_path)
+    by_pr = {r["pr"]: r["result"] for r in report["push_retests"]["runs"]}
+
+    assert by_pr == {1: "retested", 2: "not_retested"}
+    assert (report["push_retests"]["retested"], report["push_retests"]["not_retested"],
+            report["push_retests"]["unknown"]) == (1, 1, 0)
+
+
+def test_a_head_behind_the_base_reports_unknown_and_a_merge_group_tree_counts_as_tested(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ts(10, 8), merged=ts(10, 13), head="1" * 40, merge_sha="b" * 40)
+    b.run(11, None, ts(11, 1), "b" * 40, event="push", branch="main")
+    b.rows["trees"] += [tree_rec("1" * 40, "tree-head", "old-base"), tree_rec("b" * 40, "tree-new", "new-base")]
+
+    b.pr(2, ts(10, 8), merged=ts(10, 14), head="2" * 40, merge_sha="c" * 40)
+    b.run(21, None, ts(12, 1), "c" * 40, event="push", branch="main")
+    b.run(22, 2, ts(10, 13), "q" * 40, event="merge_group", branch="gh-readonly-queue/main/pr-2-" + "q" * 40)
+    b.rows["trees"] += [tree_rec("2" * 40, "tree-head-2", "old-base"), tree_rec("c" * 40, "tree-queue", "new-base"),
+                        tree_rec("q" * 40, "tree-queue", "new-base")]
+
+    b.pr(3, ts(10, 8), merged=ts(10, 15), head="3" * 40, merge_sha="d" * 40)
+    b.run(31, None, ts(13, 1), "d" * 40, event="push", branch="main")
+
+    report = run_analyze(b, tmp_path)
+    by_pr = {r["pr"]: r for r in report["push_retests"]["runs"]}
+
+    assert by_pr[1]["result"] == "unknown" and "behind the base" in by_pr[1]["reason"]
+    assert by_pr[2]["result"] == "retested"
+    assert by_pr[3]["result"] == "unknown" and "not collected" in by_pr[3]["reason"]
+
+
+# -- analyze: SHA outcomes ---------------------------------------------------------------------
+
+
+def outcome_of(tmp_path: Path, runs: list[tuple[str | None, list[tuple[str, str | None]]]],
+               checks: tuple[str, ...]) -> str:
+    b = Built(checks=checks)
+    for run_id, (conclusion, jobs) in enumerate(runs, 1):
+        b.run(run_id, 1, ts(10), "a" * 40, conclusion=conclusion)
+        for name, job_conclusion in jobs:
+            b.job(run_id, name, ts(10), conclusion=job_conclusion)
+    b.write(tmp_path)
+    data = cm.Data(tmp_path, SLUG)
+    gate = {"status": "read" if checks else "none", "checks": list(checks)}
+    return cm.sha_outcome(cm.latest_per_run(data.all_runs), data, gate)[0]
+
+
+@pytest.mark.parametrize(("runs", "checks", "expected"), [
+    pytest.param([("failure", [("build", "failure")]), ("cancelled", [("lint", "cancelled")])], ("build", "lint"),
+                 "fail", id="a failed check and a cancelled run fail the SHA"),
+    pytest.param([("success", [("build", "success")]), ("cancelled", [("lint", "failure")])], ("build", "lint"),
+                 "cancelled", id="a cancelled run whose gate job reported failure is cancelled"),
+    pytest.param([("cancelled", [("gate", "failure")])], ("gate",), "cancelled", id="a cancelled gate run"),
+    pytest.param([("success", [("other", "success")])], ("build",), "unmeasured", id="no required check produced"),
+    pytest.param([("startup_failure", []), ("success", [("build", "success")])], ("build",), "pass",
+                 id="a startup failure beside a passing run passes"),
+    pytest.param([("startup_failure", [])], ("build",), "unmeasured", id="a startup failure alone is unmeasured"),
+    pytest.param([("failure", [("build", "success"), ("extra", "failure")])], ("build",), "pass",
+                 id="required checks passed and another job failed"),
+    pytest.param([("success", [("build", "success"), ("lint", "skipped")])], ("build", "lint"), "pass",
+                 id="a skipped check passes as GitHub treats it"),
+    pytest.param([("in_progress", [("build", None)])], ("build",), "unmeasured", id="an unfinished check"),
+    pytest.param([("success", [("a", "success")]), ("success", [("b", "success")])], (), "pass",
+                 id="no required checks, several runs combine"),
+    pytest.param([("success", [("a", "success")]), ("success", [("b", "skipped")])], (), "pass",
+                 id="no required checks, an all-skipped run is neutral"),
+    pytest.param([("success", [("b", "skipped")])], (), "unmeasured", id="no required checks, only skipped runs"),
+    pytest.param([("success", [("a", "success")]), ("failure", [("b", "failure")])], (), "fail", id="no checks, one red"),
+    pytest.param([("success", [("a", "success")]), ("startup_failure", [])], (), "fail",
+                 id="no required checks, a startup failure fails"),
+    pytest.param([("success", [("a", "success")]), ("cancelled", [])], (), "cancelled", id="no checks, cancelled"),
+    pytest.param([("action_required", [])], (), "unmeasured", id="no checks, awaiting approval"),
+])
+def test_a_sha_gets_the_outcome_the_stated_rule_gives(tmp_path: Path, runs: Any, checks: tuple[str, ...],
+                                                      expected: str) -> None:
+    assert outcome_of(tmp_path, runs, checks) == expected
+
+
+def test_required_checks_no_actions_job_produces_are_listed_as_unmeasured(tmp_path: Path) -> None:
+    b = Built(checks=("build", "external-app"))
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")])])
+
+    report = run_analyze(b, tmp_path)
+
+    assert report["required_checks"]["unmeasured"] == ["external-app"]
+    assert any("external-app" in note for note in report["notes"])
+
+
+# -- analyze: reruns and approvals -------------------------------------------------------------
+
+
+def test_a_fork_runs_action_required_attempt_one_then_attempt_two_is_not_a_rerun_and_is_the_first_try(
+        tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3), "1" * 40, attempt=1, conclusion="action_required")
+    b.run(1, 1, ago(3), "1" * 40, attempt=2, conclusion="failure")
+    b.job(1, "build", ago(3), attempt=2, conclusion="failure")
+    b.job(1, "mac", ago(3), attempt=2, labels=MAC)
+
+    report = run_analyze(b, tmp_path)
+    data = cm.Data(tmp_path, SLUG)
+    ctx = cm.Context(data, cm.resolve_facts(data.fact_rows, {}, ""))
+
+    assert cm.pr_metrics(ctx, data.prs[1])["reruns"] == 0
+    assert report["first_try"]["details"][0]["outcome"] == "fail"
+    assert report["first_try"]["numerator"] == 1
+
+
+def test_a_real_rerun_after_a_normal_attempt_one_counts(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3), "1" * 40, attempt=1, conclusion="failure")
+    b.run(1, 1, ago(3), "1" * 40, attempt=2, conclusion="failure")
+    b.run(1, 1, ago(3), "1" * 40, attempt=3, conclusion="success")
+    b.write(tmp_path)
+    data = cm.Data(tmp_path, SLUG)
+    ctx = cm.Context(data, cm.resolve_facts(data.fact_rows, {}, ""))
+
+    assert cm.pr_metrics(ctx, data.prs[1])["reruns"] == 2
+
+
+# -- analyze: code PRs -------------------------------------------------------------------------
+
+
+def test_a_pr_whose_lint_failed_first_and_whose_later_run_started_an_expensive_job_is_a_code_pr(
+        tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3), "1" * 40, conclusion="failure", path="lint.yml")
+    b.job(1, "lint", ago(3), conclusion="failure")
+    b.job(1, "mac", ago(3), labels=MAC, conclusion="skipped", steps=False)
+    b.run(2, 1, ago(3, 2), "1" * 40)
+    b.job(2, "mac", ago(3, 2), labels=MAC)
+
+    assert run_analyze(b, tmp_path)["stats"]["code"]["prs"] == 1
+
+
+def test_a_skipped_job_a_queued_out_job_and_a_merge_group_run_never_make_a_code_pr(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3), "1" * 40, conclusion="failure")
+    b.job(1, "lint", ago(3), conclusion="failure")
+    b.job(1, "mac-skipped", ago(3), labels=MAC, conclusion="skipped", steps=False)
+    b.job(1, "mac-queued-out", ago(3), labels=MAC, conclusion="cancelled", steps=False)
+    b.run(2, 1, ago(2), "q" * 40, event="merge_group")
+    b.job(2, "mac", ago(2), labels=MAC)
+
+    report = run_analyze(b, tmp_path)
+
+    assert report["stats"]["code"]["prs"] == 0 and report["stats"]["docs_only"]["prs"] == 1
+
+
+# -- analyze: versions and unknown fields ------------------------------------------------------
+
+
+def test_analyze_reads_a_table_that_mixes_every_past_schema_version(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    b = hand_scenario(Built(cap=4))
+    b.write(tmp_path)
+    monkeypatch.setattr(cm, "SCHEMA_VERSION", 2)
+    monkeypatch.setitem(cm.MIGRATIONS, 1, lambda record: {**record, "added_in_two": True})
+    jobs = cm.read_table(tmp_path, "jobs")
+    jobs[0]["schema_version"] = 2
+    (tmp_path / "jobs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in jobs))
+
+    report = cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")
+
+    assert report["stats"]["code"]["job_minutes"]["median"] == 37.5
+
+
+def test_analyze_refuses_a_table_newer_than_its_own(tmp_path: Path) -> None:
+    hand_scenario(Built()).write(tmp_path)
+    prs = cm.read_table(tmp_path, "prs")
+    prs[0]["schema_version"] = cm.SCHEMA_VERSION + 1
+    (tmp_path / "prs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in prs))
+
+    with pytest.raises(cm.TableError, match="Update the coding-standards plugin"):
+        cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")
+
+
+def test_a_record_that_lacks_a_field_added_later_reads_as_unknown_never_false_or_zero(tmp_path: Path) -> None:
+    b = hand_scenario(Built(cap=4))
+    b.write(tmp_path)
+    jobs = cm.read_table(tmp_path, "jobs")
+    victim = next(j for j in jobs if j["run_id"] == 21 and j["completed_at"].endswith("12:25:00Z"))
+    del victim["carried_over"]
+    del next(j for j in jobs if j["run_id"] == 31)["labels"]
+    runs = cm.read_table(tmp_path, "runs")
+    del runs[0]["pr_candidates"]
+    cm.write_table(tmp_path, "jobs", jobs)
+    cm.write_table(tmp_path, "runs", runs)
+
+    report = cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")
+
+    assert report["stats"]["code"]["job_executions"] == stat(2, 1, 1.5, 1.5, 2, 2)
+    assert report["stats"]["code"]["job_minutes"] == stat(2, 30, 30, 30, 30, 30)
+    assert any("unknown carried-over flag" in note for note in report["notes"])
+    assert report["stats"]["docs_only"]["prs"] == 1
+
+
+# -- analyze: periods and overlaps -------------------------------------------------------------
+
+
+def test_periods_are_kept_per_workflow_path_and_print_each_boundary_with_its_sha_and_merge_time(
+        tmp_path: Path) -> None:
+    b = Built()
+    a, other = ".github/workflows/a.yml", ".github/workflows/b.yml"
+    b.fact("workflow_changes", [
+        {"sha": "s1", "paths": [a], "reached_at": "2026-11-05T00:00:00Z", "via": "pull"},
+        {"sha": "s2", "paths": [a, other], "reached_at": "2026-11-12T00:00:00Z", "via": "pull"},
+        {"sha": "s3", "paths": [other], "reached_at": "2026-11-20T00:00:00Z", "via": "commit"},
+    ])
+    b.pr(1, ts(6), merged=ts(8), head="1" * 40)
+    b.run(1, 1, ts(7), "1" * 40, path="a.yml")
+    b.run(2, 1, ts(7, 1), "1" * 40, path="b.yml")
+
+    periods = run_analyze(b, tmp_path)["periods"]
+
+    assert [(p["start"], p["end"], p["sha"], p["via"]) for p in periods[a]] == [
+        (None, "2026-11-05T00:00:00Z", None, None),
+        ("2026-11-05T00:00:00Z", "2026-11-12T00:00:00Z", "s1", "pull"),
+        ("2026-11-12T00:00:00Z", None, "s2", "pull"),
+    ]
+    assert [(p["start"], p["sha"]) for p in periods[other]] == [
+        (None, None), ("2026-11-12T00:00:00Z", "s2"), ("2026-11-20T00:00:00Z", "s3")]
+    assert [p["prs"] for p in periods[a]] == [0, 1, 0]
+    assert [p["prs"] for p in periods[other]] == [1, 0, 0]
+    assert periods[a][1]["runs_per_pr"]["median"] == 1
+
+
+def test_periods_come_from_the_override_file_and_an_entry_without_paths_covers_every_workflow(
+        tmp_path: Path) -> None:
+    b = Built()
+    b.fact("workflow_changes", [{"sha": "ignored", "paths": ["x.yml"], "reached_at": "2026-11-01T00:00:00Z"}])
+
+    report = run_analyze(b, tmp_path, override={"periods": [{"reached_at": "2026-11-09T00:00:00Z", "sha": "s9"}]})
+
+    assert list(report["periods"]) == [cm.ALL_WORKFLOWS]
+    assert report["periods"][cm.ALL_WORKFLOWS][1]["sha"] == "s9"
+    used = {f["fact"]: f for f in report["facts"]}
+    assert used["workflow_changes"]["source"] == "override:test.json"
+
+
+def test_a_run_two_prs_could_claim_is_reported_as_an_overlap(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ts(1), merged=ts(9), head="1" * 40)
+    b.pr(2, ts(2), merged=ts(9), head="2" * 40)
+    run = b.run(1, 2, ts(5), "9" * 40)
+    run["pr_join"], run["pr_candidates"] = "head_branch", [1, 2]
+
+    assert run_analyze(b, tmp_path)["overlaps"] == [{"run_id": 1, "join": "head_branch", "candidates": [1, 2]}]
+
+
+# -- analyze: the first-try failure rate -------------------------------------------------------
+
+
+def add_code_pr(b: Built, number: int, merged: str, runs: list[tuple[str | None, list[tuple[str, str | None]]]],
+                head: str | None = None, mac: bool = True) -> None:
+    """Add a merged PR whose runs all sit on one head SHA, created an hour apart.
+
+    Each run is a conclusion and a list of job names with their conclusions. The first run also
+    holds a started macOS job unless `mac` is false, which makes the PR a code PR.
+    """
+    sha = head or f"{number:040x}"
+    b.pr(number, cm.iso(cm.parse_time(merged) - timedelta(days=1)), merged=merged, head=sha)
+    for index, (conclusion, jobs) in enumerate(runs):
+        run_id = number * 100 + index
+        created = cm.iso(cm.parse_time(merged) - timedelta(hours=20 - index))
+        b.run(run_id, number, created, sha, conclusion=conclusion, path=f"wf{index}.yml")
+        for name, job_conclusion in jobs:
+            b.job(run_id, name, created, conclusion=job_conclusion)
+        if index == 0 and mac:
+            b.job(run_id, "mac", created, labels=MAC)
+
+
+def first_try_detail(report: dict[str, Any], number: int) -> dict[str, Any]:
+    return next(d for d in report["first_try"]["details"] if d["pr"] == number)
+
+
+def test_required_checks_split_across_two_workflows_with_the_failure_in_the_later_run_give_a_failed_first_try(
+        tmp_path: Path) -> None:
+    b = Built(checks=("build", "lint"))
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")]), ("failure", [("lint", "failure")])])
+
+    report = run_analyze(b, tmp_path)
+
+    assert first_try_detail(report, 1)["outcome"] == "fail"
+    assert (report["first_try"]["numerator"], report["first_try"]["denominator"]) == (1, 1)
+    assert report["first_try"]["rate"] == 1.0
+
+
+def test_a_push_run_on_the_pr_branch_never_counts_as_a_first_try(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3, 0), "1" * 40, event="push", conclusion="failure")
+    b.job(1, "build", ago(3, 0), conclusion="failure")
+    b.run(2, 1, ago(3, 1), "1" * 40)
+    b.job(2, "build", ago(3, 1))
+    b.job(2, "mac", ago(3, 1), labels=MAC)
+
+    report = run_analyze(b, tmp_path)
+
+    assert first_try_detail(report, 1)["outcome"] == "pass"
+    assert (report["first_try"]["numerator"], report["first_try"]["denominator"]) == (0, 1)
+
+
+def test_a_first_try_cancelled_by_a_newer_push_is_left_out_even_when_its_gate_job_reported_failure(
+        tmp_path: Path) -> None:
+    b = Built()
+    add_code_pr(b, 1, ago(3), [("cancelled", [("build", "failure")])])
+    add_code_pr(b, 2, ago(2), [("success", [("build", "success")])])
+
+    report = run_analyze(b, tmp_path)
+
+    assert first_try_detail(report, 1)["outcome"] == "cancelled"
+    first = report["first_try"]
+    assert (first["numerator"], first["denominator"], first["left_out"]) == (0, 1, {"cancelled": 1, "unmeasured": 0})
+
+
+def test_a_first_try_whose_jobs_were_never_collected_is_left_out_and_never_a_pass(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3, 0), "1" * 40, conclusion="failure")
+    b.run(2, 1, ago(3, 1), "1" * 40, conclusion="success")
+    b.job(2, "mac", ago(3, 1), labels=MAC)
+
+    report = run_analyze(b, tmp_path)
+    detail = first_try_detail(report, 1)
+
+    assert detail["outcome"] == "unmeasured" and detail["reason"] == "jobs were not collected"
+    assert report["first_try"]["left_out"]["unmeasured"] == 1
+
+
+def test_a_first_try_with_some_jobs_uncollected_is_unmeasured_not_a_pass(tmp_path: Path) -> None:
+    b = Built(checks=("build", "lint"))
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")]), ("failure", [])])
+
+    detail = first_try_detail(run_analyze(b, tmp_path), 1)
+
+    assert detail["outcome"] == "unmeasured" and detail["reason"] == "jobs were not collected"
+
+
+def test_a_failed_check_still_fails_a_first_try_when_another_runs_jobs_were_uncollected(tmp_path: Path) -> None:
+    b = Built(checks=("build", "lint"))
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure")]), ("failure", [])])
+
+    assert first_try_detail(run_analyze(b, tmp_path), 1)["outcome"] == "fail"
+
+
+def test_a_red_push_run_on_the_pr_branch_keeps_the_sha_from_having_later_passed(tmp_path: Path) -> None:
+    """The SHA rule reads every Actions job on the SHA, so a push run's red required check counts."""
+    b = Built()
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure")])])
+    b.run(150, 1, ago(3, 5), f"{1:040x}", event="push", conclusion="failure")
+    b.job(150, "build", ago(3, 5), conclusion="failure")
+    b.run(100, 1, ago(3), f"{1:040x}", attempt=2)
+    b.job(100, "build", ago(3, 2), attempt=2)
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert (first["numerator"], first["later_passed"]) == (1, 0)
+
+
+def test_a_failed_first_try_whose_sha_later_passed_is_out_of_both_counts_and_reported_on_its_own(
+        tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="1" * 40)
+    b.run(1, 1, ago(3), "1" * 40, attempt=1, conclusion="failure")
+    b.run(1, 1, ago(3), "1" * 40, attempt=2, conclusion="success")
+    b.job(1, "build", ago(3), attempt=1, conclusion="failure")
+    b.job(1, "mac", ago(3), attempt=1, labels=MAC)
+    b.job(1, "build", ago(3, 2), attempt=2)
+    add_code_pr(b, 2, ago(2), [("success", [("build", "success")])])
+    add_code_pr(b, 3, ago(1), [("failure", [("build", "failure")])])
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert (first["numerator"], first["denominator"], first["later_passed"]) == (1, 2, 1)
+    assert first["rate"] == 0.5
+
+
+def test_with_no_costly_mark_there_is_no_rate_and_the_override_key_is_named_and_all_prs_are_not_used(
+        tmp_path: Path) -> None:
+    b = Built(costly=())
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure")])], mac=False)
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert first["status"] == "no_rate" and first["rate"] is None
+    assert first["override_key"] == "costly_runner_classes" and "costly_runner_classes" in first["message"]
+    assert first["denominator"] is None and first["window"] is None
+
+
+def test_with_no_required_checks_the_rate_is_not_applicable_and_never_zero(tmp_path: Path) -> None:
+    b = Built(checks=())
+    add_code_pr(b, 1, ago(3), [("success", [("lint", "success")])])
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert first["status"] == "not_applicable" and first["reason"] == "no_required_checks"
+    assert first["rate"] is None and first["numerator"] is None
+
+
+def test_when_every_first_try_is_left_out_there_is_no_rate_and_never_zero(tmp_path: Path) -> None:
+    b = Built(checks=("external-app",))
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")])])
+    add_code_pr(b, 2, ago(2), [("failure", [("build", "failure")])])
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert first["status"] == "no_rate" and first["reason"] == "every_first_try_left_out"
+    assert first["rate"] is None and first["denominator"] == 0
+    assert first["left_out"] == {"cancelled": 0, "unmeasured": 2}
+
+
+def test_a_green_first_push_followed_by_a_red_labeled_run_on_the_same_sha_is_a_failed_first_try(
+        tmp_path: Path) -> None:
+    b = Built()
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")]), ("failure", [("build", "failure")])])
+
+    assert first_try_detail(run_analyze(b, tmp_path), 1)["outcome"] == "fail"
+
+
+def test_a_first_try_where_one_run_got_startup_failure_and_another_passed_is_a_pass(tmp_path: Path) -> None:
+    b = Built()
+    add_code_pr(b, 1, ago(3), [("success", [("build", "success")]), ("startup_failure", [])])
+
+    assert first_try_detail(run_analyze(b, tmp_path), 1)["outcome"] == "pass"
+
+
+def test_a_first_try_where_one_run_fails_a_required_check_and_another_is_cancelled_fails_by_the_same_rule(
+        tmp_path: Path) -> None:
+    b = Built(checks=("build", "lint"))
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure")]), ("cancelled", [("lint", "failure")])])
+
+    assert first_try_detail(run_analyze(b, tmp_path), 1)["outcome"] == "fail"
+
+
+def test_a_prs_first_head_sha_is_its_earliest_pr_event_runs_not_its_final_head(tmp_path: Path) -> None:
+    b = Built()
+    b.pr(1, ago(4), merged=ago(2), head="2" * 40)
+    b.run(1, 1, ago(3, 0), "1" * 40, conclusion="failure")
+    b.job(1, "build", ago(3, 0), conclusion="failure")
+    b.job(1, "mac", ago(3, 0), labels=MAC)
+    b.run(2, 1, ago(3, 5), "2" * 40)
+    b.job(2, "build", ago(3, 5))
+
+    report = run_analyze(b, tmp_path)
+
+    assert first_try_detail(report, 1)["first_head_sha"] == "1" * 40
+    assert (report["first_try"]["numerator"], report["first_try"]["denominator"]) == (1, 1)
+
+
+def test_the_window_holds_the_last_fifty_merged_code_prs_and_leaves_out_open_and_unmerged_ones(
+        tmp_path: Path) -> None:
+    """The 50-PR bound binds. Merged PRs 1 to 55 merge one day apart, and the window keeps 6 to 55.
+
+    Worked out by hand. Never-passed failures are PRs 3, 10, 20, 30, 40, and 50, and PR 3 is outside the
+    window, so the numerator is 5. PRs 15 and 25 failed and later passed. PR 35 was cancelled and PR 45 had
+    no required check. The denominator is 50 - 2 - 1 - 1 = 46, so the rate is 5/46.
+    """
+    b = Built()
+    never, later, cancelled, unmeasured = {3, 10, 20, 30, 40, 50}, {15, 25}, {35}, {45}
+    for n in range(1, 56):
+        merged = ago(60 - n)
+        if n in never or n in later:
+            add_code_pr(b, n, merged, [("failure", [("build", "failure")])])
+        elif n in cancelled:
+            add_code_pr(b, n, merged, [("cancelled", [("build", "failure")])])
+        elif n in unmeasured:
+            add_code_pr(b, n, merged, [("success", [("other", "success")])])
+        else:
+            add_code_pr(b, n, merged, [("success", [("build", "success")])])
+        if n in later:
+            b.run(n * 100, n, cm.iso(cm.parse_time(merged) - timedelta(hours=20)), f"{n:040x}", attempt=2,
+                  path="wf0.yml")
+            b.job(n * 100, "build", merged, attempt=2)
+    b.pr(56, ago(2), state="open", head=f"{56:040x}")
+    b.run(5600, 56, ago(2), f"{56:040x}", conclusion="failure")
+    b.job(5600, "build", ago(2), conclusion="failure")
+    b.job(5600, "mac", ago(2), labels=MAC)
+    b.pr(57, ago(2), merged=None, state="closed", head=f"{57:040x}")
+    b.run(5700, 57, ago(2), f"{57:040x}", conclusion="failure")
+    b.job(5700, "build", ago(2), conclusion="failure")
+    b.job(5700, "mac", ago(2), labels=MAC)
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert first["window"]["bound"] == "count" and first["window"]["prs"] == 50
+    assert first["window"]["start"] == ago(54) and first["window"]["end"] == cm.iso(ANCHOR)
+    assert first["window"]["anchor"] == cm.iso(ANCHOR)
+    assert (first["numerator"], first["denominator"], first["later_passed"]) == (5, 46, 2)
+    assert first["left_out"] == {"cancelled": 1, "unmeasured": 1}
+    assert first["rate"] == round(5 / 46, 4)
+    assert {d["pr"] for d in first["details"]} == set(range(6, 56))
+
+
+def test_the_ninety_day_bound_binds_when_fewer_than_fifty_code_prs_merged_inside_it(tmp_path: Path) -> None:
+    """PRs 1 to 3 merged 10, 20, and 30 days before the anchor, and PRs 4 and 5 merged 95 and 100 days before.
+
+    PR 4 failed and is outside the window. Inside it, PR 1 passed and PRs 2 and 3 failed, so the rate is 2/3.
+    """
+    b = Built()
+    add_code_pr(b, 1, ago(10), [("success", [("build", "success")])])
+    add_code_pr(b, 2, ago(20), [("failure", [("build", "failure")])])
+    add_code_pr(b, 3, ago(30), [("failure", [("build", "failure")])])
+    add_code_pr(b, 4, ago(95), [("failure", [("build", "failure")])])
+    add_code_pr(b, 5, ago(100), [("success", [("build", "success")])])
+
+    first = run_analyze(b, tmp_path)["first_try"]
+
+    assert first["window"]["bound"] == "days" and first["window"]["start"] == "2026-08-31T00:00:00Z"
+    assert (first["numerator"], first["denominator"]) == (2, 3)
+    assert first["rate"] == round(2 / 3, 4)
+
+
+def test_the_report_prints_the_collected_range_and_flags_a_window_that_reaches_past_it(tmp_path: Path) -> None:
+    window_start = "2026-08-31T00:00:00Z"
+
+    def collected(b: Built) -> dict[str, Any]:
+        add_code_pr(b, 1, ago(10), [("success", [("build", "success")])])
+        return run_analyze(b, tmp_path)["first_try"]["collected"]
+
+    covered = collected(Built(collected=[{"since": window_start, "until": cm.iso(ANCHOR)}]))
+    late_start = collected(Built(collected=[{"since": "2026-09-15T00:00:00Z", "until": cm.iso(ANCHOR)}]))
+    early_end = collected(Built(collected=[{"since": window_start, "until": "2026-11-20T00:00:00Z"}]))
+    unknown = collected(Built(collected=None))
+
+    assert covered["covers_window"] is True and covered["collected_at"] == "2026-11-28T00:00:00Z"
+    assert late_start["covers_window"] is False and early_end["covers_window"] is False
+    assert unknown["covers_window"] is None and unknown["ranges"] is None
+
+
+def test_a_rerun_with_the_same_anchor_gives_the_same_first_try_object(tmp_path: Path) -> None:
+    b = hand_scenario(Built())
+    add_code_pr(b, 7, ago(3), [("failure", [("build", "failure")])])
+    b.write(tmp_path)
+
+    one = cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")["first_try"]
+    two = cm.analyze(tmp_path, SLUG, ANCHOR, {}, "")["first_try"]
+    shifted = cm.analyze(tmp_path, SLUG, ANCHOR + timedelta(days=200), {}, "")["first_try"]
+
+    assert one == two
+    assert shifted["status"] == "no_rate" and shifted["reason"] == "no_code_prs_in_window"
+
+
+# -- analyze: the command line -----------------------------------------------------------------
+
+
+def test_analyze_help_names_the_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cm.main(["analyze", "--help"])
+
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    assert "--tables" in out and "--anchor" in out and "--override" in out and "--json" in out
+
+
+def test_the_anchor_is_required(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cm.main(["analyze", "--tables", str(tmp_path)])
+
+    assert stop.value.code == 2
+    assert "--anchor" in capsys.readouterr().err
+
+
+def test_analyze_json_prints_the_documented_first_try_object(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    b = Built()
+    add_code_pr(b, 1, ago(3), [("failure", [("build", "failure")])])
+    b.write(tmp_path)
+
+    code = cm.main(["analyze", "--tables", str(tmp_path), "--anchor", "2026-11-29", "--json"])
+    report = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert report["report_version"] == 1 and report["repo"] == SLUG
+    assert set(report["first_try"]) == {"status", "reason", "message", "rate", "numerator", "denominator",
+                                         "later_passed", "left_out", "override_key", "window", "collected", "details"}
+    assert set(report["first_try"]["window"]) == {"anchor", "start", "end", "days", "max_prs", "bound", "prs"}
+    assert set(report["first_try"]["collected"]) == {"ranges", "collected_at", "covers_window"}
+    assert report["first_try"]["rate"] == 1.0
+
+
+def test_analyze_prints_a_text_report_with_the_facts_and_their_sources(tmp_path: Path,
+                                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    hand_scenario(Built(cap=4)).write(tmp_path)
+
+    code = cm.main(["analyze", "--tables", str(tmp_path), "--anchor", "2026-11-29"])
+    text = capsys.readouterr().out
+
+    assert code == 0
+    assert "default_branch" in text and "source api:test, observed_at 2026-11-28T00:00:00Z" in text
+    assert "code: 2 PR(s)" in text and "First-try failure rate" in text
+
+
+def test_analyze_needs_repo_when_the_tables_hold_several(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    b = hand_scenario(Built())
+    other = dict(b.rows["prs"][0], repo="other-owner/other-repo", number=77)
+    b.rows["prs"].append(other)
+    b.write(tmp_path)
+
+    code = cm.main(["analyze", "--tables", str(tmp_path), "--anchor", "2026-11-29"])
+
+    assert code == 1
+    assert "--repo" in json.loads(capsys.readouterr().err)["error"]

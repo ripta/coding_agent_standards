@@ -112,7 +112,8 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   and replies to review threads for `merge-fix-loop`; `dependabot_sweep.py`, which inventories, verifies, and buckets an
   owner's dependabot PRs for `dependabot-sweep`; `batch_plan.py`, which checks that `land-branch`'s batches rebuild
   the branch they came from; `land_batch.py`, which runs the steps of landing one `land-branch` batch and keeps its
-  run file; `ci_metrics.py collect`, which collects how PRs iterate through CI on GitHub Actions into JSONL tables;
+  run file; `ci_metrics.py collect`, which collects how PRs iterate through CI on GitHub Actions into JSONL tables, and
+  `ci_metrics.py analyze`, which reports per-PR statistics and the first-try CI failure rate from them;
   `update_profile.py`, which edits a project's profile imports for `update-profile`; and
   `standards_imports.py`, the parser it uses, which `check-setup.sh` reuses through its `check` command
 - **Skills** (`skills/`) -- specialized agents for code review, testing, linting, Makefile maintenance, releases,
