@@ -15,7 +15,17 @@ History is a repository standard, not a fallback for a missing one. A repo whose
 subjects are capitalized sentences with no scope prefix is already following its
 own convention. Match it.
 
-Read the history before writing the first commit in an unfamiliar repo.
+Read the history before every commit session, not only in an unfamiliar repo:
+
+- Run `git log --format='%s' -50` on the branch's upstream, such as `origin/main`.
+  Always keep the limit, since some repos hold millions of commits. Read the
+  latest subjects across all paths, not only those that touch the paths you
+  changed. A filter to a few paths can show too few commits to judge
+- Leave out commits that are not pushed yet. Another session sharing the
+  checkout may have written them in a style the repo does not use, and copying
+  them spreads the drift
+- When the pushed history and the unpushed commits disagree, the pushed history
+  wins
 
 Precedence governs the subject format and structure. The Body and Forbidden
 Openers sections below are writing-voice rules. They hold regardless of which
