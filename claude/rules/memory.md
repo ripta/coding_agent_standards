@@ -107,6 +107,8 @@ Commit finished work by path when the run ends.
 - `Home` is `memory`, or the doc and section the lesson belongs in
 - `Scope` says where the lesson applies, and where it does not
 - An optional `Promotion: held <date> -- <reason>` line follows `Scope`
+- An optional `Migrated: <YYYY-MM-DD>` line follows `Scope`. Legacy triage adds it, in place of a first instance. A
+  migrated memory may have no instances, and its expiry clock starts at that date
 - Each instance is `- <YYYY-MM-DD> <kind> (<context>): <case>`. The context names the kind of task, such as a skill or
   an activity
 - A fact needs no instances

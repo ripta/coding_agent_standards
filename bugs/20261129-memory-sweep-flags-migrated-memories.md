@@ -1,9 +1,19 @@
 # `memory.py sweep` flags every memory that legacy triage migrated as "no instances"
 
-**Status:** open
+**Status:** fixed 2026-11-29
 
-**Validation:** reproduced on 2026-11-29. A sweep migrated 57 legacy memories in one directory, following the command.
-The next `memory.py sweep` reported a `no instances` problem for each of the 49 that became observations.
+**Fixed:** 2026-11-29. Legacy triage now adds a `Migrated: <date>` line after `Scope`, per
+`claude/commands/memory-sweep.md` and the format in `claude/rules/memory.md`. `memory.py sweep` accepts an observation
+or pattern with no instances when it carries that line. Its expiry clock starts at the migration date, which an edit
+cannot reset. A malformed date is a problem. A memory with no instances and no `Migrated` line is still flagged.
+Regression tests are in `claude/scripts/test_memory.py`.
+
+**Open follow-up:** memories migrated before this fix carry no `Migrated` line, so the sweep still flags them. Add
+`Migrated: 2026-11-29` to the 49 memories the 2026-11-29 sweep migrated. That edits the machine's memory directories,
+which `rules/memory.md` leaves to `/memory-sweep` and the user.
+
+**Confirmed:** 2026-11-29. A scratch memory with `Tier`, `Home`, and `Scope` lines and no `## Instances` section made
+`python3 claude/scripts/memory.py sweep --root <dir>` report `"problems": ["no instances"]`.
 
 ## Observed
 

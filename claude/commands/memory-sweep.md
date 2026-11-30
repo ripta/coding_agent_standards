@@ -52,7 +52,7 @@ rule took effect, so each one is a miss to report.
 Build one table: file, `type`, `suggested_tier`, a rubric home, a one-line scope, and whether it is a `HARD RULE`. A
 home outside memory makes the memory a promotion candidate. Show the table in your reply, then ask for approval of the
 whole table, with the rows to change. Apply the approved rows by adding the `Tier`, `Home`, and `Scope` lines and the
-index prefix. Add no instances, since its expiry clock starts at `modified`.
+index prefix. Add a `Migrated: <today>` line after `Scope`, and no instances. The expiry clock starts at that date.
 
 ## 5. Rule churn
 

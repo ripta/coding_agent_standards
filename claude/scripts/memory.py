@@ -7,7 +7,7 @@
     python3 memory.py churn [--repo DIR] [--days N] [--today DATE] [--min-commits N] [PATH ...]
 
 `rules/memory.md` defines the format these commands read: the `Tier`, `Home`, `Scope`, and
-`Promotion` lines at the top of a memory's body, and the instance lines under `## Instances`.
+`Promotion`, and `Migrated` lines at the top of a memory's body, and the instance lines under `## Instances`.
 
 `sweep` reads every `<root>/*/memory/` directory and prints one JSON report. Each memory gets a
 `status` list drawn from `expired`, `ready_pattern`, `ready_promote`, `held`, `contradicted`, and
@@ -120,7 +120,7 @@ def parse_memory(path: Path) -> dict[str, Any]:
     while index < len(body_lines) and not body_lines[index].strip():
         index += 1
     while index < len(body_lines) and body_lines[index].strip():
-        match = re.match(r"^(Tier|Home|Scope|Promotion):\s*(.*)$", body_lines[index])
+        match = re.match(r"^(Tier|Home|Scope|Promotion|Migrated):\s*(.*)$", body_lines[index])
         if not match:
             break
         header[match.group(1).lower()] = match.group(2).strip()
@@ -190,7 +190,16 @@ def assess(path: Path, parsed: dict[str, Any], today: dt.date, since: dt.date | 
     )
     all_dates = [day for days in dates_by_kind.values() for day in days]
     modified = modified_date(path, parsed["front"])
-    last_evidence = max(all_dates, default=modified)
+    migrated: dt.date | None = None
+    migrated_line = header.get("migrated")
+    if migrated_line:
+        try:
+            migrated = parse_date(migrated_line)
+        except MemoryError_:
+            problems.append(f"malformed Migrated line: {migrated_line}")
+
+    # A migrated memory has no case behind it, so its clock starts at migration. `modified` moves on any edit.
+    last_evidence = max(all_dates + ([migrated] if migrated else []), default=modified)
 
     for line in parsed["bad_instances"]:
         problems.append(f"malformed instance line: {line}")
@@ -213,7 +222,7 @@ def assess(path: Path, parsed: dict[str, Any], today: dt.date, since: dt.date | 
                 problems.append("missing Home line")
             if not header.get("scope"):
                 problems.append("missing Scope line")
-            if not instances:
+            if not instances and migrated is None:
                 problems.append("no instances")
 
     held_since: dt.date | None = None

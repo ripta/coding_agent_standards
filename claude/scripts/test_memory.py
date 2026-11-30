@@ -174,6 +174,41 @@ def test_an_observation_with_no_instances_starts_its_clock_at_modified(root: Pat
     assert "no instances" in _one(report, "fresh")["problems"]
 
 
+def test_a_migrated_observation_with_no_instances_is_not_a_problem(root: Path) -> None:
+    """Catches a sweep that flags every memory legacy triage migrated, burying the real problems."""
+    mem = root / "-proj" / "memory"
+    _memory(mem, "migrated", _lesson("observation", [], extra="Migrated: 2026-11-29"),
+            index_hook="(observation; test) hook")
+
+    report = _report(root)
+
+    assert _one(report, "migrated")["problems"] == []
+    assert report["summary"]["problems"] == 0
+
+
+def test_a_migrated_observation_starts_its_clock_at_the_migration_not_at_modified(root: Path) -> None:
+    """Catches an edit resetting the expiry clock of a memory that no case has touched since migration."""
+    mem = root / "-proj" / "memory"
+    _memory(mem, "old", _lesson("observation", [], extra="Migrated: 2026-09-01"),
+            front="type: feedback\nmodified: 2026-11-20T00:00:00Z", index_hook="(observation; test) hook")
+    _memory(mem, "new", _lesson("observation", [], extra="Migrated: 2026-11-20"),
+            front="type: feedback\nmodified: 2026-09-01T00:00:00Z", index_hook="(observation; test) hook")
+
+    report = _report(root)
+
+    assert "expired" in _one(report, "old")["status"]
+    assert "expired" not in _one(report, "new")["status"]
+
+
+def test_a_malformed_migrated_line_is_a_problem(root: Path) -> None:
+    mem = root / "-proj" / "memory"
+    _memory(mem, "bad", _lesson("observation", [], extra="Migrated: last week"), index_hook="(observation; test) hook")
+
+    report = _report(root)
+
+    assert any(p.startswith("malformed Migrated line") for p in _one(report, "bad")["problems"])
+
+
 def test_facts_and_patterns_never_expire_with_silence(root: Path) -> None:
     """Catches silence decay leaking past observations."""
     mem = root / "-proj" / "memory"
