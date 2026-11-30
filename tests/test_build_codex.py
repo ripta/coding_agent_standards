@@ -299,6 +299,22 @@ class BaselineBuildTests(unittest.TestCase):
         self.assertIsNotNone(unsupported.search("call the status tool for that row"))
         self.assertIsNone(unsupported.search("exposed spawn, message, wait, and status tools"))
 
+    def test_every_script_a_shipped_doc_names_is_in_the_bundle(self):
+        """Catches a bundled doc telling a run to call a script the bundle leaves out."""
+        with tempfile.TemporaryDirectory(prefix="codex scripts ") as temporary:
+            output = Path(temporary) / "bundle"
+            with patch.dict(self.namespace, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
+                self.builder["main"]()
+            # The bundle ships no guardian or wiki tooling, though two of its docs still name it.
+            shipped = {path.name for path in (output / "scripts").iterdir()}
+            shipped |= {"guardian_hooks.py", "guardian_rules.py", "wiki.py"}
+            missing = {}
+            for doc in output.rglob("*.md"):
+                for name in re.findall(r"scripts/([a-z_]+\.py)\b", doc.read_text()):
+                    if name not in shipped:
+                        missing.setdefault(name, set()).add(doc.relative_to(output).as_posix())
+            self.assertEqual({}, missing)
+
     def test_untranslated_dependency_is_rejected_in_workflows_and_roles(self):
         for role in self.builder["ROLES"]:
             source = self.namespace["SOURCE"] / "agents" / f"{role}.md"
