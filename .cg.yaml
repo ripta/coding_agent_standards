@@ -23,6 +23,7 @@ allow:
   - prefix: [uv, run]
   - prefix: [uvx, --python, "3.9", --with, pyyaml, --with, pytest-xdist, pytest]
   - prefix: [uvx, --python, "3.9", --with, pyyaml, pytest]
+  - prefix: [uvx, --with, pytest, --with, pyyaml, pytest]
   - prefix: [uvx, --with, pytest, pytest]
   - prefix: [uvx, --with, pyyaml, --with, pytest-xdist, pytest]
   - prefix: [uvx, --with, pyyaml, pytest]
