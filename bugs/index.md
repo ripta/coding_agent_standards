@@ -22,3 +22,5 @@ oldest open one.
 | [20261129-opencode-work-queue-keeps-claude-liveness](20261129-opencode-work-queue-keeps-claude-liveness.md) | fixed | OpenCode's `/work-queue` keeps the Claude agent-liveness procedure, and its leftovers grep misses it |
 | [20261129-opencode-work-queue-reads-raw-claude-skills](20261129-opencode-work-queue-reads-raw-claude-skills.md) | open | OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds |
 | [20261129-testing-practice-cites-repo-path](20261129-testing-practice-cites-repo-path.md) | open | `practices/testing.md` cites `claude/rules/work-discipline.md`, which resolves nowhere in a built bundle |
+| [20261130-memory-sweep-ignores-hub-links](20261130-memory-sweep-ignores-hub-links.md) | open | `memory.py sweep` reports a memory linked from a hub file as having no index line |
+| [20261130-supersede-wording-predates-design-md](20261130-supersede-wording-predates-design-md.md) | open | Three files still say an ADR is superseded when its reason no longer holds |
