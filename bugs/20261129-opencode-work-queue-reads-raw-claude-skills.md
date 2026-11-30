@@ -1,0 +1,37 @@
+# OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds
+
+**Status:** open
+
+**Validation:** reproduced on 2026-11-29 by building OpenCode into a scratch directory and reading the built
+`commands/work-queue.md`.
+
+## Observed
+
+OpenCode's built `/work-queue` tells the run to follow `claude/skills/session-report/SKILL.md` and
+`claude/skills/schedule-proposal/SKILL.md` in the source tree. Those are the Claude copies. The build also writes an
+OpenCode copy of `session-report`, but the command never points at it. The raw `session-report` skill names
+`CLAUDE_CODE_SESSION_ID`, which an OpenCode session does not set.
+
+## Cause
+
+`convert_body()` in `bin/build-opencode` rewrites `${CLAUDE_PLUGIN_ROOT}` to the source tree. Line 279 then redirects
+only `commands/work-on.md` to the output. No substitution redirects the two skill paths, so they keep pointing at the
+source tree.
+
+The line 279 substitution is a perl `s{}{}`, which matches silently or not at all. The path it rewrites holds no token
+that the leftovers grep looks for. If the substitution ever stops matching, OpenCode's `/work-queue` reads the Claude
+`work-on.md`, and nothing fails.
+
+## Repro
+
+1. Run `OPENCODE_OUT=<scratch dir> bin/build-opencode`.
+2. Run `grep -n "skills/session-report\|skills/schedule-proposal" <scratch dir>/commands/work-queue.md`.
+
+Expected: both paths point into `<scratch dir>/skills/`. Actual: both point into the checkout's `claude/skills/`.
+
+## Fix
+
+Redirect each skill path that a built command reads to that skill's built copy, when the build writes one. Make the
+redirects fail when they do not match, the way `rewrite()` does. Skills the build does not write need a design call:
+build them, or keep the raw read on purpose and say so. Snapshotting the docs and skills into the OpenCode output would
+settle this more broadly.
