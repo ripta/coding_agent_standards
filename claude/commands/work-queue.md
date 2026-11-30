@@ -342,7 +342,9 @@ base. Delete the state file when the run is done.
 Track every milestone's run status: QUEUED, IN PROGRESS, DONE, DROPPED, HELD,
 or BLOCKED. A milestone the proposal marks `DROPPED` is never work to run. A
 row is ready when it is not held or blocked and every dependency is met. An
-in-run dependency becomes met when the run finishes it.
+in-run dependency becomes met when the run finishes it. A parallel row's
+milestone is finished at integration, as section 7 says. It shows `DONE` in the
+status payload then, and not before.
 
 When a tool whose name ends in `work_queue_status` is available, it shows the
 run's progress to the user. Call it with the whole run right after
@@ -577,6 +579,11 @@ For each milestone picked:
    When the specs live in a separate repo, also commit the proposal there, by path, with a subject in that repo's own
    style. Record its SHA in the state file's list of the row's specs commits. When they live in the code repo, the
    proposal goes in the same commit.
+
+   For a parallel row, also write the milestone commit and its subject into
+   the row's record in the state file. Do the same for each patch commit
+   below. Section 7 "Leftover branches" tells a fast-forwarded row from a
+   leftover by that record.
 
    Then commit each patch, one at a time, in the order the implementer gave. A patch that depends on another comes after
    it. That is the order the implementer checked each prefix in. Apply the patch to the repo it names, then commit it
@@ -1014,7 +1021,9 @@ appear. Record each contention and its ruling in the report.
 ### Integration
 
 A row integrates after its row review's fixes are committed. Run one integration
-at a time. The coordinator does each step:
+at a time. Set that row's `current` to step `integrating` while it integrates,
+and call the status tool for that row as section 2 says. The coordinator does
+each step:
 
 1. In the row's worktree, rebase the row branch onto the main checkout's current
    `HEAD`. Keep the old base and tip. Update the row's `base` and specs commits in
@@ -1027,7 +1036,10 @@ at a time. The coordinator does each step:
    "Choosing the Check Scope", and run the reach check as section 2 step 5 does.
    Run the chosen checks in the worktree, including
    `proposals.py check --proposals-dir <worktree's dir>`. Never reuse a scope
-   derived before the rebase
+   derived before the rebase. Read the first-try rate with the anchor the
+   approval named, and never take a new "now". Read the tables directory from
+   the main checkout's instructions, since a gitignored `CLAUDE.local.md` is not
+   in a fresh worktree
 5. Fast-forward the main checkout with `git merge --ff-only <row branch>`.
    Suppose it fails. When `HEAD` is not an ancestor of the row branch, `HEAD`
    moved. Go back to step 1, and derive the scope again. When `HEAD` is an

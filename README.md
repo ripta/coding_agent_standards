@@ -115,8 +115,7 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   run file; `ci_metrics.py collect`, which collects how PRs iterate through CI on GitHub Actions into JSONL tables, and
   `ci_metrics.py analyze`, which reports per-PR statistics and the first-try CI failure rate from them, and
   `ci_metrics.py logs`, which extracts failing test names and phase timings from job logs with a pattern file the
-  project supplies;
-  `update_profile.py`, which edits a project's profile imports for `update-profile`; and
+  project supplies; `update_profile.py`, which edits a project's profile imports for `update-profile`; and
   `standards_imports.py`, the parser it uses, which `check-setup.sh` reuses through its `check` command
 - **Skills** (`skills/`) -- specialized agents for code review, testing, linting, Makefile maintenance, releases,
   proposals, landing a branch through PRs (`land-branch`), driving one PR to merged (`merge-fix-loop`), sweeping an
