@@ -1,11 +1,16 @@
 # `pr_watch.py preflight` reports a non-admin's unreadable classic protection as no protection
 
-**Status:** open
+**Status:** fixed 2026-11-29
 
-**Validation:** confirmed 2026-11-29. On `cli/cli`, whose default branch `trunk` is protected with 3 required status
-check contexts, `gh api repos/cli/cli/branches/trunk/protection` as a signed-in non-admin returns `404 Not Found`. The
-same user's `gh api repos/cli/cli/branches/trunk` returns `protected: true` and the required checks. So GitHub answers a
-non-admin with 404, and `preflight` reads that as no classic protection.
+**Fixed:** 2026-11-29. `read_protection` in `claude/scripts/pr_watch.py` now reads `GET branches/{base}` when
+`/protection` answers 404. A protected branch's required checks then reach `preflight` and `dependabot_sweep` for a
+non-admin. The branch endpoint has no `strict` flag, so that read also records `protection_unreadable`, and
+`strict_up_to_date` becomes null instead of false. A branch whose body shows no protection is still none. A failed
+branch read is unreadable. Regression tests are in `claude/scripts/test_pr_watch.py`.
+
+**Confirmed:** 2026-11-29. As a READ-only user, `python3 claude/scripts/pr_watch.py --repo cli/cli preflight
+--read-only` reported `required_checks: []` and `protection_unreadable: []`. `gh api repos/cli/cli/branches/trunk` shows
+3 required contexts. After the fix it reports all 3.
 
 ## Observed
 

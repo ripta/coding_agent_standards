@@ -238,6 +238,7 @@ def test_classify_reads_the_gate_text_from_rest_not_the_rollup(gh) -> None:
         ("api", f"repos/{SLUG}/commits/{SHA}/check-runs?per_page=100"): {"check_runs": [gated_run, other_run]},
         ("api", f"repos/{SLUG}/rules/branches/main"): [],
         ("api", f"repos/{SLUG}/branches/main/protection"): pr_watch.GhError("HTTP 404: Not Found"),
+        ("api", f"repos/{SLUG}/branches/main"): {"protected": False, "protection": {"enabled": False}},
     })
     result = ds.classify(inventory_file(), None, 0, 0)
 
@@ -278,6 +279,7 @@ def test_classify_keeps_a_required_check_in_the_repo_settings(gh) -> None:
         ("api", f"repos/{SLUG}/rules/branches/main"): [
             {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci"}]}}],
         ("api", f"repos/{SLUG}/branches/main/protection"): pr_watch.GhError("HTTP 404: Not Found"),
+        ("api", f"repos/{SLUG}/branches/main"): {"protected": False, "protection": {"enabled": False}},
     })
     result = ds.classify(inventory_file(), None, 0, 0)
     assert result["items"][0]["bucket"] == "green"

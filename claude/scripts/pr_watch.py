@@ -525,14 +525,44 @@ class ProtectionRead:
     classic: dict[str, Any] | None
 
 
+def read_branch_protection(get: Callable[[list[str]], Any], slug: str, base: str,
+                           parts: list[dict[str, Any]], unreadable: list[str]) -> dict[str, Any] | None:
+    """Read classic protection from `GET branches/{base}`, which needs no admin rights.
+
+    Adds the parsed protection to `parts` and returns the raw object. A failed read, or a protected
+    branch whose body has no protection object, adds to `unreadable`. "None" comes only from a body
+    that shows none.
+    """
+    try:
+        body = get(["api", f"repos/{slug}/branches/{base}"])
+    except GhError as e:
+        unreadable.append(f"branch protection: {e}")
+        return None
+
+    if not isinstance(body, dict):
+        unreadable.append("branch protection: the branch endpoint did not return an object")
+        return None
+
+    protection = body.get("protection")
+    if isinstance(protection, dict) and protection.get("enabled") is not False:
+        parts.append(protection_from_classic(protection))
+        return protection
+
+    if body.get("protected") and not isinstance(protection, dict):
+        unreadable.append("branch protection: the branch is protected but its body has no protection object")
+
+    return None
+
+
 def read_protection(slug: str, base: str, classic_source: str = CLASSIC_PROTECTION,
                     fetch: Callable[[list[str]], Any] | None = None) -> ProtectionRead:
     """Read a branch's rulesets and its classic protection, and merge them.
 
     `classic_source` picks the classic endpoint. `CLASSIC_PROTECTION` reads `/protection`, which
-    needs admin rights, so a 404 may mean "none" or "hidden", and is taken as none. `CLASSIC_BRANCH`
-    reads `GET branches/{base}`, whose `protection` object needs no admin rights. There a 404 means
-    the branch is missing, which is an error, so "none" comes only from a body that shows none.
+    needs admin rights, so a 404 may mean "none" or "hidden". It then reads the branch endpoint to
+    tell which. `CLASSIC_BRANCH` reads `GET branches/{base}` alone, whose `protection` object needs
+    no admin rights. There a 404 means the branch is missing, which is an error, so "none" comes
+    only from a body that shows none.
 
     `fetch` replaces `gh_json` for callers that route their own gh calls.
     """
@@ -549,24 +579,19 @@ def read_protection(slug: str, base: str, classic_source: str = CLASSIC_PROTECTI
         unreadable.append(f"rulesets: {e}")
 
     if classic_source == CLASSIC_BRANCH:
-        try:
-            body = get(["api", f"repos/{slug}/branches/{base}"])
-        except GhError as e:
-            unreadable.append(f"branch protection: {e}")
-        else:
-            protection = body.get("protection")
-            if isinstance(protection, dict) and protection.get("enabled") is not False:
-                classic = protection
-                parts.append(protection_from_classic(protection))
-            elif body.get("protected") and not isinstance(protection, dict):
-                unreadable.append("branch protection: the branch is protected but its body has no protection object")
+        classic = read_branch_protection(get, slug, base, parts, unreadable)
     else:
         try:
             classic = get(["api", f"repos/{slug}/branches/{base}/protection"])
             parts.append(protection_from_classic(classic))
         except GhError as e:
-            # 404 means no classic protection. Anything else, usually 403, means it could not be read.
-            if "404" not in str(e) and "Not Found" not in str(e):
+            if "404" in str(e) or "Not Found" in str(e):
+                # GitHub answers a non-admin with 404, so a 404 cannot be taken as "none".
+                # The branch endpoint can say which it is, but it carries no `strict` flag.
+                classic = read_branch_protection(get, slug, base, parts, unreadable)
+                if classic is not None:
+                    unreadable.append("branch protection: strict_required_status_checks is hidden from non-admins")
+            else:
                 unreadable.append(f"branch protection: {e}")
 
     return ProtectionRead(merge_protection(*parts) if parts else None, unreadable, rules, classic)

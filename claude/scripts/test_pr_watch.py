@@ -245,14 +245,45 @@ BRANCH_PATH = "repos/o/r/branches/main"
 BRANCH_BODY = {"protected": True, "protection": {"enabled": True, "required_status_checks": {"contexts": ["ci"]}}}
 
 
-def test_the_protection_reader_takes_a_404_from_protection_as_none_but_not_other_errors():
-    missing = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 404: Not Found")})
+UNPROTECTED_BODY = {"protected": False, "protection": {"enabled": False, "required_status_checks": {"contexts": []}}}
+
+
+def test_a_403_from_protection_is_unreadable_and_never_none():
     hidden = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 403: Forbidden")})
 
-    read = pr_watch.read_protection("o/r", "main", fetch=missing)
-    assert (read.unreadable, read.protection["required_checks"]) == ([], [])
     read = pr_watch.read_protection("o/r", "main", fetch=hidden)
+
     assert len(read.unreadable) == 1 and read.unreadable[0].startswith("branch protection")
+
+
+def test_a_404_from_protection_on_a_protected_branch_reads_the_checks_from_the_branch_endpoint():
+    """GitHub answers a non-admin's /protection read with 404, so a 404 cannot mean none.
+
+    The branch endpoint carries no `strict` flag, so the read must say strictness is unknown.
+    """
+    fetch = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 404: Not Found"), BRANCH_PATH: BRANCH_BODY})
+
+    read = pr_watch.read_protection("o/r", "main", fetch=fetch)
+
+    assert read.protection["required_checks"] == ["ci"]
+    assert len(read.unreadable) == 1 and "strict" in read.unreadable[0]
+
+
+def test_a_404_from_protection_on_an_unprotected_branch_is_none():
+    fetch = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 404: Not Found"), BRANCH_PATH: UNPROTECTED_BODY})
+
+    read = pr_watch.read_protection("o/r", "main", fetch=fetch)
+
+    assert (read.unreadable, read.protection["required_checks"]) == ([], [])
+
+
+def test_a_404_from_protection_with_an_unreadable_branch_endpoint_is_unreadable():
+    fetch = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 404: Not Found"),
+                          BRANCH_PATH: pr_watch.GhError("HTTP 500: boom")})
+
+    read = pr_watch.read_protection("o/r", "main", fetch=fetch)
+
+    assert len(read.unreadable) == 1
 
 
 def test_the_protection_reader_reads_required_checks_from_the_branch_endpoint():
@@ -273,7 +304,7 @@ def test_a_404_from_the_branch_endpoint_is_an_error_never_none():
 
 
 def test_none_from_the_branch_endpoint_comes_only_from_a_body_that_shows_none():
-    unprotected = {"protected": False, "protection": {"enabled": False, "required_status_checks": {"contexts": []}}}
+    unprotected = UNPROTECTED_BODY
     hidden = {"protected": True}
 
     none = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH,
@@ -371,6 +402,8 @@ def _preflight_with_origin(monkeypatch):
     def fake_gh_json(args):
         if args[1].endswith("/protection"):
             raise pr_watch.GhError("HTTP 404")
+        if args[1].endswith("/branches/main") and "/rules/" not in args[1]:
+            return UNPROTECTED_BODY
         return []
 
     monkeypatch.setattr(pr_watch, "gh", lambda args: "acme/widget\n" if args[:2] == ["repo", "view"] else "")
@@ -963,6 +996,8 @@ def test_preflight_reports_fork_remotes_and_takes_stacking_off(monkeypatch, tmp_
             return {"parent": {"full_name": "acme/widget"}, "permissions": {"push": True}}
         if args[1].endswith("/protection"):
             raise pr_watch.GhError("HTTP 404")
+        if args[1].endswith("/branches/main") and "/rules/" not in args[1]:
+            return UNPROTECTED_BODY
         return []
 
     monkeypatch.setattr(pr_watch, "gh", fake_gh)
@@ -993,6 +1028,8 @@ def _preflight_in_fork_only_checkout(monkeypatch, tmp_path, resolved):
     def fake_gh_json(args):
         if args[1].endswith("/protection"):
             raise pr_watch.GhError("HTTP 404")
+        if args[1].endswith("/branches/main") and "/rules/" not in args[1]:
+            return UNPROTECTED_BODY
         return []
 
     monkeypatch.setattr(pr_watch, "gh", lambda args: "someone/widget\n" if args[:2] == ["repo", "view"] else "")
@@ -1088,6 +1125,8 @@ def _target_preflight(monkeypatch, tmp_path, remotes, gh_picks, *, resolved=None
             return {"parent": None, "permissions": {"push": True}}
         if args[1].endswith("/protection"):
             raise pr_watch.GhError("HTTP 404")
+        if args[1].endswith("/branches/main") and "/rules/" not in args[1]:
+            return UNPROTECTED_BODY
         return []
 
     real_change = pr_watch.git_change
@@ -1253,6 +1292,8 @@ def _preflight_with_rules(monkeypatch, tmp_path, prefix, rules_for, bypass, *,
         path = args[1]
         if path.endswith("/protection"):
             raise pr_watch.GhError("HTTP 404")
+        if path.endswith("/branches/main") and "/rules/" not in path:
+            return UNPROTECTED_BODY
         if path.startswith("repos/acme/widget/rules/branches/"):
             branch = urllib.parse.unquote(path.rsplit("/", 1)[1])
             if branch != "main":
