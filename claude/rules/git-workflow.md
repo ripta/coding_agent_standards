@@ -18,6 +18,10 @@
 - When committing is allowed, check `git status` in each repo your work touched before reporting work done. Commit
   every file your own work left, or add an ignore line for a generated artifact such as `__pycache__/`. Leave files you
   did not make alone. Another session sharing the checkout may still be working on them
+- A file your work edited is yours to commit, even when another session edited it too. Read its whole diff. When the
+  other edits are finished and consistent, such as index rows for files already committed, commit the file whole. When
+  they look unfinished, ask the user. Never stage part of a shared file to leave the rest out, and never leave the file
+  uncommitted
 
 ## Branches the Agent Owns
 
