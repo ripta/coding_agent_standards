@@ -7,7 +7,10 @@
 **Estimate:** no fix in this repo. The defect is in the Claude Code harness, and the workarounds below already
 landed. The open item is the upstream fix.
 
-**Reproduces on:** Claude Code 2.1.284, 2.1.310, and 2.1.325 (re-checked 2026-11-15 with the repro below). The
+**Triaged:** 2026-11-29 (still reproduces on 2.1.331; no fix possible in this repo, waiting on upstream)
+
+**Reproduces on:** Claude Code 2.1.284, 2.1.310, 2.1.325 (re-checked 2026-11-15 with the repro below), and 2.1.331
+(re-checked 2026-11-29: REPORT-1 arrived, and the resumed haiku subagent's second SubagentHandback was refused). The
 2.1.325 run used a haiku subagent. REPORT-1 arrived. The SendMessage reported "Resuming agent". The subagent's second
 SubagentHandback was refused. The "finished" notification pointed at the first report. On 2.1.325 the refusal reads:
 
