@@ -30,6 +30,9 @@ project-specific deviation when one exists.
 - The session report path. It records the best guesses earlier milestones made.
   Stay consistent with them.
 - Any notes for the run
+- A lookahead plan, when one ran. A read-only agent wrote it for this
+  milestone while the previous milestone was in review. The brief gives the
+  subject of each commit that milestone landed with
 - The row's worktree, when the row runs in parallel with another. Work only
   there. Every git command, check, and file-list comparison runs in it, and
   every path you write is inside it. The main checkout is another row's
@@ -41,7 +44,13 @@ project-specific deviation when one exists.
 1. Read the proposal and the session report. The milestone's bullets are its
    checks. Read the design documents and ADRs they cite.
 2. Explore the code as it stands now. Earlier milestones may have changed it
-   since the plan was written. Plan the milestone yourself.
+   since the plan was written. With a lookahead plan, first read the diff of
+   each commit the brief names, before you edit any file. Find each one by its
+   subject in `git log`, in the checkout you work in, and read it with
+   `git show`. The lookahead plan predates those commits' review fixes. Check
+   it against the diffs and the code, and redo what they changed. Then plan the
+   milestone yourself, starting from it. The brief's plan section and the
+   proposal still govern.
 3. Implement it. Write a test that verifies each fix. A bug fix has a
    regression test that failed before the fix. Feature work has a test that
    verifies it whenever that is possible. A security change has tests by
@@ -185,6 +194,8 @@ Report to the coordinator:
   and what would change if the guess is wrong
 - **Deviations**: anything that departs from the proposal or the plan, and
   the amendment you made for it
+- **Lookahead**: when the brief gave a lookahead plan, what you changed from
+  it, and why
 - **Proposal edits**: the milestone status, As built block, and amendments you
   wrote
 - **Bugs found**: each bug found outside the milestone's own work. Give what

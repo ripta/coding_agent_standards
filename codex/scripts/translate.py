@@ -400,6 +400,11 @@ creating ADRs, or committing without the caller's required user choice."""),
 """,
          """range in lowercase, such as `proj-004-m3-m5`.
 """),
+        ("""`Plan` has no Edit or Write tools. Bash can still write, so the brief is the
+guard.""",
+         """Nothing stops the subagent from writing, so the brief is the guard.
+Skip the lookahead unless a child slot is free beside the implementer, the
+reviewer, and the ADR check."""),
         ("""<toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`""",
          """<worktrees>/work-queue-<row slug> HEAD`"""),
         ("""in the state file. When `git check-ignore` says the main checkout
@@ -815,6 +820,8 @@ def translate(text, name):
         text = text.replace(old, new, 1)
     if name in ("work-queue", "work-on", "schedule-proposal", "bug-triage", "bug-sweep", "release", "risk-assessment"):
         text = text.replace("Use Explore agents", "Use read-only exploration subagents")
+        text = text.replace("the built-in `Plan` agent", "a read-only exploration subagent")
+        text = text.replace("`Plan` agent", "read-only exploration subagent")
         text = text.replace("AskUserQuestion", "available user-question")
         text = text.replace("multi-select question", "question accepting IDs in text")
         text = text.replace("project's `CLAUDE.md`", "project's `AGENTS.md` and applicable `CLAUDE.md`")

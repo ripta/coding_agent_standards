@@ -27,7 +27,7 @@ UNSUPPORTED = re.compile(
     r"AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|"
     r"agent_liveness\.py|TaskStop|<output-file>|Skill tool|scratchpad|\.claude/worktrees|"
     r"Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|plan-mode|/land-branch |"
-    r"/merge-fix-loop |general-purpose"
+    r"/merge-fix-loop |general-purpose|`Plan` agent"
 )
 translate = runpy.run_path(str(REPO / "codex" / "scripts" / "translate.py"))["translate"]
 

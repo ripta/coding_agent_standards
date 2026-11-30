@@ -268,6 +268,9 @@ SRC="$SRC" OUT="$OUT" perl -0pi -e '
   s{call ExitPlanMode with a plan that implements nothing\.}{present a plan that implements nothing, and ask the user to approve it with\nthe question tool.}s;
   s{Approving it only leaves plan mode, so\s+`/schedule-proposal` can write\.}{Approving it only lets `/schedule-proposal`\nwrite.}s;
   s{call EnterPlanMode and start section 1 again}{start section 1 again}s;
+  s{the built-in \`Plan\` agent}{the built-in \`explore\` subagent}g;
+  s{\`Plan\` agent}{\`explore\` subagent}g;
+  s{\`Plan\` has no Edit or Write tools\.}{The \`explore\` subagent cannot edit files.}s;
   s{Do not\s+re-enter plan mode, and do not present a}{Do not plan again, and do not present a}s;
   s{with SendMessage,\s+so it keeps its context\.}{through the\n   subagent tool, passing its sessionID, so it keeps its context.}s;
   s{once with SendMessage\.}{once through the subagent tool, passing its\n   sessionID.}s;
@@ -492,7 +495,7 @@ EOF
 # equivalent.
 perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$OUT/agents/implementer.md"
 
-leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop ' \
+leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent' \
   --include='*.md' "$OUT" || true)"
 if [ -n "$leftovers" ]; then
   echo "error: Claude-only references survived translation:" >&2

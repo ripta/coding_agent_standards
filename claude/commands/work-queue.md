@@ -366,7 +366,8 @@ Pick the next milestone this way:
 
 - While a row in flight has a QUEUED milestone and none of its milestones is
   in progress, take its next one. Rows run whole, so each row's commits form
-  one contiguous range for its review.
+  one contiguous range for its review. A lookahead leaves its milestone
+  QUEUED, in the run and in the proposal.
 - Otherwise, start the first ready row in queue order. Section 7 says which
   rows may start while another is in flight.
 - When no row is ready and none is in flight, the run is done.
@@ -381,7 +382,9 @@ For each milestone picked:
    local checks, the session report path, the run's notes, and the pin list.
    Name the check scope the plan picked for this milestone, and the paths it
    assumed. Tell it to run that scope and not to choose one. Tell it to write
-   a test that verifies each fix. Tell it to deliver a pinned choice it did
+   a test that verifies each fix. When "Lookahead" below planned this
+   milestone, add that plan and the reviewed milestone's commit subjects to the
+   brief, as that section says. Tell it to deliver a pinned choice it did
    not foresee as a patch, as its "A pinned choice" section says. Do not
    re-enter plan mode, and do not present a plan for approval.
 
@@ -404,8 +407,10 @@ For each milestone picked:
    they are out of review scope. In the same message, spawn a fresh
    `adr-impact` agent
    (`coding-standards:adr-impact`) on the working-tree diff, and name each
-   patch path to it too. Triage what they
-   report, along with the two script results:
+   patch path to it too. When the row has a next QUEUED milestone, spawn a
+   `Plan` agent for it in the same message, as "Lookahead" below says. Triage
+   what the reviewer and `adr-impact` report, along with the two script
+   results:
    - Mark comment, style, and plan-gap findings as fix. The exception is a
      shortcut the plan did not approve. Mark it as trace, and have it fixed the
      way the plan specified.
@@ -594,6 +599,53 @@ For each milestone picked:
    commit it by path with the milestone.
 
 8. Move on to the next milestone without waiting for the user.
+
+### Lookahead
+
+While a milestone is in review, the next milestone of its row can be planned.
+The lookahead plans it. It writes nothing.
+
+Run a lookahead only when the reviewed milestone's row has a next QUEUED
+milestone. Pass over a DROPPED one to find it. A row's last milestone gets no
+lookahead. Neither does a next milestone that is HELD or BLOCKED. Row reviews
+and the final review get none, and a lookahead never crosses into another row.
+
+Spawn the built-in `Plan` agent once per milestone, in the same message as the
+step 4 review. Do not spawn it again for a fix round. Brief it with the next
+milestone, its row, the proposal file, the specs repo when it differs from the
+code repo, the plan's section for that milestone, the session report path, the
+pin list, and the row's worktree when the row runs in one. Tell it the working tree holds the reviewed milestone's
+uncommitted change, and that review fixes may still change it. Tell it to write
+nothing. It edits no file. It runs no check, build, or install. It runs no git
+command that changes state. It returns an implementation plan: the steps, and
+the files each one touches.
+
+`Plan` has no Edit or Write tools. Bash can still write, so the brief is the
+guard. Settle the lookahead before step 5's file-list comparison of the
+reviewed milestone. Settled means it finished or was stopped. A write after
+the comparison would go uncaught or carry into the next milestone. The commit
+waits for the settle, never for the plan's content. The plan is optional.
+
+Wait for the lookahead as step 4 says for any agent. A lookahead that is stuck
+or dead is stopped, not restarted. The next implementer then plans on its own.
+
+After the settle, a file that neither the implementer's report nor its fixes
+name, and that shows in the comparison, is the lookahead's. Have the
+implementer restore it before the commit, and record it in the session report.
+A write to a file the implementer also changed cannot be told from the
+implementer's own edit by the file list. Nothing in the run catches it. The
+reviewer may notice an odd hunk. The brief's ban is the guard for every row.
+
+Drop the plan when the reviewed milestone does not commit, such as when its row
+blocks. Drop it when an amendment changes which milestone comes next. A plan
+lost to a context compaction is gone too. The run never depends on a
+lookahead.
+
+When the reviewed milestone commits, spawn the next implementer as step 2
+says. Add the plan to its brief. Add the subject of the milestone's commit, and
+of each patch commit step 6 made after it. Say the plan was written before
+those commits, while review fixes could still land. Tell the implementer to
+read each commit's diff before it writes.
 
 ## 3. Row and final reviews
 
@@ -933,6 +985,9 @@ the failure in the session report.
   it into the worktree
 - Section 2 step 6 commits in the row's worktree, on the row branch. The
   commit's paths are relative to the worktree
+- A lookahead's `Plan` agent reads the row's worktree. The reviewed milestone's
+  commits sit on the row branch. The next implementer reads their diffs there,
+  since the main checkout's `git log` holds them only once the row integrates
 - A separate specs repo gets the row's proposal edits at milestone time, as
   section 2 step 6 says. The milestone stays `IN PROGRESS` there until
   integration
