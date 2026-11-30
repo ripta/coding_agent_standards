@@ -5,6 +5,7 @@ export type Step =
   | 'reviewing'
   | 'fixing'
   | 'committing'
+  | 'integrating'
   | 'row-review'
   | 'final-review'
   | 'finished'
@@ -16,6 +17,9 @@ export type Milestone = {
   commit?: string
 }
 
+// What the coordinator is doing now, for one row or for the whole run.
+export type Current = { milestone?: string; step: Step }
+
 // A queue row in the run: one contiguous range of one proposal's milestones.
 export type Row = {
   id: string
@@ -23,11 +27,14 @@ export type Row = {
   held?: string
   blocked?: string
   milestones: Milestone[]
+  // Set while the row is in flight. A row's own `current` takes precedence over the run's.
+  current?: Current
 }
 
 export type Run = {
   rows: Row[]
-  current?: { milestone?: string; step: Step }
+  // The one-row form. A run with rows in flight reports each row's own `current` instead.
+  current?: Current
   updatedAt: number
 }
 

@@ -2,7 +2,9 @@ import type { On, RenderElement } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Run } from '../types'
-import { describeCall, headline, PANE, visibleChips } from '../hooks/work-queue-progress'
+import {
+  describeCall, headline, inFlightLines, isQueueRunning, PANE, parseRun, visibleChips, workQueueBand,
+} from '../hooks/work-queue-progress'
 
 const PLUGIN = 'coding-standards'
 const TOOL = `mcp__${PLUGIN}__work_queue_status`
@@ -68,6 +70,90 @@ test('headline names the step and the tallies', async () => {
   })
   expect(headline(r)).toBe('PX-4 M2 reviewing · 1/3 done · 1 held')
   expect(headline({ ...r, current: { step: 'finished' } })).toBe('finished · 1/3 done · 1 held')
+})
+
+const TWO_ROWS = {
+  rows: [
+    {
+      id: 'PX-4 M1-M2',
+      milestones: [{ id: 'PX-4 M1', status: 'DONE', commit: 'abc1234' }, { id: 'PX-4 M2', status: 'IN PROGRESS' }],
+      current: { milestone: 'PX-4 M2', step: 'reviewing' },
+    },
+    {
+      id: 'PX-6 M1',
+      milestones: [{ id: 'PX-6 M1', status: 'IN PROGRESS' }],
+      current: { milestone: 'PX-6 M1', step: 'integrating' },
+    },
+  ],
+}
+
+test('headline counts the rows in flight and the lines name each one', async () => {
+  const r = run(TWO_ROWS as Partial<Run>)
+  expect(headline(r)).toBe('2 in flight · 1/3 done')
+  expect(inFlightLines(r)).toEqual(['PX-4 M2 reviewing', 'PX-6 M1 integrating'])
+
+  const done = run({ ...(TWO_ROWS as Partial<Run>), current: { step: 'finished' } })
+  expect(headline(done)).toBe('finished · 1/3 done')
+  expect(inFlightLines(done)).toEqual([])
+
+  const oneLeft = run({
+    rows: [
+      { ...(TWO_ROWS.rows[0] as Run['rows'][number]), current: { step: 'finished' } },
+      TWO_ROWS.rows[1] as Run['rows'][number],
+    ],
+  })
+  expect(headline(oneLeft)).toBe('PX-6 M1 integrating · 1/3 done')
+  expect(inFlightLines(oneLeft)).toEqual([])
+})
+
+test('a run is running until its own step is finished', async () => {
+  expect(isQueueRunning(null)).toBe(false)
+  expect(isQueueRunning(run(TWO_ROWS as Partial<Run>))).toBe(true)
+  expect(isQueueRunning(run({ ...(TWO_ROWS as Partial<Run>), current: { step: 'finished' } }))).toBe(false)
+})
+
+function longRows(): Run {
+  const row = (proj: string, at: number, step: 'reviewing' | 'integrating') => {
+    const milestones = Array.from({ length: 15 }, (_, i) => ({
+      id: `${proj} M${i + 1}`,
+      status: i < at ? ('DONE' as const) : i === at ? ('IN PROGRESS' as const) : ('QUEUED' as const),
+    }))
+    return { id: `${proj} M1-M15`, milestones, current: { milestone: `${proj} M${at + 1}`, step } }
+  }
+  return run({ rows: [row('PX-4', 7, 'reviewing'), row('PX-6', 7, 'integrating')] })
+}
+
+test('a narrow band keeps both rows in flight in view', async ($, on) => {
+  engine(on)
+  await $.tool.call({ tool: TOOL, ...longRows() } as never)
+
+  const r = longRows()
+  const { chips, before, after, gaps } = visibleChips(r, 40)
+  expect(chips.some(m => m.id === 'PX-4 M8')).toBe(true)
+  expect(chips.some(m => m.id === 'PX-6 M8')).toBe(true)
+  expect(before + chips.length + after + gaps.reduce((n, g) => n + g, 0)).toBe(30)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...band(40), surface })
+    expect(await ui.find({ type: 'Text', text: '●PX-4 M8' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '●PX-6 M8' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'PX-4 M8 reviewing' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'PX-6 M8 integrating' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('the band anchors each row at its current milestone, else its first one in progress', async () => {
+  const r = longRows()
+  const first = r.rows[0] as Run['rows'][number]
+  const second = r.rows[1] as Run['rows'][number]
+  expect(workQueueBand(r).focus).toEqual([7, 22])
+
+  first.current = { milestone: 'PX-4 M3', step: 'fixing' }
+  expect(workQueueBand(r).focus).toEqual([2, 22])
+
+  second.current = { step: 'fixing' }
+  expect(workQueueBand(r).focus).toEqual([2, 22])
 })
 
 test('a dropped milestone counts toward no tally and is never next', async () => {
@@ -142,6 +228,35 @@ test('a snapshot draws the band', async ($, on) => {
   }
 })
 
+test('two rows in flight draw one band naming both', async ($, on) => {
+  engine(on)
+  const ran = await $.tool.call({ tool: TOOL, ...TWO_ROWS })
+  expect(ran.deny).toBeUndefined()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...band(), surface })
+    expect(await ui.find({ type: 'Text', text: '2 in flight · 1/3 done' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'PX-4 M2 reviewing' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'PX-6 M1 integrating' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('a bad step on a row is refused, naming the row', async () => {
+  const rows = [{ id: 'PX-4 M1', milestones: [{ id: 'PX-4 M1', status: 'IN PROGRESS' }], current: { step: 'nope' } }]
+  const parsed = parseRun({ rows }, 0)
+  expect(typeof parsed === 'string' && parsed.startsWith('row PX-4 M1: current.step must be one of')).toBe(true)
+  expect(parseRun({ rows: [], current: { step: 'nope' } }, 0)).toMatch(/^current\.step must be one of/)
+})
+
+test('a null current is the same as none', async () => {
+  const rows = [{ id: 'PX-4 M1', milestones: [{ id: 'PX-4 M1', status: 'IN PROGRESS' }], current: null }]
+  const parsed = parseRun({ rows, current: null }, 5)
+  expect(typeof parsed).toBe('object')
+  expect((parsed as Run).current).toBeUndefined()
+  expect((parsed as Run).rows[0]?.current).toBeUndefined()
+})
+
 test('a bad snapshot is refused', async ($, on) => {
   engine(on)
   const ran = await $.tool.call({ tool: TOOL, rows: [{ id: 'PX-4 M1', milestones: [{ id: 'PX-4 M1', status: 'NOPE' }] }] })
@@ -201,5 +316,28 @@ test('the pane lists rows and reasons', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'PX-4 M1-M3 · Queue core' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'held: depends on PX-5' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '✓ PX-4 M1 abc1234' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the pane shows each row in flight with its step', async ($, on) => {
+  engine(on)
+  await $.tool.call({ tool: TOOL, ...TWO_ROWS })
+  const ui = await $.ui.mount({
+    plugin: PLUGIN,
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: PANE,
+    viewport: { columns: 120, rows: 40 },
+    props: {
+      title: 'Work queue',
+      isFocused: true,
+      bodyColumns: 80,
+      placement: 'inline',
+      scroll: { offset: 0, bodyRows: 30 },
+      view: {},
+    },
+  })
+  expect(await ui.find({ type: 'Text', text: 'PX-4 M1-M2 · reviewing' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'PX-6 M1 · integrating' })).toBeDefined()
   await ui.unmount()
 })

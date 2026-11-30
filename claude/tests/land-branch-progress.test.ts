@@ -2,6 +2,7 @@ import type { On, RenderElement } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Landing } from '../types'
+import { fitChips } from '../hooks/progress-band'
 import { landingBand, landingHeadline, LANDING_PANE, parseRunFile, runFileOf } from '../hooks/land-branch-progress'
 
 const PLUGIN = 'coding-standards'
@@ -89,6 +90,16 @@ test('the band keeps the batch being worked in view, else the first open one', a
   ]
   expect(landingBand(landing({ batches })).focus).toBe(1)
   expect(landingBand(landing({ batches, current: { batch: 'cli', step: 'fixing' } })).focus).toBe(2)
+})
+
+test('one anchor keeps a contiguous window around it, with no interior gap', async () => {
+  const all = Array.from({ length: 12 }, (_, i) => ({ id: `batch-${i}` }))
+  const shown = fitChips(all, 6, 40)
+  expect(shown.chips.map(c => c.id)).toEqual(['batch-6', 'batch-7', 'batch-8'])
+  expect([shown.before, shown.after]).toEqual([6, 3])
+  const whole = fitChips(all, 0, 200)
+  expect(whole.chips).toEqual(all)
+  expect([whole.before, whole.after]).toEqual([0, 0])
 })
 
 test('a run file gives the batches in plan order with status, PR, and what each lands after', async () => {

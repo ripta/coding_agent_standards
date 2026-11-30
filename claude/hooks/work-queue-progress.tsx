@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Hook, Register } from 'claude-code'
 
-import type { Milestone, MilestoneStatus, Row, Run, Step, Worker } from '../types'
+import type { Current, Milestone, MilestoneStatus, Row, Run, Step, Worker } from '../types'
 import { isLanding } from './land-branch-progress'
 import { ACCENT, fitChips } from './progress-band'
 import type { Band } from './progress-band'
@@ -21,7 +21,8 @@ const WORKER_HISTORY = 8
 
 const STATUSES: readonly MilestoneStatus[] = ['QUEUED', 'IN PROGRESS', 'DONE', 'DROPPED', 'HELD', 'BLOCKED']
 const STEPS: readonly Step[] = [
-  'implementing', 'reviewing', 'fixing', 'committing', 'row-review', 'final-review', 'finished',
+  'implementing', 'reviewing', 'fixing', 'committing', 'integrating', 'row-review', 'final-review',
+  'finished',
 ]
 
 const GLYPH: Record<MilestoneStatus, string> = {
@@ -39,6 +40,16 @@ const COLOR: Partial<Record<MilestoneStatus, string>> = {
   BLOCKED: 'red',
 }
 
+const CURRENT_SCHEMA = {
+  type: 'object',
+  description: 'What the coordinator is doing now',
+  properties: {
+    milestone: { type: 'string', description: 'Milestone being worked, e.g. "PROJ-004 M3"' },
+    step: { type: 'string', enum: STEPS },
+  },
+  required: ['step'],
+}
+
 const INPUT_SCHEMA = {
   type: 'object',
   properties: {
@@ -52,6 +63,10 @@ const INPUT_SCHEMA = {
           title: { type: 'string' },
           held: { type: 'string', description: 'Why the row is held, when it is' },
           blocked: { type: 'string', description: 'Why the row is blocked, when it is' },
+          current: {
+            ...CURRENT_SCHEMA,
+            description: 'What the coordinator is doing for this row. Mark it finished, or omit it, when done',
+          },
           milestones: {
             type: 'array',
             items: {
@@ -70,13 +85,8 @@ const INPUT_SCHEMA = {
       },
     },
     current: {
-      type: 'object',
-      description: 'What the coordinator is doing now',
-      properties: {
-        milestone: { type: 'string', description: 'Milestone being worked, e.g. "PROJ-004 M3"' },
-        step: { type: 'string', enum: STEPS },
-      },
-      required: ['step'],
+      ...CURRENT_SCHEMA,
+      description: 'What the coordinator is doing now. Rows with their own current take precedence',
     },
   },
   required: ['rows'],
@@ -86,7 +96,10 @@ const DESCRIPTION = [
   'Report /work-queue run progress so the person can see it above the prompt.',
   'Send the whole queue every time. Each call replaces the previous snapshot.',
   'Call it after the plan is approved, and whenever a milestone status or the current step changes.',
-  'Send step "finished" when the run is done.',
+  'Set current on each row in flight. A row\'s current wins over the run\'s.',
+  'Mark a row\'s current "finished", or leave it out, once that row is done.',
+  'With one row in flight, current on the run or on the row reads the same.',
+  'Send step "finished" on the run\'s current when the run is done.',
   'Only the /work-queue coordinator may call it. Calls from a subagent are denied.',
 ].join(' ')
 
@@ -105,9 +118,19 @@ export function parseRun(input: Record<string, unknown>, now: number): Run | str
       }
       milestones.push({ id: m.id, title: m.title, status: m.status as MilestoneStatus, commit: m.commit })
     }
-    rows.push({ id: p.id, title: p.title, held: p.held, blocked: p.blocked, milestones })
+    if (p.current != null && !STEPS.includes(p.current.step)) {
+      return `row ${p.id}: current.step must be one of ${STEPS.join(', ')}`
+    }
+    rows.push({
+      id: p.id,
+      title: p.title,
+      held: p.held,
+      blocked: p.blocked,
+      milestones,
+      current: p.current ?? undefined,
+    })
   }
-  const cur = input.current as Run['current'] | undefined
+  const cur = (input.current ?? undefined) as Run['current']
   if (cur !== undefined && !STEPS.includes(cur.step)) {
     return `current.step must be one of ${STEPS.join(', ')}`
   }
@@ -122,15 +145,38 @@ export function countOf(r: Run, status: MilestoneStatus): number {
   return milestonesOf(r).filter(m => m.status === status).length
 }
 
+function isActive(c: Current | undefined): c is Current {
+  return c !== undefined && c.step !== 'finished'
+}
+
+// Each row in flight, in row order. A run that names no row's step falls back to its own `current`.
+export function inFlight(r: Run): Current[] {
+  if (r.current?.step === 'finished') return []
+  const rowSteps = r.rows.flatMap(p => (isActive(p.current) ? [p.current] : []))
+  if (rowSteps.length > 0) return rowSteps
+  return r.current !== undefined && r.current.step !== 'finished' ? [r.current] : []
+}
+
+function describeStep(c: Current): string {
+  return c.milestone ? `${c.milestone} ${c.step}` : c.step
+}
+
+// One line for each row in flight, when there are several. A single row is in the headline.
+export function inFlightLines(r: Run): string[] {
+  const now = inFlight(r)
+  return now.length > 1 ? now.map(describeStep) : []
+}
+
 // The headline: what runs now, then the tallies worth a glance.
 export function headline(r: Run): string {
   const all = milestonesOf(r)
   const parts: string[] = []
-  const step = r.current?.step
-  if (step === 'finished') {
+  if (r.current?.step === 'finished') {
     parts.push('finished')
-  } else if (step !== undefined) {
-    parts.push(r.current?.milestone ? `${r.current.milestone} ${step}` : step)
+  } else {
+    const now = inFlight(r)
+    if (now.length === 1) parts.push(describeStep(now[0] as Current))
+    if (now.length > 1) parts.push(`${now.length} in flight`)
   }
   // A dropped milestone is never work to do, so it counts toward neither side of the tally.
   const dropped = countOf(r, 'DROPPED')
@@ -143,15 +189,30 @@ export function headline(r: Run): string {
   return parts.join(' · ')
 }
 
-// The chips that fit in `columns`, kept around the current milestone.
-export function visibleChips(r: Run, columns: number): { chips: Milestone[]; before: number; after: number } {
+// The chips that fit in `columns`, kept around each row in flight.
+export function visibleChips(r: Run, columns: number) {
   return fitChips(milestonesOf(r), focusOf(r), columns)
 }
 
-function focusOf(r: Run): number {
+// One anchor for each row in flight: the milestone its `current` names, else its first one in
+// progress. The one-row form anchors on the first milestone in progress, as it always has.
+function focusOf(r: Run): number[] {
   const all = milestonesOf(r)
-  const at = all.findIndex(m => m.status === 'IN PROGRESS')
-  return at >= 0 ? at : Math.max(0, all.findIndex(m => m.status === 'QUEUED'))
+  const anchors: number[] = []
+  let offset = 0
+  for (const p of r.rows) {
+    const at = isActive(p.current)
+      ? p.milestones.findIndex(m => m.id === p.current?.milestone)
+      : -2
+    const fallback = p.milestones.findIndex(m => m.status === 'IN PROGRESS')
+    const found = at >= 0 ? at : at === -1 ? fallback : -1
+    if (found >= 0) anchors.push(offset + found)
+    offset += p.milestones.length
+  }
+  if (anchors.length > 0) return anchors
+
+  const first = all.findIndex(m => m.status === 'IN PROGRESS')
+  return [first >= 0 ? first : Math.max(0, all.findIndex(m => m.status === 'QUEUED'))]
 }
 
 export function isQueueRunning(r: Run | null): boolean {
@@ -170,6 +231,7 @@ export function workQueueBand(r: Run, worker?: Worker): Band {
       isBold: m.status === 'IN PROGRESS',
     })),
     focus: focusOf(r),
+    lines: inFlightLines(r),
     worker,
   }
 }
@@ -284,7 +346,7 @@ export const registerWorkQueue: Register = on => {
         {r.rows.map(p => (
           <Box key={`row-${p.id}`} flexDirection="column" marginTop={1}>
             <Text bold color={ACCENT} wrap="truncate-end">
-              {p.id}{p.title ? ` · ${p.title}` : ''}
+              {p.id}{p.title ? ` · ${p.title}` : ''}{isActive(p.current) ? ` · ${p.current.step}` : ''}
             </Text>
             {p.held && <Text dimColor wrap="wrap">⏸ held: {p.held}</Text>}
             {p.blocked && <Text color="red" wrap="wrap">✗ blocked: {p.blocked}</Text>}

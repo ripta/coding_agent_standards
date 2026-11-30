@@ -354,6 +354,14 @@ Pass each row in its `rows` array, with the row's range as `id`. Pass each
 milestone with its `PROJ-NNN MN` ID, and a `DROPPED` milestone with run status
 `DROPPED`. Use step `row-review` for a row review.
 
+When rows run in parallel, set `current` on each row in flight, with the
+milestone and step that row is on. A row's `current` wins over the run's own.
+Use step `integrating` while the coordinator rebases, checks, and
+fast-forwards that row. Mark a row's `current` `finished`, or leave it out,
+once that row is done. With one row in flight, `current` on the run or on the
+row reads the same. Send step `finished` on the run's own `current` only when
+the whole run is done.
+
 Pick the next milestone this way:
 
 - While a row in flight has a QUEUED milestone and none of its milestones is
