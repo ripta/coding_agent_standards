@@ -9,8 +9,8 @@
 through `gh api`, and writes one JSONL file per table into DIR: `prs`, `runs`, `jobs`, `steps`,
 `timeline_events`, `trees`, and `facts`. Every record carries the repository's `owner/name` and a
 `schema_version`, so files from several repositories concatenate. DuckDB reads them as they are.
-`analyze` reads only those tables and an optional override file. It never calls `gh`. `logs` adds
-two more tables, `test_failures` and `phases`, which `collect` never writes.
+`analyze` reads only those tables, the two log tables below, and an optional override file. It never
+calls `gh`. `logs` writes the log tables, `test_failures` and `phases`, which `collect` never writes.
 
 Run it from inside the repository's checkout, or pass the global `--repo OWNER/NAME` before the
 subcommand. One invocation names one repository.
@@ -199,7 +199,7 @@ PER_PAGE = 100
 PR_EVENTS = ("pull_request", "pull_request_target")
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]+$")
 WORKFLOW_DIR = ".github/workflows"
-GONE = ("404", "410", "Not Found", "Gone")
+GONE = re.compile(r"HTTP (404|410)\b|\bNot Found\b|\bGone\b")
 
 OVERRIDE_KEYS = ("default_branch", "required_checks", "costly_runner_classes", "runner_cap", "periods")
 
@@ -295,8 +295,7 @@ def rate_limited(error: Exception) -> bool:
 
 
 def is_gone(error: Exception) -> bool:
-    text = str(error)
-    return any(marker in text for marker in GONE)
+    return GONE.search(str(error)) is not None
 
 
 def gh_text(args: list[str]) -> str:

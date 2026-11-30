@@ -2193,3 +2193,15 @@ def test_the_text_report_lists_each_failure_with_its_mark(tmp_path: Path, capsys
     assert "Extracted test failures: 4 in 3 job record(s), 2 on a SHA that later passed, 1 on one that did not, " \
            "1 unknown" in text
     assert '{"test": "testC"}, not passed' in text
+
+
+@pytest.mark.parametrize(("text", "gone"), [
+    ("gh: Not Found (HTTP 404)", True),
+    ("HTTP 410: Gone", True),
+    ("HTTP 404: Not Found (https://api.github.com/repos/o/r)", True),
+    ("gh api repos/o/r/actions/jobs/14041/logs exited 1", False),
+    ("gh api repos/o/r/actions/jobs/41041/logs exited 1", False),
+    ("HTTP 500: server error", False),
+])
+def test_only_an_http_status_or_its_reason_reads_as_gone_never_a_job_id_in_the_message(text: str, gone: bool) -> None:
+    assert cm.is_gone(pr_watch.GhError(text)) is gone
