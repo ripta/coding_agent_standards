@@ -286,6 +286,19 @@ class BaselineBuildTests(unittest.TestCase):
         converted, _ = self.builder["convert_skill"](text, "work-queue", command=True)
         self.assertIn("Preserve this new shared rule.", converted)
 
+    def test_work_queue_integration_names_no_claude_status_tool(self):
+        """Catches a Claude-only status call surviving into the Codex work-queue, which has no row status."""
+        source = self.namespace["SOURCE"] / "commands" / "work-queue.md"
+        converted, _ = self.builder["convert_skill"](source.read_text(), "work-queue", command=True)
+        self.assertNotIn("status tool for that row", converted)
+        self.assertIsNone(re.search(r"\bstatus tool\b", converted))
+
+    def test_status_tool_wording_is_rejected_but_status_tools_is_not(self):
+        """Catches a build that lets the Claude status tool through, or rejects Codex's own role text."""
+        unsupported = self.builder["UNSUPPORTED"]
+        self.assertIsNotNone(unsupported.search("call the status tool for that row"))
+        self.assertIsNone(unsupported.search("exposed spawn, message, wait, and status tools"))
+
     def test_untranslated_dependency_is_rejected_in_workflows_and_roles(self):
         for role in self.builder["ROLES"]:
             source = self.namespace["SOURCE"] / "agents" / f"{role}.md"

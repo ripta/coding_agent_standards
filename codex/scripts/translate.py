@@ -561,6 +561,11 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
+        ("""Set that row's `current` to step `integrating` while it integrates,
+and call the status tool for that row as section 2 says. The coordinator does
+each step:""",
+         """Say in commentary that the row is integrating, and again when it is done. The
+coordinator does each step:"""),
         (""""A pinned choice" section says. Do not
    re-enter plan mode, and do not present a plan for approval.""",
          """"A pinned choice" section says. Include the implementer reference and approved
