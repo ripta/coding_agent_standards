@@ -267,17 +267,8 @@ def settled_detail(slug: str, number: int, retries: int, delay: float,
 
 def base_protection(slug: str, base: str) -> dict[str, Any] | None:
     """Return the base branch's required checks, or None when they cannot be read."""
-    parts = []
-    try:
-        parts.append(pr_watch.protection_from_rules(gh_json(["api", f"repos/{slug}/rules/branches/{base}"])))
-    except pr_watch.GhError:
-        return None
-    try:
-        parts.append(pr_watch.protection_from_classic(gh_json(["api", f"repos/{slug}/branches/{base}/protection"])))
-    except pr_watch.GhError as e:
-        if "404" not in str(e) and "Not Found" not in str(e):
-            return None
-    return pr_watch.merge_protection(*parts)
+    read = pr_watch.read_protection(slug, base, fetch=lambda args: gh_json(args))
+    return None if read.unreadable else read.protection
 
 
 def classify(inv: dict[str, Any], only_repo: str | None, retries: int, delay: float,

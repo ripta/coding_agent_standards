@@ -1,0 +1,129 @@
+{
+ "total_count": 4,
+ "workflow_runs": [
+  {
+   "conclusion": "success",
+   "created_at": "2026-11-25T16:23:38Z",
+   "display_title": "synthetic title",
+   "event": "pull_request",
+   "head_branch": "feature-branch",
+   "head_commit": {
+    "author": {
+     "email": "a@example.invalid",
+     "name": "Synthetic"
+    },
+    "id": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+    "message": "synthetic message"
+   },
+   "head_repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "head_sha": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+   "id": 45653364791,
+   "name": "ci",
+   "path": ".github/workflows/codeql.yml",
+   "pull_requests": [],
+   "repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "run_attempt": 1,
+   "run_started_at": "2026-11-25T16:23:38Z",
+   "status": "completed",
+   "updated_at": "2026-11-25T16:26:24Z",
+   "workflow_id": 1208059
+  },
+  {
+   "conclusion": "success",
+   "created_at": "2026-11-25T16:23:38Z",
+   "display_title": "synthetic title",
+   "event": "pull_request",
+   "head_branch": "feature-branch",
+   "head_commit": {
+    "author": {
+     "email": "a@example.invalid",
+     "name": "Synthetic"
+    },
+    "id": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+    "message": "synthetic message"
+   },
+   "head_repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "head_sha": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+   "id": 45653364781,
+   "name": "ci",
+   "path": ".github/workflows/lint.yml",
+   "pull_requests": [],
+   "repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "run_attempt": 1,
+   "run_started_at": "2026-11-25T16:23:38Z",
+   "status": "completed",
+   "updated_at": "2026-11-25T16:26:30Z",
+   "workflow_id": 925645
+  },
+  {
+   "conclusion": "success",
+   "created_at": "2026-11-25T17:35:28Z",
+   "display_title": "synthetic title",
+   "event": "pull_request",
+   "head_branch": "feature-branch",
+   "head_commit": {
+    "author": {
+     "email": "a@example.invalid",
+     "name": "Synthetic"
+    },
+    "id": "778227fbb7a7817cc60bfdd23882c6ebbcdb9e2c",
+    "message": "synthetic message"
+   },
+   "head_repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "head_sha": "778227fbb7a7817cc60bfdd23882c6ebbcdb9e2c",
+   "id": 45666372790,
+   "name": "ci",
+   "path": ".github/workflows/lint.yml",
+   "pull_requests": [],
+   "repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "run_attempt": 1,
+   "run_started_at": "2026-11-25T17:35:28Z",
+   "status": "completed",
+   "updated_at": "2026-11-25T17:38:14Z",
+   "workflow_id": 925645
+  },
+  {
+   "conclusion": "success",
+   "created_at": "2026-11-25T17:35:28Z",
+   "display_title": "synthetic title",
+   "event": "pull_request",
+   "head_branch": "feature-branch",
+   "head_commit": {
+    "author": {
+     "email": "a@example.invalid",
+     "name": "Synthetic"
+    },
+    "id": "778227fbb7a7817cc60bfdd23882c6ebbcdb9e2c",
+    "message": "synthetic message"
+   },
+   "head_repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "head_sha": "778227fbb7a7817cc60bfdd23882c6ebbcdb9e2c",
+   "id": 45666372761,
+   "name": "ci",
+   "path": ".github/workflows/codeql.yml",
+   "pull_requests": [],
+   "repository": {
+    "full_name": "example-owner/example-repo"
+   },
+   "run_attempt": 1,
+   "run_started_at": "2026-11-25T17:35:28Z",
+   "status": "completed",
+   "updated_at": "2026-11-25T17:38:21Z",
+   "workflow_id": 1208059
+  }
+ ]
+}

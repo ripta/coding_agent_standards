@@ -1,0 +1,31 @@
+{
+ "conclusion": "success",
+ "created_at": "2026-11-28T14:20:40Z",
+ "display_title": "synthetic title",
+ "event": "pull_request_target",
+ "head_branch": "feature-branch",
+ "head_commit": {
+  "author": {
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "id": "d9f06d317aa51ea31e3fff1dc91fd0f81f910e8a",
+  "message": "synthetic message"
+ },
+ "head_repository": {
+  "full_name": "fork-owner/example-repo"
+ },
+ "head_sha": "d9f06d317aa51ea31e3fff1dc91fd0f81f910e8a",
+ "id": 46154172515,
+ "name": "ci",
+ "path": ".github/workflows/triage-pull-requests.yml",
+ "pull_requests": [],
+ "repository": {
+  "full_name": "example-owner/example-repo"
+ },
+ "run_attempt": 1,
+ "run_started_at": "2026-11-28T14:20:40Z",
+ "status": "completed",
+ "updated_at": "2026-11-28T14:20:55Z",
+ "workflow_id": 235394921
+}

@@ -1,0 +1,28 @@
+{
+ "base": {
+  "ref": "main",
+  "repo": {
+   "full_name": "example-owner/example-repo"
+  }
+ },
+ "body": "synthetic body",
+ "closed_at": null,
+ "created_at": "2026-11-28T14:20:36Z",
+ "draft": false,
+ "head": {
+  "ref": "feature-branch",
+  "repo": {
+   "full_name": "fork-owner/example-repo"
+  },
+  "sha": "d9f06d317aa51ea31e3fff1dc91fd0f81f910e8a"
+ },
+ "merge_commit_sha": "021260692a51ffbb5f6231e7968d2505b19a777c",
+ "merged_at": null,
+ "number": 15183,
+ "state": "open",
+ "title": "synthetic title",
+ "updated_at": "2026-11-28T14:22:25Z",
+ "user": {
+  "login": "user-a"
+ }
+}

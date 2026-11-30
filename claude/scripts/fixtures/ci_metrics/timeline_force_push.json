@@ -1,0 +1,107 @@
+[
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": null,
+  "created_at": "2026-11-13T14:02:53Z",
+  "event": "labeled",
+  "id": 36035616846,
+  "label": {
+   "name": "synthetic-label"
+  }
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": null,
+  "created_at": "2026-11-13T14:02:54Z",
+  "event": "labeled",
+  "id": 36035617664,
+  "label": {
+   "name": "synthetic-label"
+  }
+ },
+ {
+  "body": "synthetic review body",
+  "commit_id": "f2b0c5d5e51351be27ca04e8b27f6be552d8de1e",
+  "event": "reviewed",
+  "id": 5892348668,
+  "state": "commented",
+  "submitted_at": "2026-11-13T14:04:34Z",
+  "user": {
+   "login": "user-b"
+  }
+ },
+ {
+  "actor": {
+   "login": "user-b"
+  },
+  "body": "synthetic comment body",
+  "created_at": "2026-11-13T14:29:44Z",
+  "event": "commented",
+  "id": 6855874501
+ },
+ {
+  "body": "synthetic review body",
+  "commit_id": "f2b0c5d5e51351be27ca04e8b27f6be552d8de1e",
+  "event": "reviewed",
+  "id": 5919837083,
+  "state": "approved",
+  "submitted_at": "2026-11-16T12:19:02Z",
+  "user": {
+   "login": "user-b"
+  }
+ },
+ {
+  "author": {
+   "date": "2026-11-16T12:21:15Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "committer": {
+   "date": "2026-11-16T12:21:15Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "event": "committed",
+  "message": "synthetic commit message",
+  "parents": [
+   {
+    "sha": "776f26887ae16804c067f8a3fbc01a111a370986"
+   }
+  ],
+  "sha": "ad910e01596fb45e5a5b44a02a95b92a4526ba77",
+  "tree": {
+   "sha": "75ab892291ddbaefc0d2937a676a30c762d01017"
+  }
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": "ad910e01596fb45e5a5b44a02a95b92a4526ba77",
+  "created_at": "2026-11-16T12:21:17Z",
+  "event": "head_ref_force_pushed",
+  "id": 36274616693
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": "da064e10918e720fcdb81faef9fc0da86bab5476",
+  "created_at": "2026-11-16T12:40:41Z",
+  "event": "merged",
+  "id": 36276417237
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": null,
+  "created_at": "2026-11-16T12:40:41Z",
+  "event": "closed",
+  "id": 36276417387
+ }
+]

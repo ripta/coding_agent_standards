@@ -230,6 +230,70 @@ def test_protection_merges_rulesets_and_classic():
     assert merged == {"required_checks": ["ci", "lint"], "required_approvals": 2, "thread_resolution": True}
 
 
+def reader_fetch(routes):
+    def fetch(args):
+        reply = routes[args[1]]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    return fetch
+
+
+RULES_PATH = "repos/o/r/rules/branches/main"
+CLASSIC_PATH = "repos/o/r/branches/main/protection"
+BRANCH_PATH = "repos/o/r/branches/main"
+BRANCH_BODY = {"protected": True, "protection": {"enabled": True, "required_status_checks": {"contexts": ["ci"]}}}
+
+
+def test_the_protection_reader_takes_a_404_from_protection_as_none_but_not_other_errors():
+    missing = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 404: Not Found")})
+    hidden = reader_fetch({RULES_PATH: [], CLASSIC_PATH: pr_watch.GhError("HTTP 403: Forbidden")})
+
+    read = pr_watch.read_protection("o/r", "main", fetch=missing)
+    assert (read.unreadable, read.protection["required_checks"]) == ([], [])
+    read = pr_watch.read_protection("o/r", "main", fetch=hidden)
+    assert len(read.unreadable) == 1 and read.unreadable[0].startswith("branch protection")
+
+
+def test_the_protection_reader_reads_required_checks_from_the_branch_endpoint():
+    fetch = reader_fetch({RULES_PATH: [], BRANCH_PATH: BRANCH_BODY})
+
+    read = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH, fetch=fetch)
+
+    assert read.unreadable == [] and read.protection["required_checks"] == ["ci"]
+    assert read.classic == BRANCH_BODY["protection"]
+
+
+def test_a_404_from_the_branch_endpoint_is_an_error_never_none():
+    fetch = reader_fetch({RULES_PATH: [], BRANCH_PATH: pr_watch.GhError("HTTP 404: Not Found")})
+
+    read = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH, fetch=fetch)
+
+    assert len(read.unreadable) == 1
+
+
+def test_none_from_the_branch_endpoint_comes_only_from_a_body_that_shows_none():
+    unprotected = {"protected": False, "protection": {"enabled": False, "required_status_checks": {"contexts": []}}}
+    hidden = {"protected": True}
+
+    none = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH,
+                                    fetch=reader_fetch({RULES_PATH: [], BRANCH_PATH: unprotected}))
+    unknown = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH,
+                                       fetch=reader_fetch({RULES_PATH: [], BRANCH_PATH: hidden}))
+
+    assert none.unreadable == [] and none.protection["required_checks"] == []
+    assert len(unknown.unreadable) == 1
+
+
+def test_one_unreadable_part_is_reported_though_the_other_returned_checks():
+    rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "from-rules"}]}}]
+    fetch = reader_fetch({RULES_PATH: rules, BRANCH_PATH: pr_watch.GhError("HTTP 403: Forbidden")})
+
+    read = pr_watch.read_protection("o/r", "main", pr_watch.CLASSIC_BRANCH, fetch=fetch)
+
+    assert read.protection["required_checks"] == ["from-rules"] and len(read.unreadable) == 1
+
+
 def test_ci_systems(tmp_path):
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text("on: push\n")

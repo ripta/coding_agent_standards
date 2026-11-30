@@ -1,0 +1,145 @@
+[
+ {
+  "author": {
+   "date": "2026-11-25T15:47:55Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "committer": {
+   "date": "2026-11-25T15:47:55Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "event": "committed",
+  "message": "synthetic commit message",
+  "parents": [
+   {
+    "sha": "b546819fd547ef8c97da470bb00f2aaad4165c84"
+   }
+  ],
+  "sha": "dc8f39b5ea0a4028c2f86eecc8094ee5c57f3cca",
+  "tree": {
+   "sha": "31bc0767eae626c5088688cbe9111fe54b27183f"
+  }
+ },
+ {
+  "author": {
+   "date": "2026-11-25T15:48:50Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "committer": {
+   "date": "2026-11-25T15:48:50Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "event": "committed",
+  "message": "synthetic commit message",
+  "parents": [
+   {
+    "sha": "dc8f39b5ea0a4028c2f86eecc8094ee5c57f3cca"
+   }
+  ],
+  "sha": "c95ce97729f097d6d497f56a5c1ea64346952779",
+  "tree": {
+   "sha": "ca61f45de23e889348fb7c02db87e16eb53d9ed0"
+  }
+ },
+ {
+  "author": {
+   "date": "2026-11-25T16:05:46Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "committer": {
+   "date": "2026-11-25T16:13:21Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "event": "committed",
+  "message": "synthetic commit message",
+  "parents": [
+   {
+    "sha": "c95ce97729f097d6d497f56a5c1ea64346952779"
+   }
+  ],
+  "sha": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+  "tree": {
+   "sha": "70bea681d538c780d08a1eb65a30de1c17a96201"
+  }
+ },
+ {
+  "body": "synthetic review body",
+  "commit_id": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+  "event": "reviewed",
+  "id": 6061174819,
+  "state": "approved",
+  "submitted_at": "2026-11-25T16:29:03Z",
+  "user": {
+   "login": "user-b"
+  }
+ },
+ {
+  "body": "synthetic review body",
+  "commit_id": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+  "event": "reviewed",
+  "id": 6061375342,
+  "state": "commented",
+  "submitted_at": "2026-11-25T16:42:02Z",
+  "user": {
+   "login": "user-b"
+  }
+ },
+ {
+  "body": "synthetic review body",
+  "commit_id": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03",
+  "event": "reviewed",
+  "id": 6062066799,
+  "state": "commented",
+  "submitted_at": "2026-11-25T17:28:19Z",
+  "user": {
+   "login": "user-b"
+  }
+ },
+ {
+  "author": {
+   "date": "2026-11-25T17:35:16Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "committer": {
+   "date": "2026-11-25T17:35:16Z",
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "event": "committed",
+  "message": "synthetic commit message",
+  "parents": [
+   {
+    "sha": "c0e0611725cc1ca4ee820fcf3b39e75e2eec0f03"
+   }
+  ],
+  "sha": "778227fbb7a7817cc60bfdd23882c6ebbcdb9e2c",
+  "tree": {
+   "sha": "036c1dab1b1cc4ec2e28084067ea0afd3a4ad398"
+  }
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": "aac7812a8c3b1ec6f40cc7079be8392220fac843",
+  "created_at": "2026-11-25T21:55:25Z",
+  "event": "merged",
+  "id": 37303543054
+ },
+ {
+  "actor": {
+   "login": "user-a"
+  },
+  "commit_id": null,
+  "created_at": "2026-11-25T21:55:25Z",
+  "event": "closed",
+  "id": 37303543286
+ }
+]

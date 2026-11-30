@@ -1,0 +1,31 @@
+{
+ "conclusion": "failure",
+ "created_at": "2026-11-28T21:17:57Z",
+ "display_title": "synthetic title",
+ "event": "pull_request",
+ "head_branch": "feature-branch",
+ "head_commit": {
+  "author": {
+   "email": "a@example.invalid",
+   "name": "Synthetic"
+  },
+  "id": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+  "message": "synthetic message"
+ },
+ "head_repository": {
+  "full_name": "fork-owner/example-repo"
+ },
+ "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+ "id": 46190859356,
+ "name": "ci",
+ "path": ".github/workflows/main.yml",
+ "pull_requests": [],
+ "repository": {
+  "full_name": "example-owner/example-repo"
+ },
+ "run_attempt": 1,
+ "run_started_at": "2026-11-28T21:17:57Z",
+ "status": "completed",
+ "updated_at": "2026-11-28T21:37:29Z",
+ "workflow_id": 1823418
+}

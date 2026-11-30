@@ -1,0 +1,263 @@
+{
+ "jobs": [
+  {
+   "completed_at": "2026-11-28T22:12:58Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T21:52:23Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141130257111,
+   "labels": [
+    "macos-15"
+   ],
+   "name": "unit (macos)",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T21:52:25Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T21:52:27Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T21:52:26Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:52:30Z",
+     "conclusion": "success",
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "number": 2,
+     "started_at": "2026-11-28T21:52:27Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:52:30Z",
+     "conclusion": "success",
+     "name": "Dump Environment",
+     "number": 3,
+     "started_at": "2026-11-28T21:52:30Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  },
+  {
+   "completed_at": "2026-11-28T22:16:53Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T21:52:23Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141130257121,
+   "labels": [
+    "windows-latest"
+   ],
+   "name": "unit (windows)",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T21:52:25Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T21:52:26Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T21:52:26Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:52:34Z",
+     "conclusion": "success",
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "number": 2,
+     "started_at": "2026-11-28T21:52:26Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:52:35Z",
+     "conclusion": "success",
+     "name": "Dump Environment",
+     "number": 3,
+     "started_at": "2026-11-28T21:52:34Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  },
+  {
+   "completed_at": "2026-11-28T21:18:16Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T21:52:23Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141130257452,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "name": "lint",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T21:18:00Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T21:18:01Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T21:18:01Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:03Z",
+     "conclusion": "success",
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "number": 2,
+     "started_at": "2026-11-28T21:18:01Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:11Z",
+     "conclusion": "success",
+     "name": "Run rustup update stable && rustup default stable",
+     "number": 3,
+     "started_at": "2026-11-28T21:18:03Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  },
+  {
+   "completed_at": "2026-11-28T21:21:02Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T21:52:23Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141130257882,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "name": "docs",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T21:18:00Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T21:18:02Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T21:18:01Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:04Z",
+     "conclusion": "success",
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "number": 2,
+     "started_at": "2026-11-28T21:18:02Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:13Z",
+     "conclusion": "success",
+     "name": "Run rustup update nightly && rustup default nightly",
+     "number": 3,
+     "started_at": "2026-11-28T21:18:04Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  },
+  {
+   "completed_at": "2026-11-28T21:29:26Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T21:52:28Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141130282020,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "name": "unit (linux)",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T21:18:00Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T21:18:02Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T21:18:01Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:04Z",
+     "conclusion": "success",
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "number": 2,
+     "started_at": "2026-11-28T21:18:02Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T21:18:04Z",
+     "conclusion": "success",
+     "name": "Dump Environment",
+     "number": 3,
+     "started_at": "2026-11-28T21:18:04Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  },
+  {
+   "completed_at": "2026-11-28T22:26:49Z",
+   "conclusion": "success",
+   "created_at": "2026-11-28T22:26:44Z",
+   "head_sha": "a0baf573ca1812c53f6159977e2ebf9be8edcd60",
+   "id": 141139357639,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "name": "gate",
+   "run_attempt": 2,
+   "run_id": 46190859356,
+   "runner_name": "synthetic-runner",
+   "started_at": "2026-11-28T22:26:46Z",
+   "status": "completed",
+   "steps": [
+    {
+     "completed_at": "2026-11-28T22:26:47Z",
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "started_at": "2026-11-28T22:26:47Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T22:26:47Z",
+     "conclusion": "success",
+     "name": "Conclusion",
+     "number": 2,
+     "started_at": "2026-11-28T22:26:47Z",
+     "status": "completed"
+    },
+    {
+     "completed_at": "2026-11-28T22:26:47Z",
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 3,
+     "started_at": "2026-11-28T22:26:47Z",
+     "status": "completed"
+    }
+   ],
+   "workflow_name": "ci"
+  }
+ ],
+ "total_count": 6
+}

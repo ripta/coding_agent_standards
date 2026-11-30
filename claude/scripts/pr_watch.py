@@ -55,6 +55,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -504,6 +505,71 @@ def merge_protection(*parts: dict[str, Any]) -> dict[str, Any]:
         "required_approvals": max([p["required_approvals"] for p in parts] or [0]),
         "thread_resolution": any(p["thread_resolution"] for p in parts),
     }
+
+
+CLASSIC_PROTECTION, CLASSIC_BRANCH = "protection", "branch"
+
+
+@dataclass
+class ProtectionRead:
+    """What one read of a branch's protection found.
+
+    `protection` is the merged result, or None when no part could be read. `unreadable` names each
+    part that could not be, so the caller can tell "no protection" from "protection it cannot see".
+    `rules` and `classic` are the raw bodies, for callers that read more than the required checks.
+    """
+
+    protection: dict[str, Any] | None
+    unreadable: list[str]
+    rules: list[dict[str, Any]] | None
+    classic: dict[str, Any] | None
+
+
+def read_protection(slug: str, base: str, classic_source: str = CLASSIC_PROTECTION,
+                    fetch: Callable[[list[str]], Any] | None = None) -> ProtectionRead:
+    """Read a branch's rulesets and its classic protection, and merge them.
+
+    `classic_source` picks the classic endpoint. `CLASSIC_PROTECTION` reads `/protection`, which
+    needs admin rights, so a 404 may mean "none" or "hidden", and is taken as none. `CLASSIC_BRANCH`
+    reads `GET branches/{base}`, whose `protection` object needs no admin rights. There a 404 means
+    the branch is missing, which is an error, so "none" comes only from a body that shows none.
+
+    `fetch` replaces `gh_json` for callers that route their own gh calls.
+    """
+    get = fetch or gh_json
+    parts: list[dict[str, Any]] = []
+    unreadable: list[str] = []
+    rules: list[dict[str, Any]] | None = None
+    classic: dict[str, Any] | None = None
+
+    try:
+        rules = get(["api", f"repos/{slug}/rules/branches/{base}"])
+        parts.append(protection_from_rules(rules))
+    except GhError as e:
+        unreadable.append(f"rulesets: {e}")
+
+    if classic_source == CLASSIC_BRANCH:
+        try:
+            body = get(["api", f"repos/{slug}/branches/{base}"])
+        except GhError as e:
+            unreadable.append(f"branch protection: {e}")
+        else:
+            protection = body.get("protection")
+            if isinstance(protection, dict) and protection.get("enabled") is not False:
+                classic = protection
+                parts.append(protection_from_classic(protection))
+            elif body.get("protected") and not isinstance(protection, dict):
+                unreadable.append("branch protection: the branch is protected but its body has no protection object")
+    else:
+        try:
+            classic = get(["api", f"repos/{slug}/branches/{base}/protection"])
+            parts.append(protection_from_classic(classic))
+        except GhError as e:
+            # 404 means no classic protection. Anything else, usually 403, means it could not be read.
+            if "404" not in str(e) and "Not Found" not in str(e):
+                unreadable.append(f"branch protection: {e}")
+
+    return ProtectionRead(merge_protection(*parts) if parts else None, unreadable, rules, classic)
 
 
 def merge_methods(repo: dict[str, Any], rules: list[dict[str, Any]] | None) -> dict[str, Any]:
@@ -1050,23 +1116,9 @@ def preflight(base: str | None, repo_override: str | None = None,
         report["needs"].append("auto-merge is off for this repo; the loop must merge with `gh pr merge` once green.")
 
     slug = repo["nameWithOwner"]
-    parts = []
-    unknown = []
-    rules: list[dict[str, Any]] | None = None
-    classic: dict[str, Any] | None = None
-    try:
-        rules = gh_json(["api", f"repos/{slug}/rules/branches/{base}"])
-        parts.append(protection_from_rules(rules))
-    except GhError as e:
-        unknown.append(f"rulesets: {e}")
-    try:
-        classic = gh_json(["api", f"repos/{slug}/branches/{base}/protection"])
-        parts.append(protection_from_classic(classic))
-    except GhError as e:
-        # 404 means no classic protection. Anything else, usually 403, means it could not be read.
-        if "404" not in str(e) and "Not Found" not in str(e):
-            unknown.append(f"branch protection: {e}")
-    report["protection"] = merge_protection(*parts) if parts else None
+    read = read_protection(slug, base)
+    rules, classic, unknown = read.rules, read.classic, read.unreadable
+    report["protection"] = read.protection
     report["protection_unreadable"] = unknown
 
     report["merge_methods"] = merge_methods(repo, rules)

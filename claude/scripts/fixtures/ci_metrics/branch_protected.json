@@ -1,0 +1,29 @@
+{
+ "name": "main",
+ "protected": true,
+ "protection": {
+  "enabled": true,
+  "required_status_checks": {
+   "checks": [
+    {
+     "app_id": null,
+     "context": "test (macos-latest)"
+    },
+    {
+     "app_id": null,
+     "context": "test (ubuntu-latest)"
+    },
+    {
+     "app_id": null,
+     "context": "test (windows-latest)"
+    }
+   ],
+   "contexts": [
+    "test (macos-latest)",
+    "test (ubuntu-latest)",
+    "test (windows-latest)"
+   ],
+   "enforcement_level": "non_admins"
+  }
+ }
+}
