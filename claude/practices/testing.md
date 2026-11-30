@@ -172,7 +172,8 @@ days.
 The run reads the rate from `python3 <root>/scripts/ci_metrics.py analyze --tables <dir> --anchor <now> --json`, where
 `<root>` is the plugin root. The `first_try` object of its report holds the rate. `<dir>` is the output directory that
 the project names in its instructions. `CLAUDE.local.md` serves when the directory is machine-local. The anchor is the
-run's current time in UTC. The approval names it, so the figure can be reproduced. The run adds `--repo OWNER/NAME`
+run's current time in UTC, written `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ`. The approval names it, so the figure can be
+reproduced. The run adds `--repo OWNER/NAME`
 before `analyze` when the tables hold more than one repository. It does the same when they hold none.
 
 Each of these counts as no data:
@@ -181,10 +182,13 @@ Each of these counts as no data:
 - `first_try.status` is `no_rate`, such as when no costly runner class is marked
 - `first_try.status` is `not_applicable`, such as on a repo with no required checks
 - The project names no directory, or the directory holds no tables
-- The data is older than 30 days, measured against the anchor. The run reads its age from the end of the last collected
-  range, or from `collected.collected_at` when no range is recorded
-- `first_try.collected.covers_window` is false, so the window reaches past the collected data and the rate covers the
-  wrong PRs. A null value, which means the coverage is unknown, counts the same
+- The data is older than 30 days, measured against the anchor. The run reads its age from
+  `first_try.collected.data_age_days`, which counts from the end of the last collected range. It uses
+  `collected.collected_at` when no range is recorded
+- `first_try.collected.covers_window` is false, so the collected data starts after the window start or has a gap, and
+  the rate covers the wrong PRs. A null value, which means the coverage is unknown, counts the same. Coverage does not
+  depend on the anchor. Data collected before the anchor still covers the window, and its age is the separate check
+  above
 
 With no data, the factor does not apply. Missing data is not read as CI being absent, so the gate test stays as the
 other conditions leave it. The approval or the report says the factor was skipped, and why.

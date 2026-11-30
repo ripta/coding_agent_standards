@@ -1694,8 +1694,31 @@ def test_the_report_prints_the_collected_range_and_flags_a_window_that_reaches_p
     unknown = collected(Built(collected=None))
 
     assert covered["covers_window"] is True and covered["collected_at"] == "2026-11-28T00:00:00Z"
-    assert late_start["covers_window"] is False and early_end["covers_window"] is False
-    assert unknown["covers_window"] is None and unknown["ranges"] is None
+    assert late_start["covers_window"] is False
+    assert early_end["covers_window"] is True and early_end["data_age_days"] == 9
+    assert unknown["covers_window"] is None and unknown["ranges"] is None and unknown["data_age_days"] is None
+
+
+def test_data_collected_before_the_anchor_covers_the_window_and_reports_its_age(tmp_path: Path) -> None:
+    window_start = "2026-08-31T00:00:00Z"
+
+    def collected(b: Built) -> dict[str, Any]:
+        add_code_pr(b, 1, ago(10), [("success", [("build", "success")])])
+        return run_analyze(b, tmp_path)["first_try"]["collected"]
+
+    yesterday = collected(Built(collected=[{"since": window_start, "until": ago(1)}]))
+    gap = collected(Built(collected=[{"since": window_start, "until": "2026-10-01T00:00:00Z"},
+                                     {"since": "2026-10-05T00:00:00Z", "until": ago(1)}]))
+    joined = collected(Built(collected=[{"since": window_start, "until": "2026-10-05T00:00:00Z"},
+                                        {"since": "2026-10-05T00:00:00Z", "until": ago(1)}]))
+    ended_before_window = collected(Built(collected=[{"since": "2026-01-01T00:00:00Z", "until": "2026-08-01T00:00:00Z"}]))
+    ahead = collected(Built(collected=[{"since": window_start, "until": "2026-12-31T00:00:00Z"}]))
+
+    assert yesterday["covers_window"] is True and yesterday["data_age_days"] == 1
+    assert gap["covers_window"] is False
+    assert joined["covers_window"] is True and joined["data_age_days"] == 1
+    assert ended_before_window["covers_window"] is False
+    assert ahead["covers_window"] is True and ahead["data_age_days"] == 0
 
 
 def test_a_rerun_with_the_same_anchor_gives_the_same_first_try_object(tmp_path: Path) -> None:
@@ -1744,7 +1767,8 @@ def test_analyze_json_prints_the_documented_first_try_object(tmp_path: Path, cap
     assert set(report["first_try"]) == {"status", "reason", "message", "rate", "numerator", "denominator",
                                          "later_passed", "left_out", "override_key", "window", "collected", "details"}
     assert set(report["first_try"]["window"]) == {"anchor", "start", "end", "days", "max_prs", "bound", "prs"}
-    assert set(report["first_try"]["collected"]) == {"ranges", "collected_at", "covers_window"}
+    assert set(report["first_try"]["collected"]) == {"ranges", "collected_at", "covers_window",
+                                                                  "data_age_days"}
     assert report["first_try"]["rate"] == 1.0
 
 

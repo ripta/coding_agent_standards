@@ -114,9 +114,12 @@ The first-try figure is the `first_try` object of `analyze --json`. It is a stab
                   "count", "days", or "none", whichever cut PRs out. Open and closed-unmerged PRs
                   are never in it. `start` is the oldest included merge time when the count bound
                   binds, else the anchor less 90 days.
-    collected     {"ranges", "collected_at", "covers_window"}. `ranges` are the collected
-                  `since` and `until` pairs, `collected_at` is the latest fact `observed_at`, and
-                  `covers_window` is true, false, or null when no range is recorded.
+    collected     {"ranges", "collected_at", "covers_window", "data_age_days"}. `ranges` are the
+                  collected `since` and `until` pairs, and `collected_at` is the latest fact
+                  `observed_at`. `covers_window` is true when one joined range runs unbroken from
+                  at or before the window start to the latest collected `until`. It is false
+                  otherwise, and null when no range is recorded. `data_age_days` is the whole days
+                  from that latest `until` to the anchor, 0 when it is later, or null with no range.
     details       one object per PR in the window: `pr`, `first_head_sha`, `outcome`, `reason`,
                   and `later_passed`
 
@@ -1385,13 +1388,23 @@ def period_report(ctx: Context, notes: list[str]) -> dict[str, Any]:
     return report
 
 
-def collected_report(ctx: Context, start: str | None, end: str) -> dict[str, Any]:
+def collected_report(ctx: Context, start: str | None, anchor: datetime) -> dict[str, Any]:
+    """Coverage asks whether the data is contiguous from the window start. Age is a separate field.
+
+    `collect` stops at the time it ran, so data gathered before the anchor always ends before it.
+    Requiring the range to reach the anchor would make every earlier collection look incomplete.
+    """
     ranges = (ctx.facts.get("collected_range") or {}).get("value")
     times = [r["observed_at"] for r in ctx.data.fact_rows if r.get("observed_at")]
     covers: bool | None = None
-    if ranges is not None and start is not None:
-        covers = any(r["since"] <= start and r["until"] >= end for r in ranges)
-    return {"ranges": ranges, "collected_at": max(times) if times else None, "covers_window": covers}
+    age: int | None = None
+    if ranges:
+        latest = merge_ranges(ranges)[-1]
+        age = max(0, (anchor - parse_time(latest["until"])).days)
+        if start is not None:
+            covers = latest["since"] <= start <= latest["until"]
+    return {"ranges": ranges, "collected_at": max(times) if times else None, "covers_window": covers,
+            "data_age_days": age}
 
 
 def first_try_of(ctx: Context, pr: dict[str, Any]) -> dict[str, Any]:
@@ -1458,7 +1471,7 @@ def first_try_report(ctx: Context, anchor: datetime, code_prs: list[dict[str, An
     start = included[-1]["merged_at"] if bound == "count" else iso(cutoff)
     report["window"] = {"anchor": iso(anchor), "start": start, "end": iso(anchor), "days": WINDOW_DAYS,
                         "max_prs": WINDOW_PRS, "bound": bound, "prs": len(included)}
-    report["collected"] = collected_report(ctx, start, iso(anchor))
+    report["collected"] = collected_report(ctx, start, anchor)
 
     details = [first_try_of(ctx, p) for p in included]
     report["details"] = details
@@ -1649,9 +1662,10 @@ def render_text(report: dict[str, Any]) -> str:
         w = ft["window"]
         lines.append(f"  window {w['start']} to {w['end']}, {w['prs']} PR(s), bound by {w['bound']}")
         c = ft["collected"]
-        lines.append(f"  collected {json.dumps(c['ranges'])} at {c['collected_at']}")
+        lines.append(f"  collected {json.dumps(c['ranges'])} at {c['collected_at']}, "
+                     f"data age {c['data_age_days']} day(s)")
         if c["covers_window"] is False:
-            lines.append("  WARNING: the window reaches past the collected range")
+            lines.append("  WARNING: the window reaches past the start of the collected data, or the data has a gap")
         elif c["covers_window"] is None:
             lines.append("  WARNING: the collected range is unknown")
 
