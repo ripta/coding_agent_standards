@@ -553,11 +553,12 @@ Nothing else is relaxed. These stay with the user, and go to the gate:
 
 - **Step 5**: run the check before the call in #6 first. Then decide on the loop's recommendation and record it at once,
   marked as #7 describes. On a `USER'S CALL`, take the judge's lean as a provisional decision. Mark each question that
-  depends on it, so the gate can reopen them together. When the recommendation would change a decision the user made
-  in any way, its wording included, do not decide it. Leave the decision's text alone, and add a `**Pending
-  override:**` line under it, per "A User's Decision" in `proposals.md`. Log it as `(autonomous, override pending)`,
-  and keep building on the user's decision. Treat a recommendation that drops a settled decision of any decider, or an
-  accepted ADR's rule, the same way. Each goes to the gate
+  depends on it, so the gate can reopen them together. When the recommendation would change a decision the user made in
+  any way, its wording included, do not decide it. Leave the decision's text alone, and add a `**Pending override:**`
+  line under it, per "A User's Decision" in `proposals.md`. Log it as `(autonomous, override pending)`, and keep
+  building on the user's decision. Nothing else the review decides rests on the override. An open question keeps an
+  option that honors the user's decision as written. Treat a recommendation that drops a settled decision of any
+  decider, or an accepted ADR's rule, the same way. Each goes to the gate
 - **Step 6, gaps**: drop a gap whose goal an existing path already meets. Record the drop in the Decision Log, with a
   one-line reason that names the path.
   Add a design-level gap as an open question and resolve it through Step 5. Route an
@@ -574,7 +575,8 @@ Nothing else is relaxed. These stay with the user, and go to the gate:
 - **Step 7**: rate each risk on the evidence. When the evidence does not settle a rating, take the higher one and say
   so in the risk's entry. Mitigate where the design allows it. Accept a risk only when no mitigation exists and it is
   not high-likelihood and high-impact. Record each with a Decision Log entry marked `(autonomous)`. A mitigation that
-  adds scope is marked `(autonomous, addition)`
+  adds scope is marked `(autonomous, addition)`. A mitigation that needs a pending override is not one yet. Write it
+  into the override, and carry the risk to the gate as unmitigated. The override's question settles it
 
 ### The Review Gate
 
@@ -592,7 +594,8 @@ Then ask in one AskUserQuestion call, or successive calls of up to four question
    - List the recommendation first, marked `(Recommended)`. Its label or description says it overrides the user's
      decision
    - List the user's decision second, labeled as the user's, with its date, such as `Version 1 (your decision,
-     2026-11-26)`. Its description says what the user gets with it
+     2026-11-26)`. Its description says what the user gets with it. It names each risk the override would have
+     mitigated, and says that picking it accepts those risks
 5. Each red-flagged addition and contested decision, as its own single-select question. With none, skip this. Ask the
    design question itself, never whether to reopen it:
    - State the situation the decision governs, in concrete terms
@@ -612,6 +615,11 @@ Resolve each pending override as "A User's Decision" in `proposals.md` says, and
 Record every answer at once. Add a Decision Log entry for the gate itself:
 `- YYYY-MM-DD: Review gate: <kept all, or each decision changed, from what to what>`. A resumed review uses it to tell
 reviewed decisions from unreviewed ones.
+
+Keeping a decision against a pending override overturns nothing, not even a review decision built on the override.
+Apply the keep as "A User's Decision" in `proposals.md` says. Withdraw what was built on the override, and record each
+risk the keep accepted. Ask nothing more about that decision or those risks in this review, in any wording. A new
+mechanism for the same concern counts as asking again.
 
 When the user overturns a decision, provisional or not, reopen the questions that depend on it as well. Resolve them in
 converge mode, since the user has chosen to weigh in. Then run Steps 6 and 7 for what changed, and return to the gate
@@ -680,6 +688,9 @@ miss it. A long summary buries them, so keep it short, and never list every deci
   leaves one clear answer, since the ranking sets the recommendation, not whether to ask
 - Always work through every open question in foundational order. Never ask which question comes next or whether to
   continue. The user stops the review by saying so
+- An objection to a question limits what the review may ask. It does not stop the review. Apply the correction, then
+  finish the remaining steps, including Step 8's `accepted` and ADR questions. Report the review done only after Step 8
+  has run. Otherwise, name each step it skipped and say why
 - Never advance a proposal to `accepted` without the risk review: Risks section compliant, and no
   high-likelihood/high-impact risk left unmitigated and unaccepted
 - When a proposal with queue rows becomes `deferred`, `retracted`, `superseded`, or `rejected`, follow the steps in

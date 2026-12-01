@@ -261,11 +261,21 @@ check. Recommended by proposal-reviewer (autonomous).
 ```
 
 Its Decision Log entry carries `(autonomous, override pending)`, or the tag of the tool that recommends it. Work goes on
-building on the user's decision until the user answers. The agent then asks the user, per `rules/decision-making.md`.
-On the answer, remove the `**Pending override:**` line:
+building on the user's decision until the user answers. Nothing builds on the override instead:
+
+- An open question offers at least one option that honors the user's decision as written. A question whose every option
+  assumes the override has decided the override for the user
+- No other decision, milestone check, or risk mitigation rests on the override. A mitigation that needs it is part of
+  the override. Write it into the `**Pending override:**` line, and leave the risk unmitigated until the user answers
+
+The agent then asks the user, per `rules/decision-making.md`. The option for the user's decision names everything that
+keeping it carries, including each risk the override would have mitigated. Picking that option accepts those risks. On
+the answer, remove the `**Pending override:**` line:
 
 - When the user keeps the decision, leave its text and its `**Decided by:**` line alone. Record the answer in the
-  Decision Log
+  Decision Log. Mark each risk the option named as accepted by the user. Withdraw anything that was built on the
+  override. A keep is final. Do not ask about that decision or those risks again in the same review or run, in any
+  wording. A new mechanism for the same concern counts as asking again
 - When the user takes the recommendation, rewrite the decision and set its line to `user` with the answer's date. The
   Decision Log entry names both the user's earlier choice and the new one
 

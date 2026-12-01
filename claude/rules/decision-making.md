@@ -223,6 +223,10 @@ An agent may still recommend something different. A recommendation is only that:
 
 Never present an override as a plain recommendation. Never keep a line that credits the user on text the agent changed.
 
+The option for the user's decision names everything that keeping it carries, including the risks it leaves. When the
+user keeps it, that is final for the run. Those risks are accepted. Do not ask about the decision again, in any wording.
+A new mechanism for the same concern, or a follow-up whose options demote the user's choice, counts as asking again.
+
 ### Scope Additions
 
 Scope is the problem the user stated, plus what the user has approved since. A proposal's scope is its Summary and

@@ -139,6 +139,9 @@ What it may not change: a settled decision the user gave in Step 4 or approved i
 the decision's text alone. It becomes a `**Pending override:**` line under the decision, per "A User's Decision" in
 `proposals.md`. The user answers it in `/proposal-reviewer`. Never invent a decision to make the loop converge.
 
+Nothing the loop writes rests on the override. Every open question keeps an option that honors the user's decision as
+written.
+
 ### Step 8: Index
 
 If an index already exists, add a row for the new proposal and keep it consistent.

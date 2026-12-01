@@ -203,8 +203,9 @@ It can also run on a draft that still has open questions. Then a finding never s
 bears on one goes onto that question as an option, a constraint, or a `Leaves undone` line.
 
 A finding against a decision the user made never changes it. It becomes a `**Pending override:**` line under the
-decision, per "A User's Decision" in `proposals.md`. A finding against a decision an agent made becomes a new open
-question. The draft converges when what is left is open questions and pending overrides, not defects.
+decision, per "A User's Decision" in `proposals.md`. Nothing builds on that override. An open question still offers an
+option that honors the user's decision, and no fix rests on the override. A finding against a decision an agent made
+becomes a new open question. The draft converges when what is left is open questions and pending overrides, not defects.
 
 1. **Full pass.** Spawn the critic on the proposal path for a whole-proposal review. List each decision the user kept
    against the critic's dissent. The full pass reports findings of both levels, so a fundamental flaw in the design
