@@ -13,6 +13,20 @@
   long output on their own, so redirecting with `>` or `2>&1` and piping into
   `head` or `tail` are unnecessary.
 
+## Plan Mode
+
+Plan mode has no classifier. It runs a Bash call without asking only when it can show that every subcommand is
+read-only. Any call it cannot show that for stops for a permission prompt. So does every cg call, even with an allow
+rule. In plan mode, these rules replace "Running Commands":
+
+- Use Read, Grep, and Glob where they fit.
+- Run other commands through Bash, not the cg tools.
+- Write every path out in full, such as the plugin root that the `coding-standards:` session-start line names. Never
+  assign a variable or expand one, and never use `$(...)` or backticks.
+- Run one command per call instead of a `for` or `while` loop, and define no shell functions.
+
+The plugin's `block-plan-mode-prompts.py` hook denies the calls that would prompt, and its reason says how to retry.
+
 ## Commands the User Runs
 
 Sometimes a command cannot run inside the session. The user then runs it,

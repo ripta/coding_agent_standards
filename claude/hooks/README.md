@@ -46,10 +46,11 @@
   guardian that ran its start hooks, it runs that guardian's stop hooks,
   detached. See "Hooks" in `project-management/guardian.md`.
 - `PreToolUse` on `Bash`, `cg_run`, and `cg_run_many` runs `block-broad-find.sh`, `block-rm-rf.sh`,
-  `block-gcloud-project-number.sh`, and `block-private-terms.sh`. `rules/shell-discipline.md` sends agents through the
-  cg tools, so a guard that read only `Bash` would miss most of what an agent runs. A cg call carries an argv list, or
-  a list of them, in place of a shell string. A shell wrapper such as `["bash", "-c", "rm -rf x"]` is read like the
-  same command in `Bash`. Each guard denies through the same `hookSpecificOutput` for all three tools.
+  `block-gcloud-project-number.sh`, `block-private-terms.sh`, and `block-plan-mode-prompts.py`.
+  `rules/shell-discipline.md` sends agents through the cg tools, so a guard that read only `Bash` would miss most of
+  what an agent runs. A cg call carries an argv list, or a list of them, in place of a shell string. A shell wrapper
+  such as `["bash", "-c", "rm -rf x"]` is read like the same command in `Bash`. Each guard denies through the same
+  `hookSpecificOutput` for all three tools.
 - `block-broad-find.sh` denies a `find` on `/`, the directory that holds the home directory, the home directory, or
   `~/projects`. A directory below those passes.
 - `block-rm-rf.sh` denies an `rm` that has both a recursive and a force flag, in any spelling. It sees inside
@@ -67,6 +68,13 @@
   `gcloud config set project`, or `CLOUDSDK_CORE_PROJECT`. Its reason gives the `gcloud projects describe` command that
   resolves the number to an ID. See `practices/gcloud.md`. `block-private-terms.sh` is covered under "Private Terms"
   below.
+- `block-plan-mode-prompts.py` acts only when the payload's `permission_mode` is `plan`. Plan mode has no classifier.
+  It approves a Bash call only when it can show every subcommand is read-only. A variable assignment, a `$` expansion,
+  a command substitution, a loop, or a function definition defeats that check, and the call prompts the user. The hook
+  denies those calls instead, and its reason tells the agent to retry with literal paths. It also denies `cg_run` and
+  `cg_run_many` in plan mode, since plan mode prompts for them even when an allow rule names them. It is a regex scan
+  with single-quoted text removed, not a shell parser, so it leans toward denying: a retry costs less than a prompt.
+  An error lets the call through to the normal permission check.
 - `toolcalls.py` is the one place that turns a `Bash`, `cg_run`, or `cg_run_many` payload into shell text and a
   starting directory. `rm-rf.py` and `private-terms.py` import it. A cg argv is joined with shell quoting. The
   payload's `cwd` follows the Bash tool's persisted `cd`. The cg server keeps the directory it started in, which is
