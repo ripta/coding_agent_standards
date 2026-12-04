@@ -703,15 +703,25 @@ def open_batch(args: argparse.Namespace, run_checks: Callable[[str, Path, Path],
                       "--body-file", args.body_file]).strip().splitlines()[-1]
             number = int(url.rstrip("/").rsplit("/", 1)[1])
         run = update(path, name, pr=number)
-        loop = loop_file(state_dir_of(path), run["repo"], number)
-        loop.parent.mkdir(parents=True, exist_ok=True)
-        loop.write_text(json.dumps({"pr": number, "repo": run["repo"], "branch": branch, "worktree": str(worktree),
-                                    "base": run["mainline"], "merge_into": run["mainline"],
-                                    "review_policy": run["review_policy"], "deadline": run["deadline"]},
-                                   indent=1) + "\n")
+        write_loop(path, run, number, branch, worktree)
         return {"event": "opened", "batch": name, "pr": number, "url": url, "head": head}
 
+    # A run that died between recording the PR and writing its loop file would otherwise leave the
+    # batch's merge-fix loop with no record for good.
+    write_loop(path, run, state["pr"], branch, worktree, only_if_missing=True)
     return {"event": "open", "batch": name, "pr": state["pr"], "head": head}
+
+
+def write_loop(path: Path, run: dict[str, Any], pr: int, branch: str, worktree: Path,
+               only_if_missing: bool = False) -> None:
+    loop = loop_file(state_dir_of(path), run["repo"], pr)
+    if only_if_missing and loop.exists():
+        return
+
+    loop.parent.mkdir(parents=True, exist_ok=True)
+    write(loop, {"pr": pr, "repo": run["repo"], "branch": branch, "worktree": str(worktree),
+                 "base": run["mainline"], "merge_into": run["mainline"],
+                 "review_policy": run["review_policy"], "deadline": run["deadline"]})
 
 
 def run_checks(command: str, cwd: Path, log: Path) -> int:

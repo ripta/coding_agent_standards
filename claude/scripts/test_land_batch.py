@@ -364,6 +364,19 @@ def test_a_new_check_command_reruns_the_checks_on_an_open_batch(world, monkeypat
     assert git(world["fork"], "rev-parse", "refs/heads/agent/work/one") == pushed
 
 
+def test_open_restores_the_loop_file_a_crashed_run_never_wrote(world):
+    """Catches a batch whose PR was recorded before a crash, left with no loop file or deadline for good."""
+    code, result = open_one(world)
+    assert code == 0 and result["pr"] == 40
+    loop = world["state"] / "merge-fix-loop" / "acme-widget-40.loop.json"
+    written = json.loads(loop.read_text())
+    loop.unlink()
+
+    code, result = open_one(world)
+    assert code == 0 and result["event"] == "open"
+    assert json.loads(loop.read_text()) == written
+
+
 def test_open_adopts_the_pr_a_crashed_run_already_opened(world):
     """Catches a duplicate PR when a run died between gh pr create and the run-file write."""
     world["gh"].listed = [{"number": 7, "url": "u/7", "headRepositoryOwner": {"login": "elsewhere"}},
