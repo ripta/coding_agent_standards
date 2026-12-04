@@ -1,0 +1,20 @@
+# Toolchain for `make ci` on Cloud Build. Pin each tool to the version local checks run with, and bump them together.
+FROM node:26-trixie
+
+COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /usr/local/bin/
+
+ARG RUMDL_VERSION=0.3.1
+ARG VALE_VERSION=3.15.2
+ARG CLAUDE_CODE_VERSION=2.1.334
+
+ENV UV_TOOL_BIN_DIR=/usr/local/bin
+
+# test-python-floor runs under 3.9. Installing it here saves a download on every build.
+RUN uv python install 3.9
+
+RUN uv tool install "rumdl==${RUMDL_VERSION}"
+
+RUN curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
+      | tar -xz -C /usr/local/bin vale
+
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"

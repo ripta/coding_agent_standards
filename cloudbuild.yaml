@@ -1,0 +1,15 @@
+# GCB CI for coding_agent_standards. Triggers coding-agent-standards-pr and coding-agent-standards-main, us-central1.
+#
+# - The toolchain image is built fresh each run from ci/Dockerfile, so the pinned versions there are what CI tests.
+
+steps:
+  - id: Toolchain
+    name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', 'cas-ci:$BUILD_ID', '-f', 'ci/Dockerfile', 'ci']
+
+  - id: CI
+    name: 'cas-ci:$BUILD_ID'
+    entrypoint: 'make'
+    args: ['ci']
+
+timeout: 1800s
