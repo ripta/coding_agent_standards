@@ -104,7 +104,9 @@ SUPERSESSION_ENTRY = re.compile(r"\bsuperseded (?:in part )?by [A-Z0-9]*[A-Z][A-
 ADR_CANDIDATE = re.compile(r"^- \d{4}-\d{2}-\d{2}: ADR candidate \([^)]*\): ")
 ADR_OUTCOME = re.compile(r"(?:(?<=\. )|(?<=\.\s{2}))(?:Written as [A-Z]*-?\d+|Declined|Waits on|Undecided)\b")
 ISO_DATE_ANYWHERE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-REFERENCE_LINE = re.compile(r"^\s*[-*] .*\[[^\]]+\]\([^)]+\)")
+# A References entry that links a document. It is matched against a whole entry, wrapped lines joined.
+REFERENCE_ENTRY = re.compile(r"^\s*[-*] .*\[[^\]]+\]\([^)]+\)")
+LIST_ITEM = re.compile(r"^\s*[-*] ")
 UNCOMMITTED = "0" * 40
 QUEUE_FILE = "queue.md"
 HISTORY_FILE = "history.md"
@@ -1081,6 +1083,26 @@ def _entries(lines: list[str]) -> list[str]:
     return [e for e in entries if e.strip()]
 
 
+def _reference_entries(lines: list[str]) -> list[str]:
+    """Join an inserted References block's lines into its list entries.
+
+    A long entry wraps onto continuation lines that carry no link of their own. A blank line ends
+    an entry, so a paragraph after it is its own entry. A block that opens with a continuation line
+    extends an entry already there, and stays its own entry so it fails the link test.
+    """
+    entries: list[str] = []
+    open_entry = False
+    for line in lines:
+        if not line.strip():
+            open_entry = False
+        elif LIST_ITEM.match(line) or not open_entry:
+            entries.append(line)
+            open_entry = True
+        else:
+            entries[-1] += " " + line.strip()
+    return entries
+
+
 def _blame(repo: Path, rel: str) -> list[str]:
     """Return the commit behind each working-tree line, with zeros for uncommitted lines."""
     out = _git(repo, "blame", "--porcelain", "--", rel, check=False)
@@ -1190,7 +1212,7 @@ def freeze(proposals_dir: Path, row_commits: list[str]) -> list[dict[str, Any]]:
                 or _link_only(old_part, new_part)
                 or _marker_only(tag, old_part, new_part)
                 or (tag == "insert" and labels == {"references"} and all(
-                    REFERENCE_LINE.match(line) for line in new_part if line.strip()
+                    REFERENCE_ENTRY.match(entry) for entry in _reference_entries(new_part)
                 ))
                 or ("decision-log" not in labels and _quoted_by_correction(old_part, corrections))
             ):

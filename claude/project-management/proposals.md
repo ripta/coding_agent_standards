@@ -302,7 +302,8 @@ Once a proposal is `implemented`, only these edits are allowed:
 
 - Corrections of fact in its As built blocks
 - Correcting a wrong claim about what shipped
-- Links and references, including a new line in References that links an ADR or another document
+- Links and references, including a new entry in References that links an ADR or another document. The entry may
+  wrap onto continuation lines
 - An ADR candidate's outcome, edited in place with the date of the change. See `design.md` "Recording ADR Candidates"
 - A "Superseded in part by PROJ-NNN; see Decision Log" marker on a replaced decision or milestone
 - Decision Log entries that record a supersession. Each says "superseded by PROJ-NNN" or "superseded in part by

@@ -1098,10 +1098,20 @@ def test_freeze_reports_an_adr_candidate_whose_claim_changed(specs: Path) -> Non
 
 @pytest.mark.parametrize(
     "line, allowed",
-    [("- [ADR-07](../adrs/ADR-07.md)", True), ("- ADR-07, once written", False)],
+    [
+        ("- [ADR-07](../adrs/ADR-07.md)", True),
+        ("- ADR-07, once written", False),
+        ("- [ADR-07](../adrs/ADR-07.md): supersedes ADR-03; a controller controls what its\n  run opened", True),
+        ("- [ADR-07](../adrs/ADR-07.md)\n\nADR-08 is still unwritten.", False),
+        ("  and a wrapped tail on the entry above", False),
+    ],
 )
 def test_freeze_allows_a_new_reference_link(specs: Path, line: str, allowed: bool) -> None:
-    """A written ADR joins References, which proposals.md allows. Prose there stays frozen."""
+    """A written ADR joins References, which proposals.md allows. Prose there stays frozen.
+
+    The check reads whole entries, so an entry wrapped onto a continuation line still passes. A
+    loose paragraph, or a continuation that extends an existing entry, is prose and stays frozen.
+    """
     directory, path = _freeze_setup(specs)
     path.write_text(FROZEN.replace("- [ADR-01](../adrs/ADR-01.md)\n", f"- [ADR-01](../adrs/ADR-01.md)\n{line}\n"))
     assert (proposals.freeze(directory, []) == []) is allowed
