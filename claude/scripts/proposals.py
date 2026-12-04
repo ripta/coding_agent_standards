@@ -99,6 +99,12 @@ LINK_TARGET = re.compile(r"\]\([^)]*\)")
 AUDIT_ENTRY = re.compile(r"\brevisit\b", re.IGNORECASE)
 CORRECTION_ENTRY = re.compile(r"\bcorrection of fact\b", re.IGNORECASE)
 SUPERSESSION_ENTRY = re.compile(r"\bsuperseded (?:in part )?by [A-Z0-9]*[A-Z][A-Z0-9]*-\d+", re.IGNORECASE)
+# A change the user decided to an implemented proposal: a marker on the frozen text, and a dated
+# Decision Log entry. A leftover Pending override the user answered has an entry of its own.
+USER_CHANGE = re.compile(r"Changed by the user on (\d{4}-\d{2}-\d{2}); see Decision Log\.")
+USER_CHANGE_ENTRY = re.compile(r"\bchanged by the user\b", re.IGNORECASE)
+OVERRIDE_ANSWER_ENTRY = re.compile(r"\bpending override answered by the user\b", re.IGNORECASE)
+LOG_ENTRY_DATE = re.compile(r"^- (\d{4}-\d{2}-\d{2}):")
 # An ADR candidate entry and its outcome, per design.md "Recording ADR Candidates". The outcome
 # starts a sentence, so the claim before it may hold any text.
 ADR_CANDIDATE = re.compile(r"^- \d{4}-\d{2}-\d{2}: ADR candidate \([^)]*\): ")
@@ -998,23 +1004,59 @@ def _link_only(old: list[str], new: list[str]) -> bool:
     return all(LINK_TARGET.sub("]()", a) == LINK_TARGET.sub("]()", b) for a, b in zip(old, new))
 
 
-def _marker_only(tag: str, old: list[str], new: list[str]) -> bool:
-    """Whether the change only adds the exact partial supersession marker.
+def _marker(text: str, user_dates: set[str]) -> re.Match[str] | None:
+    """Find an allowed marker in a line: a partial supersession, or a user change with its log entry.
+
+    A user change marker counts only when the Decision Log gained a user change entry on its date,
+    so a stray marker records nothing.
+    """
+    m = PARTIAL_SUPERSESSION.search(text)
+    if m:
+        return m
+    m = USER_CHANGE.search(text)
+    return m if m and m.group(1) in user_dates else None
+
+
+def _marker_only(tag: str, old: list[str], new: list[str], user_dates: set[str]) -> bool:
+    """Whether the change only adds an exact marker.
 
     The marker is inserted as its own line, or appended to an existing line with nothing
     after it. Any other text beside it is a frozen edit.
     """
     if tag == "insert":
-        return all(not line.strip() or PARTIAL_SUPERSESSION.fullmatch(line.strip()) for line in new)
+        return all(not line.strip() or _full_marker(line.strip(), user_dates) for line in new)
     if tag != "replace" or len(old) != len(new):
         return False
     for a, b in zip(old, new):
         if a == b:
             continue
-        m = PARTIAL_SUPERSESSION.search(b)
+        m = _marker(b, user_dates)
         if not m or m.end() != len(b.rstrip()) or b[: m.start()].rstrip() != a.rstrip():
             return False
     return True
+
+
+def _full_marker(text: str, user_dates: set[str]) -> bool:
+    m = _marker(text, user_dates)
+    return bool(m) and m.start() == 0 and m.end() == len(text)
+
+
+def _override_only(tag: str, old: list[str]) -> bool:
+    """Whether the change only deletes Pending override lines, each with its wrapped continuation.
+
+    proposals.md "A User's Decision" removes the line once the user answers it.
+    """
+    if tag != "delete":
+        return False
+    in_override = False
+    for line in old:
+        if PENDING_OVERRIDE.match(line):
+            in_override = True
+        elif not line.strip():
+            in_override = False
+        elif not (in_override and line.startswith((" ", "\t"))):
+            return False
+    return any(PENDING_OVERRIDE.match(line) for line in old)
 
 
 def _normalized(lines: list[str]) -> str:
@@ -1164,6 +1206,8 @@ def freeze(proposals_dir: Path, row_commits: list[str]) -> list[dict[str, Any]]:
 
         audits = 0
         corrections: list[str] = []
+        user_dates: set[str] = set()
+        answers = 0
         log_inserts: dict[int, bool] = {}
         hunk_labels = [
             _hunk_labels(old, old_labels, i1, i2) | _hunk_labels(new, new_labels, j1, j2)
@@ -1175,8 +1219,14 @@ def freeze(proposals_dir: Path, row_commits: list[str]) -> list[dict[str, Any]]:
                 entries = _entries(new[j1:j2])
                 audits += sum(1 for e in entries if AUDIT_ENTRY.search(e))
                 corrections += [e for e in entries if CORRECTION_ENTRY.search(e)]
+                answers += sum(1 for e in entries if OVERRIDE_ANSWER_ENTRY.search(e))
+                for e in entries:
+                    date = LOG_ENTRY_DATE.match(e)
+                    if date and USER_CHANGE_ENTRY.search(e):
+                        user_dates.add(date.group(1))
                 log_inserts[n] = all(
                     AUDIT_ENTRY.search(e) or CORRECTION_ENTRY.search(e) or SUPERSESSION_ENTRY.search(e)
+                    or USER_CHANGE_ENTRY.search(e) or OVERRIDE_ANSWER_ENTRY.search(e)
                     for e in entries
                 )
 
@@ -1192,7 +1242,7 @@ def freeze(proposals_dir: Path, row_commits: list[str]) -> list[dict[str, Any]]:
                     continue
                 kind = (
                     "decision-log entry that records neither a revisit audit, a correction of fact, "
-                    "nor a supersession"
+                    "a supersession, a change by the user, nor a Pending override the user answered"
                 )
             elif "status" in labels:
                 if labels <= {"status", "meta"} and _status_allowed(old_part, new_part):
@@ -1210,7 +1260,8 @@ def freeze(proposals_dir: Path, row_commits: list[str]) -> list[dict[str, Any]]:
             elif (
                 labels <= {"meta", "as-built"}
                 or _link_only(old_part, new_part)
-                or _marker_only(tag, old_part, new_part)
+                or _marker_only(tag, old_part, new_part, user_dates)
+                or (answers and _override_only(tag, old_part))
                 or (tag == "insert" and labels == {"references"} and all(
                     REFERENCE_ENTRY.match(entry) for entry in _reference_entries(new_part)
                 ))

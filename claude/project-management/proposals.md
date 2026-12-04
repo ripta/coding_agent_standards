@@ -309,6 +309,10 @@ Once a proposal is `implemented`, only these edits are allowed:
 - Decision Log entries that record a supersession. Each says "superseded by PROJ-NNN" or "superseded in part by
   PROJ-NNN", naming the superseding proposal
 - Decision Log entries that record a revisit-hook audit, and replacing the hook's date after that audit
+- A "Changed by the user on YYYY-MM-DD; see Decision Log." marker on a decision or milestone the user changed, with a
+  Decision Log entry on that date that says "Changed by the user". See "Changes the User Decides"
+- Removing a `**Pending override:**` line the user answered, with a Decision Log entry that says "Pending override
+  answered by the user"
 - Status changes the lifecycle allows from `implemented`, such as to `superseded`
 - The `**Updated:**` date
 
@@ -318,6 +322,22 @@ When the text and the shipped code disagree, the user says which is wrong. When 
 text stays. When the text is wrong, it is a correction of fact. Its Decision Log entry says "Correction of fact" and
 quotes the text it replaces, word for word. The quote ties the entry to its edit. An entry that only paraphrases leaves
 the edit for the reviewer to judge.
+
+### Changes the User Decides
+
+The user may change shipped behavior, or reverse part of an implemented proposal, without a new proposal. The frozen
+text stays as the record of what shipped. Put the marker "Changed by the user on YYYY-MM-DD; see Decision Log." on its
+own line, or at the end of the decision or milestone it changes. Then add a Decision Log entry dated the same day that
+says "Changed by the user" and what changed. The marker passes only with that entry.
+
+A `**Pending override:**` line left in an implemented proposal still needs the user's answer. On the answer, remove the
+line and add an entry that says "Pending override answered by the user", with the answer. When the user takes the
+recommendation, the decision's text stays too. Mark it as a change by the user, as above.
+
+Both forms record the user's own answer. An agent never writes one for a change it chose, or for a change it believes
+the user would approve. A change the user did not decide goes to a new proposal.
+
+### The Check
 
 The freeze check enforces this. For each proposal a commit ever marked `implemented`, it diffs the file from that commit
 to the working tree, whatever the status says now. That commit is the base, so the commit that writes `implemented` and

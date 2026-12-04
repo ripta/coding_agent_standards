@@ -1181,6 +1181,68 @@ def test_freeze_allows_the_entry_a_partial_supersession_marker_points_to(specs: 
     assert proposals.freeze(directory, []) == []
 
 
+USER_MARKER = "Keys carry a version. Changed by the user on 2026-11-01; see Decision Log."
+
+
+@pytest.mark.parametrize(
+    "replacement, entry, allowed",
+    [
+        (USER_MARKER, "- 2026-11-01: Changed by the user: cache keys drop the version.\n", True),
+        ("Keys carry a version.", "- 2026-11-01: Changed by the user: cache keys drop the version.\n", True),
+        (USER_MARKER, "", False),
+        (USER_MARKER, "- 2026-11-02: Changed by the user: cache keys drop the version.\n", False),
+        (USER_MARKER + " Keys drop it now.", "- 2026-11-01: Changed by the user: cache keys drop the version.\n", False),
+        ("Keys drop the version.", "- 2026-11-01: Changed by the user: cache keys drop the version.\n", False),
+    ],
+)
+def test_freeze_allows_a_user_change_marker_with_its_dated_entry(
+    specs: Path, replacement: str, entry: str, allowed: bool
+) -> None:
+    """A user's later change leaves the frozen text as the record, with a marker and its log entry.
+
+    Catches a marker passing with no entry on its date, so a stray marker records nothing, and the
+    text itself being rewritten under the entry's cover.
+    """
+    directory, path = _freeze_setup(specs)
+    text = FROZEN.replace("Keys carry a version.", replacement)
+    path.write_text(text.replace("- 2026-10-01: Created.\n", "- 2026-10-01: Created.\n" + entry))
+    assert (proposals.freeze(directory, []) == []) is allowed
+
+
+OVERRIDDEN = FROZEN.replace(
+    "Keys carry a version.\n",
+    "Keys carry a version.\n\n**Decided by:** user, 2026-10-01\n**Pending override:** drop the version, since\n"
+    "  nothing reads it. Recommended by proposal-reviewer (autonomous).\n",
+)
+
+
+@pytest.mark.parametrize(
+    "decision, entry, allowed",
+    [
+        ("Keys carry a version.\n\n**Decided by:** user, 2026-10-01\n",
+         "- 2026-11-01: Pending override answered by the user: kept the version.\n", True),
+        ("Keys carry a version.\n\n**Decided by:** user, 2026-10-01\n", "", False),
+        ("Keys carry a version.\n\n**Decided by:** user, 2026-10-01\n",
+         "- 2026-11-01: Changed by the user: kept the version.\n", False),
+        ("Keys drop the version.\n\n**Decided by:** user, 2026-11-01\n",
+         "- 2026-11-01: Pending override answered by the user: took it.\n", False),
+    ],
+)
+def test_freeze_allows_removing_an_answered_pending_override(
+    specs: Path, decision: str, entry: str, allowed: bool
+) -> None:
+    """proposals.md has the user answer a leftover Pending override, and the answer removes its line.
+
+    Catches the freeze blocking that removal, and the answer entry covering a rewrite of the decision.
+    """
+    directory, path = _freeze_setup(specs, OVERRIDDEN)
+    start = OVERRIDDEN.index("Keys carry a version.")
+    end = OVERRIDDEN.index("## Milestones")
+    text = OVERRIDDEN[:start] + decision + "\n" + OVERRIDDEN[end:]
+    path.write_text(text.replace("- 2026-10-01: Created.\n", "- 2026-10-01: Created.\n" + entry))
+    assert (proposals.freeze(directory, []) == []) is allowed
+
+
 def test_freeze_allows_the_entry_for_a_superseded_status(specs: Path) -> None:
     directory, path = _freeze_setup(specs)
     text = FROZEN.replace("**Status:** implemented", "**Status:** superseded")
@@ -1194,7 +1256,7 @@ def test_freeze_reports_a_superseded_entry_that_names_no_proposal(specs: Path) -
     entry = "- 2026-11-01: The cache superseded the old lookup table.\n"
     path.write_text(FROZEN.replace("- 2026-10-01: Created.\n", "- 2026-10-01: Created.\n" + entry))
     [result] = proposals.freeze(directory, [])
-    assert "nor a supersession" in result["hunks"][0]["kind"]
+    assert "a supersession" in result["hunks"][0]["kind"]
 
 
 def test_freeze_needs_an_audit_for_a_revisit_change(specs: Path) -> None:
