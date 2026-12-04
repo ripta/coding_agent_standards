@@ -1243,6 +1243,33 @@ def test_freeze_allows_removing_an_answered_pending_override(
     assert (proposals.freeze(directory, []) == []) is allowed
 
 
+@pytest.mark.parametrize(
+    "tail, allowed",
+    [
+        ("\n", True),
+        ("**Decided by:** user, 2026-10-01\n", False),
+        ("- an unrelated list item\n", False),
+        ("### An unrelated heading\n", False),
+    ],
+)
+def test_freeze_reads_an_unindented_override_continuation_as_part_of_the_override(
+    specs: Path, tail: str, allowed: bool
+) -> None:
+    """proposals.md wraps a Pending override as a plain paragraph, so its continuation lines carry no indent.
+
+    Catches the freeze reading those lines as other text, and the override's paragraph swallowing a field line, a
+    list item, or a heading that follows it.
+    """
+    override = "**Pending override:** drop the version, since\nnothing reads it. Recommended by\nproposal-reviewer.\n"
+    before = "Keys carry a version.\n\n**Decided by:** user, 2026-10-01\n"
+    frozen = FROZEN.replace("Keys carry a version.\n", before + override + tail)
+    directory, path = _freeze_setup(specs, frozen)
+    entry = "- 2026-11-01: Pending override answered by the user: kept the version.\n"
+    text = frozen.replace(override + tail, "\n" if tail == "\n" else "")
+    path.write_text(text.replace("- 2026-10-01: Created.\n", "- 2026-10-01: Created.\n" + entry))
+    assert (proposals.freeze(directory, []) == []) is allowed
+
+
 def test_freeze_allows_the_entry_for_a_superseded_status(specs: Path) -> None:
     directory, path = _freeze_setup(specs)
     text = FROZEN.replace("**Status:** implemented", "**Status:** superseded")

@@ -577,6 +577,7 @@ DECIDED_BY_SINCE = "2026-11-27"
 DECIDED_BY = re.compile(r"^\s*\*\*Decided by:\*\*\s*(.*?)\s*$")
 DECIDED_BY_VALUE = re.compile(r"^(?:unknown|[^,]+,\s*\d{4}-\d{2}-\d{2})\.?$")
 PENDING_OVERRIDE = re.compile(r"^\s*\*\*Pending override:\*\*")
+OVERRIDE_PARAGRAPH_END = re.compile(r"^\s*(\*\*[^*\n]+:\*\*|#|[-*+]\s|\d+[.)]\s)")
 SETTLED_BULLET = re.compile(r"^[-*]\s+(?:\*\*(.+?)\*\*|(.+))")
 
 
@@ -1045,6 +1046,9 @@ def _override_only(tag: str, old: list[str]) -> bool:
     """Whether the change only deletes Pending override lines, each with its wrapped continuation.
 
     proposals.md "A User's Decision" removes the line once the user answers it.
+
+    The override is a markdown paragraph, so its continuation lines may carry no indent. It ends where the paragraph
+    does: at a blank line, another field line, a heading, or a list item.
     """
     if tag != "delete":
         return False
@@ -1054,7 +1058,7 @@ def _override_only(tag: str, old: list[str]) -> bool:
             in_override = True
         elif not line.strip():
             in_override = False
-        elif not (in_override and line.startswith((" ", "\t"))):
+        elif not in_override or OVERRIDE_PARAGRAPH_END.match(line):
             return False
     return any(PENDING_OVERRIDE.match(line) for line in old)
 
