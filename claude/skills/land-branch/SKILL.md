@@ -239,6 +239,13 @@ To change the checks of the batches a checks file names, run
 `land_batch.py set-checks --run <run> --checks-file <file>`. Never run `init` again for either. The next `open` of each
 open batch they cover reruns the checks.
 
+To change the deadline mid-run, such as when the user extends the budget, run
+`land_batch.py set-deadline --run <run> --extend <duration>`, with a duration such as `4h` or `1h30m`. It adds to the
+later of the current deadline and now. Pass `--deadline <ISO 8601 time>` instead to set an exact time. It moves the run
+file's deadline and the deadline in each open batch's `.loop.json` file. Use the `deadline` it prints for the budget
+from then on. A batch it lists under `missing_loops` has a PR but no loop file. Re-run `open` for it, which writes the
+loop file with the new deadline.
+
 ## Step 5: Land the batches
 
 A serial batch is ready when every batch in its `after` list has merged. A stacked batch is ready once its parent's

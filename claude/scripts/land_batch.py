@@ -9,6 +9,7 @@
     python3 land_batch.py status --run FILE
     python3 land_batch.py set-check-command --run FILE --check-command CMD
     python3 land_batch.py set-checks --run FILE --checks-file FILE
+    python3 land_batch.py set-deadline --run FILE (--extend DURATION | --deadline ISO)
     python3 land_batch.py submodules --worktree DIR --base SHA --tip SHA
     python3 land_batch.py open --run FILE --batch NAME [--title-file FILE --body-file FILE] [--picked]
     python3 land_batch.py merge --run FILE --batch NAME
@@ -28,6 +29,10 @@ script owns the steps between them, and it never waits on CI or reviews:
   that has no checks of its own reruns the checks on its head
 - `set-checks` replaces the checks of the batches a checks file names. The next `open` of each such
   open batch reruns them
+- `set-deadline` moves the run's deadline, and the deadline in each open batch's loop file. `--extend`
+  adds a duration such as `4h`, `90m`, or `1h30m` to the later of the current deadline and now, so a
+  run that already ran out of budget gets the full extension. `--deadline` sets an exact time, earlier
+  or later. It refuses a result that is not in the future
 - `submodules` checks the submodule pointers a range bumps, with no batch yet
 
 A repository with submodules gets them populated. `open` runs `git submodule update --init
@@ -57,6 +62,10 @@ A checks file is a JSON object that maps a batch name to a list of checks, each
 runs a batch's checks in order and stops at the first failure. A batch with no checks of its own
 runs the run's `--check-command` at the worktree root. A monorepo batch names the directory whose
 Makefile covers the paths it touches.
+
+A deadline is an ISO 8601 time with a zone, such as `2026-12-04T18:00:00Z` or
+`2026-12-04T10:00:00-08:00`. `init` and `set-deadline` refuse any other form, and store the time in
+UTC with a `Z` suffix.
 
 Each command prints one JSON object. Exit 0 means the step is done. Exit 3 means the script
 stopped for the coordinator, with `stop` naming why: a conflict, a failed check, a PR that is not
@@ -110,7 +119,9 @@ import os
 import shlex
 import subprocess
 import sys
+import re
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterator
 
@@ -135,6 +146,44 @@ class Stop(Exception):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail
+
+
+# -- deadlines ---------------------------------------------------------------------------------
+
+
+DURATION = re.compile(r"(\d+)([dhm])")
+UNITS = {"d": "days", "h": "hours", "m": "minutes"}
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_deadline(text: str) -> datetime:
+    # Python 3.9's fromisoformat rejects a trailing Z, so spell UTC as an offset first.
+    try:
+        when = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)
+    except ValueError:
+        when = None
+    if when is None or when.tzinfo is None:
+        raise RunError(f"deadline {text!r} is not an ISO 8601 time with a zone, such as 2026-12-04T18:00:00Z")
+    return when.astimezone(timezone.utc)
+
+
+def format_deadline(when: datetime) -> str:
+    return when.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def parse_duration(text: str) -> timedelta:
+    parts = DURATION.findall(text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        raise RunError(f"duration {text!r} is not a count of days, hours, or minutes, such as 4h, 90m, or 1h30m")
+    total = timedelta()
+    for count, unit in parts:
+        total += timedelta(**{UNITS[unit]: int(count)})
+    if total <= timedelta(0):
+        raise RunError(f"duration {text!r} adds no time")
+    return total
 
 
 # -- run file ----------------------------------------------------------------------------------
@@ -516,6 +565,7 @@ def init(args: argparse.Namespace) -> dict[str, Any]:
         raise RunError(str(e)) from e
 
     checks = parse_checks(args.checks_file, plan) if args.checks_file else {}
+    deadline = format_deadline(parse_deadline(args.deadline))
 
     repo = preflight["repo"]
     slug = repo["nameWithOwner"]
@@ -540,7 +590,7 @@ def init(args: argparse.Namespace) -> dict[str, Any]:
         "delete_branch_on_merge": bool(repo.get("deleteBranchOnMerge")),
         "check_command": args.check_command,
         "review_policy": args.review_policy,
-        "deadline": args.deadline,
+        "deadline": deadline,
         "topic": args.topic,
         "worktrees": str(Path(args.worktrees).expanduser().resolve()),
         "branch_prefix": prefix,
@@ -587,6 +637,53 @@ def set_checks(args: argparse.Namespace) -> dict[str, Any]:
                 recheck.append(name)
         write(path, run)
     return {"event": "checks-set", "batches": sorted(checks), "recheck": sorted(recheck)}
+
+
+def set_deadline(args: argparse.Namespace) -> dict[str, Any]:
+    path = Path(args.run)
+    extension = parse_duration(args.extend) if args.extend else None
+    exact = parse_deadline(args.deadline) if args.deadline else None
+
+    with locked(path):
+        run = load(path)
+        old = run["deadline"]
+        if extension is not None:
+            try:
+                current = parse_deadline(old)
+            except RunError as e:
+                raise RunError(f"the run's deadline {old!r} cannot be read, so it cannot be extended. "
+                               "Pass --deadline with an exact time instead") from e
+            when = max(current, now()) + extension
+        else:
+            when = exact
+        if when <= now():
+            raise RunError(f"deadline {format_deadline(when)} is not in the future")
+
+        # Each open batch's merge-fix loop reads its own copy of the deadline, so a move that skipped
+        # the loop files would leave every running loop on the old budget.
+        deadline = format_deadline(when)
+        # Every loop file is read before any is written, so one that cannot be read moves nothing.
+        records, missing = {}, []
+        for name in sorted(run["batches"]):
+            state = run["batches"][name]
+            if state["status"] != "open" or not state["pr"]:
+                continue
+            loop = loop_file(state_dir_of(path), run["repo"], state["pr"])
+            if not loop.exists():
+                missing.append(name)
+                continue
+            try:
+                records[name] = (loop, json.loads(loop.read_text()))
+            except ValueError as e:
+                raise RunError(f"cannot read loop file {loop}: {e}") from e
+
+        for loop, record in records.values():
+            record["deadline"] = deadline
+            write(loop, record)
+        run["deadline"] = deadline
+        write(path, run)
+    return {"event": "deadline-set", "old": old, "deadline": deadline, "loops": sorted(records),
+            "missing_loops": missing}
 
 
 def status(args: argparse.Namespace) -> dict[str, Any]:
@@ -849,6 +946,12 @@ def main(argv: list[str]) -> int:
     p.add_argument("--run", required=True)
     p.add_argument("--checks-file", required=True)
 
+    p = sub.add_parser("set-deadline", help="move a live run's deadline, and each open batch's loop deadline")
+    p.add_argument("--run", required=True)
+    when = p.add_mutually_exclusive_group(required=True)
+    when.add_argument("--extend", help="a duration to add, such as 4h, 90m, or 1h30m")
+    when.add_argument("--deadline", help="an exact ISO 8601 time with a zone")
+
     p = sub.add_parser("open", help="branch, pick, check, push, and open the PR for a ready batch")
     p.add_argument("--run", required=True)
     p.add_argument("--batch", required=True)
@@ -872,6 +975,8 @@ def main(argv: list[str]) -> int:
             result = set_check_command(args)
         elif args.command == "set-checks":
             result = set_checks(args)
+        elif args.command == "set-deadline":
+            result = set_deadline(args)
         elif args.command == "submodules":
             result = submodules(args)
         elif args.command == "open":

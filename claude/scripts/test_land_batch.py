@@ -219,8 +219,22 @@ def test_init_refuses_to_overwrite_a_run(world, capsys):
                    "--onto", run["onto"], "--batch-tip", run["batch_tip"], "--mainline", "main",
                    "--merge-method", "MERGE", "--topic", "work", "--worktrees", "w", "--staging-branch", "work",
                    "--staging-worktree", str(world["checkout"]), "--check-command", "make ci",
-                   "--review-policy", "bots", "--deadline", "d", "--state-dir", str(world["state"]))
+                   "--review-policy", "bots", "--deadline", "2099-01-01T00:00:00Z", "--state-dir", str(world["state"]))
     assert code == 1 and "already exists" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("deadline", ["d", "2099-01-01T00:00:00", "tomorrow"])
+def test_init_refuses_a_deadline_with_no_readable_time_and_zone(world, capsys, deadline):
+    """Catches a deadline the merge-fix loop cannot compute a budget from, stored without complaint."""
+    run = run_state(world)
+    code, _ = call("init", "--plan", str(world["files"] / "plan.json"),
+                   "--preflight", str(world["files"] / "preflight.json"), "--snapshot", "f" * 40,
+                   "--onto", run["onto"], "--batch-tip", run["batch_tip"], "--mainline", "main",
+                   "--merge-method", "MERGE", "--topic", "work", "--worktrees", "w", "--staging-branch", "work",
+                   "--staging-worktree", str(world["checkout"]), "--check-command", "make ci",
+                   "--review-policy", "bots", "--deadline", deadline, "--state-dir", str(world["state"]))
+    assert code == 1 and "ISO 8601" in capsys.readouterr().err
+    assert not (world["state"] / "land-branch" / "v3" / "acme-widget-fffffff.json").exists()
 
 
 def init_with_prefix(world: dict[str, Any], prefix: str) -> tuple[int, Any]:
@@ -362,6 +376,71 @@ def test_a_new_check_command_reruns_the_checks_on_an_open_batch(world, monkeypat
     code, result = open_one(world)
     assert code == 0 and result["event"] == "open" and seen == ["make test"]
     assert git(world["fork"], "rev-parse", "refs/heads/agent/work/one") == pushed
+
+
+# -- set-deadline ------------------------------------------------------------------------------
+
+
+def at(text: str) -> Callable[[], Any]:
+    return lambda: land_batch.parse_deadline(text)
+
+
+def loop_deadline(world: dict[str, Any], pr: int) -> str:
+    return json.loads((world["state"] / "merge-fix-loop" / f"acme-widget-{pr}.loop.json").read_text())["deadline"]
+
+
+def test_extending_moves_the_run_and_every_open_batch_loop(world, monkeypatch):
+    """Catches an extension that leaves a running merge-fix loop on the old budget."""
+    code, result = open_one(world)
+    assert code == 0 and result["pr"] == 40
+    monkeypatch.setattr(land_batch, "now", at("2098-12-31T00:00:00Z"))
+
+    code, result = call("set-deadline", "--run", str(world["run"]), "--extend", "1h30m")
+    assert code == 0, result
+    assert result == {"event": "deadline-set", "old": "2099-01-01T00:00:00Z", "deadline": "2099-01-01T01:30:00Z",
+                      "loops": ["one"], "missing_loops": []}
+    assert run_state(world)["deadline"] == "2099-01-01T01:30:00Z"
+    assert loop_deadline(world, 40) == "2099-01-01T01:30:00Z"
+
+
+def test_extending_a_run_past_its_deadline_counts_from_now(world, monkeypatch):
+    """Catches an extension of a run that ran out of budget landing in the past, or nearly so."""
+    monkeypatch.setattr(land_batch, "now", at("2099-01-03T12:00:00Z"))
+    code, result = call("set-deadline", "--run", str(world["run"]), "--extend", "2h")
+    assert code == 0 and result["deadline"] == "2099-01-03T14:00:00Z"
+
+
+def test_an_exact_deadline_may_shorten_the_run_and_is_stored_in_utc(world, monkeypatch):
+    monkeypatch.setattr(land_batch, "now", at("2098-12-31T00:00:00Z"))
+    code, result = call("set-deadline", "--run", str(world["run"]), "--deadline", "2098-12-31T10:00:00-08:00")
+    assert code == 0 and result["deadline"] == "2098-12-31T18:00:00Z"
+    assert run_state(world)["deadline"] == "2098-12-31T18:00:00Z"
+
+
+def test_a_deadline_in_the_past_moves_nothing(world, monkeypatch, capsys):
+    """Catches a set-deadline that stops every batch at once by moving the deadline behind now."""
+    code, result = open_one(world)
+    assert code == 0
+    monkeypatch.setattr(land_batch, "now", at("2099-06-01T00:00:00Z"))
+
+    code, _ = call("set-deadline", "--run", str(world["run"]), "--deadline", "2099-05-01T00:00:00Z")
+    assert code == 1 and "not in the future" in capsys.readouterr().err
+    assert run_state(world)["deadline"] == "2099-01-01T00:00:00Z"
+    assert loop_deadline(world, 40) == "2099-01-01T00:00:00Z"
+
+
+@pytest.mark.parametrize("extend", ["4", "4x", "h4", "0h", "4h 30m", "-1h"])
+def test_an_unreadable_or_empty_extension_is_refused(world, capsys, extend):
+    code, _ = call("set-deadline", "--run", str(world["run"]), f"--extend={extend}")
+    assert code == 1 and "duration" in capsys.readouterr().err
+    assert run_state(world)["deadline"] == "2099-01-01T00:00:00Z"
+
+
+def test_set_deadline_takes_exactly_one_of_extend_and_deadline(world, capsys):
+    for extra in ((), ("--extend", "1h", "--deadline", "2099-02-01T00:00:00Z")):
+        with pytest.raises(SystemExit) as e:
+            call("set-deadline", "--run", str(world["run"]), *extra)
+        assert e.value.code == 2
 
 
 def test_open_restores_the_loop_file_a_crashed_run_never_wrote(world):
