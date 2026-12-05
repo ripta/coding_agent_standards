@@ -732,6 +732,11 @@ def open_batch(args: argparse.Namespace, run_checks: Callable[[str, Path, Path],
     branch = state["branch"] or pr_watch.branch_name(prefix, run["topic"], name)
     worktree = Path(state["worktree"] or Path(run["worktrees"]) / f"{run['topic']}-{name}")
 
+    # A new PR needs both files. Stop before the picks, the checks, and the push spend anything on a run that would
+    # fail at the end.
+    if state["pr"] is None and not (args.title_file and args.body_file) and not find_pr(run, branch):
+        raise Stop("needs-title-and-body", hint="re-run open with --title-file and --body-file")
+
     git(["fetch", remotes["mainline"]], root)
     if remotes["push"] != remotes["mainline"]:
         git(["fetch", remotes["push"]], root)
@@ -793,7 +798,7 @@ def open_batch(args: argparse.Namespace, run_checks: Callable[[str, Path, Path],
             number, url = existing["number"], existing["url"]
         else:
             if not args.title_file or not args.body_file:
-                raise RunError("opening the PR needs --title-file and --body-file")
+                raise Stop("needs-title-and-body", hint="re-run open with --title-file and --body-file")
             title = Path(args.title_file).read_text().strip()
             url = gh(["pr", "create", "--repo", run["repo"], "--base", run["mainline"],
                       "--head", remotes["head_prefix"] + branch, "--title", title,

@@ -456,6 +456,18 @@ def test_open_restores_the_loop_file_a_crashed_run_never_wrote(world):
     assert json.loads(loop.read_text()) == written
 
 
+def test_open_stops_before_the_checks_when_a_new_pr_has_no_title_or_body(world, monkeypatch):
+    """Catches a run that spends the local checks and a push, then fails on a missing title or body."""
+    seen = []
+    monkeypatch.setattr(land_batch, "run_checks", lambda command, wt, log: seen.append(wt) or 0)
+    code, result = call("open", "--run", str(world["run"]), "--batch", "one")
+    assert code == 3 and result["stop"] == "needs-title-and-body"
+    assert seen == [] and git(world["fork"], "for-each-ref", "refs/heads/agent/work/one") == ""
+
+    code, result = open_one(world)
+    assert code == 0 and result["event"] == "opened" and len(seen) == 1
+
+
 def test_open_adopts_the_pr_a_crashed_run_already_opened(world):
     """Catches a duplicate PR when a run died between gh pr create and the run-file write."""
     world["gh"].listed = [{"number": 7, "url": "u/7", "headRepositoryOwner": {"login": "elsewhere"}},

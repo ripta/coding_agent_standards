@@ -292,6 +292,8 @@ Act on each `stop` by its name:
 - `cherry-pick-in-progress` means a pick is still unfinished in the worktree. Finish it as above
 - `pick-count-mismatch` means the worktree holds a different number of picked commits than the batch. Compare them
   with the plan. Re-run `open` with `--picked` only when every commit is there or the user agreed to skip one
+- `needs-title-and-body` means the batch has no PR yet and `open` lacked `--title-file` or `--body-file`. It stops
+  before the picks, the checks, and the push. Write both files and re-run `open` with them
 - `branch-without-worktree` means the batch branch exists with no worktree. Show the user, and land that batch by hand
 - `worktree-without-run-record` means the batch's worktree exists, but the run file never recorded creating it, as after
   a second `init`. Use `set-check-command` instead of a second `init` next time. Show the user, with `git cherry`
