@@ -171,6 +171,43 @@ def test_merged_and_conflict_events():
     assert pr_watch.pr_events(state, _pr(merged=True, state="MERGED"), 2, 600) == []
 
 
+_AUTO = {"enabledAt": "t", "mergeMethod": "MERGE"}
+
+
+def test_auto_merge_left_open_on_a_clean_pr_is_reported_once_after_the_grace():
+    """Catches a loop that waits out its budget on an auto-merge GitHub never fires, as after a rerun."""
+    state = {}
+    clean = _pr([_run("t")], mergeStateStatus="CLEAN", autoMergeRequest=_AUTO)
+    assert _kinds(pr_watch.pr_events(state, clean, 0, 600)) == ["checks-done"]
+    assert pr_watch.pr_events(state, clean, pr_watch.AUTO_MERGE_GRACE - 1, 600) == []
+
+    events = pr_watch.pr_events(state, clean, pr_watch.AUTO_MERGE_GRACE, 600)
+    assert _kinds(events) == ["auto-merge-stalled"]
+    assert events[0]["method"] == "MERGE" and events[0]["sha"] == "s1"
+    assert pr_watch.pr_events(state, clean, pr_watch.AUTO_MERGE_GRACE + 60, 600) == []
+
+
+def test_auto_merge_grace_restarts_when_the_pr_stops_being_clean():
+    """Catches a stall reported for time the PR spent blocked, or on a rerun that is still running."""
+    state = {}
+    clean = _pr([_run("t")], mergeStateStatus="CLEAN", autoMergeRequest=_AUTO)
+    pr_watch.pr_events(state, clean, 0, 600)
+    pr_watch.pr_events(state, _pr([_run("t", status="QUEUED", conclusion=None)], mergeStateStatus="BLOCKED",
+                                  autoMergeRequest=_AUTO), 100, 600)
+    assert _kinds(pr_watch.pr_events(state, clean, 200, 600)) == ["checks-done"]
+    assert pr_watch.pr_events(state, clean, 200 + pr_watch.AUTO_MERGE_GRACE - 1, 600) == []
+    assert _kinds(pr_watch.pr_events(state, clean, 200 + pr_watch.AUTO_MERGE_GRACE, 600)) == ["auto-merge-stalled"]
+
+
+def test_no_stall_without_auto_merge_or_while_the_pr_sits_in_a_merge_queue():
+    """Catches a direct merge offered on a PR that never asked for one, or one a merge queue is handling."""
+    for extra in ({"autoMergeRequest": None}, {"autoMergeRequest": _AUTO, "isInMergeQueue": True}):
+        state = {}
+        pr = _pr([_run("t")], mergeStateStatus="CLEAN", **extra)
+        pr_watch.pr_events(state, pr, 0, 600)
+        assert pr_watch.pr_events(state, pr, pr_watch.AUTO_MERGE_GRACE * 2, 600) == []
+
+
 class _Clock:
     def __init__(self):
         self.now = 0.0

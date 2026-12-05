@@ -276,6 +276,9 @@ Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr 
   when the PR's base is the mainline, its head is the one `open` pushed, and every check finished with no required
   check failed. Handle each check in its `failed_not_required` list, or in a `checks-failed` stop, as `merge-fix-loop`
   "A check failed" says
+- **`auto-merge-stalled`.** Run `land_batch.py merge --run <run> --batch <name> --direct`. It checks the same gates
+  as `merge`, then merges the PR now with the run's method. It stops with `not-clean` or `in-merge-queue` instead of
+  merging past the base's own gate. On a stop, keep watching
 - **`merged`.** Run `land_batch.py finish --run <run> --batch <name>`. It removes the worktree, the local branch, and
   the pushed branch, and deletes the PR's state files. Its `ready` list names the batches to `open` next
 - **Any change to a batch branch.** A fix for a failed check or a review comment, and a rebase after a conflict, all

@@ -73,11 +73,16 @@ PASSING_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # network blip or a rate-limit window, not a reason to wake the loop.
 ERROR_THRESHOLD = 3
 
+# Seconds a PR may sit open, CLEAN, with its checks done and auto-merge on, before `watch` reports
+# the auto-merge as stalled. GitHub sometimes never fires an auto-merge, as after a failed check is
+# rerun to green, so the loop merges directly instead of waiting out its budget.
+AUTO_MERGE_GRACE = 300
+
 PR_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      number url state merged isDraft mergeable mergeStateStatus headRefName baseRefName headRefOid
+      number url state merged isDraft mergeable mergeStateStatus headRefName baseRefName headRefOid isInMergeQueue
       autoMergeRequest { enabledAt mergeMethod }
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state
         contexts(first: 100) { pageInfo { hasNextPage } nodes {
@@ -217,6 +222,7 @@ def summarize(pr: dict[str, Any]) -> dict[str, Any]:
         "mergeable": pr.get("mergeable"),
         "merge_state": pr.get("mergeStateStatus"),
         "auto_merge": pr.get("autoMergeRequest"),
+        "in_merge_queue": bool(pr.get("isInMergeQueue")),
         "checks": checks,
         "checks_truncated": truncated,
         "pending": sorted(c["name"] for c in checks if c["bucket"] == PENDING),
@@ -296,6 +302,16 @@ def pr_events(state: dict[str, Any], pr: dict[str, Any], now: float, appear_time
     elif not checks and now - head["first_seen"] >= appear_timeout and not head.get("no_checks"):
         head["no_checks"] = True
         emit("no-checks", sha=sha, waited=int(now - head["first_seen"]))
+
+    auto = pr.get("autoMergeRequest")
+    if head.get("done") and auto and pr.get("mergeStateStatus") == "CLEAN" and not pr.get("isInMergeQueue"):
+        since = head.setdefault("clean_since", now)
+        if now - since >= AUTO_MERGE_GRACE and not head.get("stalled"):
+            head["stalled"] = True
+            emit("auto-merge-stalled", sha=sha, method=auto.get("mergeMethod"), waited=int(now - since))
+    else:
+        head.pop("clean_since", None)
+        head.pop("stalled", None)
 
     if pr.get("mergeStateStatus") == "DIRTY" and not head.get("conflict"):
         head["conflict"] = True

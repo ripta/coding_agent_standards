@@ -110,6 +110,8 @@ one wake-up. Act on every event it printed, push once, then arm the next wait. I
 - `conflict`: the PR no longer merges cleanly into its base
 - `behind`: the base has commits the head lacks. It fires once per head. Act on it only when the base requires
   up-to-date branches, or when the caller says to
+- `auto-merge-stalled`: the PR sat open and `CLEAN`, with its checks done and auto-merge on, for 5 minutes. GitHub
+  sometimes never fires an auto-merge, as after a failed check is rerun to green. A PR in a merge queue never reports it
 - `merged`, `closed`: the PR is done, one way or the other
 - `timeout`: this wait ended with nothing new. Re-arm while budget remains
 - `error`: `gh` failed three polls in a row. Read the message before deciding anything
@@ -307,6 +309,14 @@ noted.
 
 On `behind`, when the base requires up-to-date branches, rebase onto the base and push as in the conflict case above.
 Otherwise leave it.
+
+### Auto-merge stalled
+
+On `auto-merge-stalled`, merge the PR directly. The merge this loop was asked for already covers it. Run
+`pr_watch.py snapshot` first, and merge only when it still shows the PR open, `merge_state` `CLEAN`, its `base`
+equal to `merge_into`, no failed required check, and `in_merge_queue` false. Then run `gh pr merge N --<method>`
+with the method the event names, and arm the watch again for `merged`. When a gate fails, keep waiting, since the
+next stall or event will say more.
 
 ### The PR merged
 

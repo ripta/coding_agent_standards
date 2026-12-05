@@ -949,6 +949,33 @@ def test_a_closed_pr_stops_its_batch(world):
     assert run_state(world)["batches"]["one"]["status"] == "stopped"
 
 
+def test_merge_direct_merges_a_clean_pr_whose_auto_merge_stalled(world):
+    """Catches a batch left open for good when GitHub never fires an auto-merge that is already on."""
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    auto = {"enabledAt": "t", "mergeMethod": "MERGE"}
+    world["gh"].set(40, [("ci", "COMPLETED", "SUCCESS")], headRefOid=head, autoMergeRequest=auto,
+                    mergeStateStatus="CLEAN")
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one", "--direct")
+    assert code == 0 and result["event"] == "merge-requested"
+    assert ["pr", "merge", "40", "--repo", REPO, "--merge"] in world["gh"].calls
+
+
+@pytest.mark.parametrize("fields, stop", [
+    ({"mergeStateStatus": "BLOCKED"}, "not-clean"),
+    ({"mergeStateStatus": "CLEAN", "isInMergeQueue": True}, "in-merge-queue"),
+])
+def test_merge_direct_refuses_a_pr_that_is_not_clean_or_sits_in_a_merge_queue(world, fields, stop):
+    """Catches a direct merge that skips the base's own gate, or jumps a merge queue."""
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    world["gh"].set(40, [("ci", "COMPLETED", "SUCCESS")], headRefOid=head,
+                    autoMergeRequest={"enabledAt": "t", "mergeMethod": "MERGE"}, **fields)
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one", "--direct")
+    assert code == 3 and result["stop"] == stop
+    assert not any(c[:2] == ["pr", "merge"] for c in world["gh"].calls)
+
+
 def test_merge_turns_on_auto_merge_with_the_runs_method(world):
     open_one(world)
     head = run_state(world)["batches"]["one"]["pushed_head"]

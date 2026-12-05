@@ -12,7 +12,7 @@
     python3 land_batch.py set-deadline --run FILE (--extend DURATION | --deadline ISO)
     python3 land_batch.py submodules --worktree DIR --base SHA --tip SHA
     python3 land_batch.py open --run FILE --batch NAME [--title-file FILE --body-file FILE] [--picked]
-    python3 land_batch.py merge --run FILE --batch NAME
+    python3 land_batch.py merge --run FILE --batch NAME [--direct]
     python3 land_batch.py finish --run FILE --batch NAME
 
 The coordinator in the land-branch skill owns every judgement and the run's one watcher. This
@@ -23,7 +23,9 @@ script owns the steps between them, and it never waits on CI or reviews:
   or rebase in the worktree: it reruns the checks on the new head and pushes it, with a lease
   pinned to the head it last pushed when a rebase rewrote the branch
 - `merge` turns on merging once every check on the pushed head finished and no required check
-  failed. It names the failed checks that are not required, for the coordinator to look at
+  failed. It names the failed checks that are not required, for the coordinator to look at.
+  `--direct` merges a CLEAN PR now, through the same gates, for an auto-merge that stalled. It
+  refuses a PR in a merge queue
 - `finish` cleans up a merged batch and names the batches it made ready
 - `set-check-command` changes the run's local check command. The next `open` of each open batch
   that has no checks of its own reruns the checks on its head
@@ -872,9 +874,11 @@ def merge(args: argparse.Namespace) -> dict[str, Any]:
 
     done = {"batch": args.batch, "pr": pr, "failed_not_required": [c for c in snap["failed"] if c not in blocking]}
     method = "--" + run["merge_method"].lower()
-    if snap["auto_merge"]:
+    if snap["auto_merge"] and not args.direct:
         return {"event": "auto-merge-on", **done}
-    if run["auto_merge"]:
+    if args.direct and snap["in_merge_queue"]:
+        raise Stop("in-merge-queue")
+    if run["auto_merge"] and not args.direct:
         gh(["pr", "merge", str(pr), "--repo", run["repo"], "--auto", method])
         return {"event": "auto-merge-on", **done}
     if snap["merge_state"] != "CLEAN":
@@ -969,6 +973,9 @@ def main(argv: list[str]) -> int:
         p = sub.add_parser(command, help=text)
         p.add_argument("--run", required=True)
         p.add_argument("--batch", required=True)
+    sub.choices["merge"].add_argument(
+        "--direct", action="store_true",
+        help="merge now instead of through auto-merge, after pr_watch reports auto-merge-stalled")
 
     args = parser.parse_args(argv)
     try:
