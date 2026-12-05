@@ -1,0 +1,23 @@
+{
+  "name": "Default",
+  "description": "Neutral slate with a blue accent and light statement slides, in the system fonts",
+  "colors": {
+    "ink": "#0b0e13",
+    "bg": "#161b24",
+    "bg_glow": "#243044",
+    "deep": "#1f3a5f",
+    "text": "#eef1f6",
+    "muted": "#a3acbb",
+    "accent": "#6ea8ff",
+    "accent_2": "#7dd3c0",
+    "danger": "#ff8a7a",
+    "alt_bg": "#f2f4f7",
+    "alt_text": "#161b24",
+    "alt_accent": "#2357c6"
+  },
+  "fonts": {
+    "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+    "body": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+    "mono": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
+  }
+}

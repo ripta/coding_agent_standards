@@ -85,6 +85,7 @@ setting this table does not list, or when the table lists one nothing names.
 | `~/.config/coding_agent_standards/cloudbuild.json` | The GCP project, region, connections, and release app for Cloud Build | `cloudbuild`, `debug-ci` |
 | `~/.config/coding_agent_standards/pr-targets.json` | Whether a fork checkout's PRs land in the parent or the fork, per fork | `pr_watch.py preflight`, `tracker-sync` |
 | `~/.config/coding_agent_standards/presentation.json` | Where decks are written, their theme, and their speaker notes | `presentation` |
+| `~/.config/coding_agent_standards/presentation-themes/` | Saved HTML deck themes, one JSON file each | `presentation`, `html_deck.py` |
 | `~/.config/coding_agent_standards/session-report.json` | Where reports are written | `session-report`, `research-audit`, `presentation` |
 | `~/.config/coding_agent_standards/tracker-sync.json` | Trackers, and the repo paths mapped to their groups | `tracker-sync` |
 | `~/.config/coding_agent_standards/walkthrough.json` | Where walkthrough pages are written | `walkthrough` |

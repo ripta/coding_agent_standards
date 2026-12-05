@@ -33,8 +33,9 @@ test-python-floor: ## Run the pytest suites under the oldest supported Python, P
 	uvx --python $(PYTHON_FLOOR) --with pyyaml --with pytest-xdist pytest -q -n auto $(PYTEST_PATHS)
 
 .PHONY: test-js
-test-js: ## Run the architecture-exploration workflow tests
+test-js: ## Run the JavaScript tests: the architecture-exploration workflow and the HTML deck engine
 	node claude/skills/architecture-exploration/workflow.test.mjs
+	node claude/skills/presentation/html/engine.test.mjs
 
 # Builds into a temporary directory, so ci stays read-only and leaves opencode/ alone.
 .PHONY: test-opencode

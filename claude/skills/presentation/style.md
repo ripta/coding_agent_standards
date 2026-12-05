@@ -50,7 +50,8 @@ When a slide breaks these limits, split it or demote some of it. Do not shrink i
 
 ## Slide types
 
-Pick from these before inventing a layout.
+Pick from these before inventing a layout. They are written in presenterm syntax here. An HTML deck writes the same
+types in the markup `html.md` "Slide types" gives, and its steps follow "Reveals" below.
 
 - Divider: `<!-- jump_to_middle -->`, then the section title. Use one before each part of a long deck, and one before
   the appendix

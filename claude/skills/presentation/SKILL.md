@@ -1,19 +1,25 @@
 ---
 name: presentation
 description: |
-  Use this skill to build a terminal slide deck for presenterm from existing source
-  material: research, proposals, ADRs, ARCHITECTURE.md, design docs, implementation
-  reports, or code. It inventories how much detail the sources hold, asks how much the
-  main deck and the appendix should carry, then writes slides.md with speaker notes, and
-  d2 diagrams only where a shape carries the claim. Triggers: "/presentation <topic>", "make a deck/slides/talk about X",
-  "presenterm deck for X". DO NOT trigger for a .pptx or Google Slides deck, an HTML
-  explainer page (walkthrough), or a written report (session-report).
+  Use this skill to build a slide deck from existing source material: research, proposals,
+  ADRs, ARCHITECTURE.md, design docs, implementation reports, or code. It builds either a
+  terminal deck for presenterm or a fullscreen, animated HTML deck in one self-contained
+  file. It inventories how much detail the sources hold, asks how much the main deck and the
+  appendix should carry, then writes the slides with speaker notes, and d2 diagrams only
+  where a shape carries the claim. Triggers: "/presentation <topic>", "make a deck/slides/talk
+  about X", "presenterm deck for X", "HTML deck/slides for X". DO NOT trigger for a .pptx or
+  Google Slides deck, an HTML explainer page that scrolls (walkthrough), or a written report
+  (session-report).
 model: opus
 allowed-tools: Agent, AskUserQuestion, Bash, Read, Write, Edit, Glob, Grep
 ---
 
-You build one presenterm deck from material that already exists. You do not research the topic. You decide what
-matters in the sources, cut the rest, and lay what remains out as slides a person can present.
+You build one deck from material that already exists. You do not research the topic. You decide what matters in the
+sources, cut the rest, and lay what remains out as slides a person can present.
+
+A deck has one of two formats. A presenterm deck is `slides.md`, which runs in a terminal. An HTML deck is `deck.html`,
+which runs fullscreen in a browser, with motion. The steps up to the outline are the same for both. Writing and
+checking branch by format.
 
 The deck runs top-down. The main slides carry the answer and the evidence at the depth the user picks. The appendix
 carries the detail behind them, for questions.
@@ -24,10 +30,14 @@ Read these before writing any slide. They live in this skill's directory (`${CLA
 that variable is unset).
 
 - `style.md`: the spine, the detail tiers, the density limits, the slide types, and the speaker-note styles. It is the
-  authority on what a slide may hold
+  authority on what a slide may hold, in either format
 - `presenterm.md`: the presenterm syntax this skill writes, for presenterm 0.15.0 and later
-- `check.py`: static checks on a written deck. presenterm cannot render from a non-interactive shell, so this is the
-  only check you can run yourself
+- `check.py`: static checks on a written presenterm deck. presenterm cannot render from a non-interactive shell, so
+  this is the only check you can run yourself
+- `html.md`: how an HTML deck is written: the slide vocabulary, motion, themes, and how to check the rendered deck.
+  Read it only for an HTML deck
+- `html_deck.py`: lists and checks themes, checks an HTML deck's `slides.html`, and builds `deck.html`
+- `html/`: the engine, the page template, and the shipped themes that `html_deck.py` builds from
 
 ## Workflow
 
@@ -35,12 +45,16 @@ that variable is unset).
 
 No question belongs in this step.
 
-1. Run `presenterm --version`. Below 0.15.0, stop and tell the user to upgrade, with `brew upgrade presenterm` on
-   macOS. That release added d2 rendering
-2. Run `command -v d2` and `command -v mmdc`. Record which exist. Neither is a reason to stop yet
-3. Read `TERM_PROGRAM` and `TERM`. Only kitty honors `font_size`
-4. Read the preference file. See "Preferences"
-5. Resolve the topic to source files. See "Finding sources"
+1. Note whether the request names a format: presenterm, a terminal deck, HTML, or a browser deck
+2. Run `presenterm --version`, unless the request names HTML. Missing, or below 0.15.0, rules out the presenterm
+   format. That release added d2 rendering. When the request names presenterm, stop and tell the user to upgrade, with
+   `brew upgrade presenterm` on macOS
+3. Run `python3 "${CLAUDE_SKILL_DIR}/html_deck.py" themes`, unless the request names presenterm. Record each valid
+   theme's `ref`, name, and description, saved themes first
+4. Run `command -v d2` and `command -v mmdc`. Record which exist. Neither is a reason to stop yet
+5. Read `TERM_PROGRAM` and `TERM`. Only kitty honors `font_size`
+6. Read the preference file. See "Preferences"
+7. Resolve the topic to source files. See "Finding sources"
 
 ### Step 2: Inventory the sources
 
@@ -77,9 +91,17 @@ Make one AskUserQuestion call. Build its options from the inventory's counts, ne
 1. Main-deck depth. Offer headlines only, with supporting detail in speaker notes, and headlines plus supporting
    slides. Give each option its slide count and a rough talk length, at one to two minutes per main slide
 2. Appendix depth. Offer none, supporting, and supporting plus deep, each with its slide count
-3. Speaker-note style, `checklist` or `script`, when the preference file has none and the request did not say. See
+3. Format and look. Ask it every time, unless the request names a format. Never save the answer, since each talk picks
+   its own. Make it one question:
+   - When the format is open, offer presenterm first, then HTML with up to two valid themes from Step 1, saved ones
+     first, then the shipped `default`. When presenterm was ruled out in Step 1, leave it off and say why
+   - When the request names HTML, offer up to four valid themes instead
+   - Say in the question that the user may instead name another saved theme, point to a visual identity, or describe
+     one. A visual identity can be a brand guide, a style sheet, or an existing page. `html.md` "Making a theme" turns
+     a pointer or a description into a theme
+4. Speaker-note style, `checklist` or `script`, when the preference file has none and the request did not say. See
    `style.md` "Speaker notes"
-4. The output directory, when the preference file has none or it no longer exists
+5. The output directory, when the preference file has none or it no longer exists
 
 When there are still free slots, add the unresolved source questions from Step 1, such as two subsystems matching the
 topic. When more than four questions remain, ask the four that unblock the most work. State the rest as assumptions in
@@ -92,7 +114,11 @@ Write the preference file when the answers set a value it lacked.
 Write the outline in chat. It is the review gate. Wait for the user to approve or change it before writing the deck.
 
 - The spine, in one sentence
-- Every slide in order: its number, its slide type from `style.md`, its claim title, and its visual
+- The format, and for an HTML deck its theme. A theme made from a pointer or a description shows its name, its colors,
+  its fonts, and any color `theme-check` made you change. Offer to save it under a name the user picks, per `html.md`
+  "Making a theme"
+- Every slide in order: its number, its slide type from `style.md`, its claim title, and its visual. For an HTML deck,
+  name the slide's motion too: its entrances, and each step it waits for
 - For each diagram, the shape it shows that a sentence cannot, such as "two paths merge at the queue"
 - The appendix slides, each with the main slide it backs
 - What the inventory cut, in one line per topic, so the user can pull one back in
@@ -107,6 +133,8 @@ When the user changes the outline, revise it and show it again. Do not start wri
 Create `<dir>/YYYYMMDD-<slug>/`, with today's date and a kebab-case slug naming the subject, not the activity. On a
 collision, extend the slug. Never overwrite an existing deck.
 
+For an HTML deck, follow "Writing an HTML deck" below instead of the rest of this step.
+
 Write `slides.md` in that directory. Copy every local image the deck shows into `assets/` beside it. presenterm cannot
 load remote images.
 
@@ -120,11 +148,34 @@ load remote images.
 - Start the appendix with a divider slide titled `Appendix`. `check.py` relaxes the density limits from there on
 - Emit `font_size` only when Step 1 found kitty
 
+#### Writing an HTML deck
+
+Read `html.md` first.
+
+1. When the theme came from a pointer or a description, save it where the user approved in the outline. Otherwise keep
+   it in the scratchpad, and pass its path to the build
+2. Render each d2 diagram to `assets/<name>.svg`, with its `theme-overrides` taken from the deck theme's colors. Copy
+   every other local image the deck shows into `assets/`
+3. Write `slides.html` in the deck directory, in the vocabulary `html.md` defines. The presenterm deck's rules still
+   hold. Follow the outline's slide types and `style.md`'s limits, and source every number. Give every main slide a
+   speaker note, and start the appendix with a divider
+4. Build it:
+
+   ```sh
+   python3 "${CLAUDE_SKILL_DIR}/html_deck.py" build <deck>/slides.html --theme <ref or path> --title "<title>" \
+     --notes <checklist|script>
+   ```
+
+   The build runs the HTML check first, and writes `deck.html` only when it finds no error
+
 ### Step 6: Check
 
 ```sh
 python3 "${CLAUDE_SKILL_DIR}/check.py" <deck>/slides.md --notes <checklist|script>
 ```
+
+For an HTML deck, run `python3 "${CLAUDE_SKILL_DIR}/html_deck.py" check <deck>/slides.html --notes <checklist|script>`
+instead, and rebuild after each fix. Then check the rendered deck as `html.md` "Checking the rendered deck" says.
 
 Fix every error. Fix each warning by splitting the slide or demoting content to the notes or the appendix, as `style.md`
 says. Fix a thin-diagram warning by replacing the diagram with the sentence it says. Do not raise a limit to silence a
@@ -139,7 +190,16 @@ Mermaid-only chart when the user declines to install `mmdc`, which `style.md` tu
 
 ### Step 7: Report
 
-Give the user:
+For an HTML deck, give the user:
+
+- The absolute path to `deck.html`, and to `slides.html` for edits. Open `deck.html` with `open <path>`
+- The spine, and the slide count, split into main and appendix
+- The theme, and where a new theme was saved
+- Any warnings left, with the reason for keeping each
+- The keys: `→` and `←` to step, `O` for the overview, `S` for notes, `F` for fullscreen, and the rebuild command
+- What you checked in the browser, slide by slide, or that the layout is unchecked
+
+For a presenterm deck, give the user:
 
 - The absolute path to `slides.md`
 - The spine
@@ -171,6 +231,9 @@ this skill, and never commit it.
 - `theme`: a presenterm theme name that pins every deck to one theme. When it is absent, decks use the `light`/`dark`
   pair, which follows the terminal's background
 - `speaker_notes`: `checklist` or `script`
+
+The file never holds a format. Step 3 asks for it on every deck whose request does not name one. HTML themes are not
+in this file either. They live in `~/.config/coding_agent_standards/presentation-themes/`, per `html.md` "Themes".
 
 Precedence, for each key:
 
@@ -207,7 +270,13 @@ More than one plausible set of sources is an ambiguity for Step 3. Finding nothi
   limit to pass `check.py`
 - Draw a diagram only when its shape is the claim, per `style.md`. Draw it in d2. Use Mermaid only for the chart kinds
   `style.md` lists, and only when `mmdc` exists. A chart of data follows `style.md` "Charts"
-- Write only inside the new deck directory, plus the preference file. Never overwrite an existing deck. Do not commit
-  the deck unless the user asks, or the project's rules allow commits on the user's behalf. Never push
-- Run `check.py` and fix its errors before reporting. A missing `d2` or `mmdc` is the exception: report the install
-  command and keep the diagram. Hand the user the commands to see the deck, since you cannot render it yourself
+- Write only inside the new deck directory, plus the preference file, and a theme the user approved saving. Never
+  overwrite an existing deck. Do not commit the deck unless the user asks, or the project's rules allow commits on the
+  user's behalf. Never push
+- Run `check.py`, or `html_deck.py check` for an HTML deck, and fix its errors before reporting. A missing `d2` or
+  `mmdc` is the exception: report the install command and keep the diagram. Hand the user the commands to see a
+  presenterm deck, since you cannot render it yourself
+- Never write an HTML deck's own script or styles. The engine and the theme own them. A missing feature goes into the
+  engine, with a test
+- Never commit a theme drawn from a private repo or a team's brand into this skill. It is a saved theme on the user's
+  machine
