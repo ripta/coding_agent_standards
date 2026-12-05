@@ -24,3 +24,4 @@ oldest open one.
 | [20261129-testing-practice-cites-repo-path](20261129-testing-practice-cites-repo-path.md) | open | `practices/testing.md` cites `claude/rules/work-discipline.md`, which resolves nowhere in a built bundle |
 | [20261130-memory-sweep-ignores-hub-links](20261130-memory-sweep-ignores-hub-links.md) | open | `memory.py sweep` reports a memory linked from a hub file as having no index line |
 | [20261130-supersede-wording-predates-design-md](20261130-supersede-wording-predates-design-md.md) | open | Three files still say an ADR is superseded when its reason no longer holds |
+| [20261204-short-lease-name-push-rejected](20261204-short-lease-name-push-rejected.md) | open | A force-with-lease push with a short branch name was rejected though the lease matched; not confirmed |
