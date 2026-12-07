@@ -330,8 +330,12 @@ format_reset_time() {
     local style="$2"
     [ -z "$iso_str" ] || [ "$iso_str" = "null" ] && return
 
-    local epoch
-    epoch=$(iso_to_epoch "$iso_str")
+    format_reset_epoch "$(iso_to_epoch "$iso_str")" "$style"
+}
+
+format_reset_epoch() {
+    local epoch="$1"
+    local style="$2"
     [ -z "$epoch" ] && return
 
     local result=""
@@ -1052,8 +1056,12 @@ fetch_usage() {
         -H "anthropic-beta: oauth-2025-04-20" \
         -H "User-Agent: claude-code/2.1.34" \
         "https://api.anthropic.com/api/oauth/usage" 2>/dev/null)
-    # Write to a temp file and rename, so a reader never sees a partial file
-    if [ -n "$response" ] && echo "$response" | jq -e '.five_hour' >/dev/null 2>&1; then
+    # Write to a temp file and rename, so a reader never sees a partial file.
+    #
+    # Either window may be null: Ultra has no five-hour window, and enterprise plans have no weekly one. An error
+    # body has neither key, and must not replace the last good quota.
+    if [ -n "$response" ] &&
+        echo "$response" | jq -e 'type == "object" and (has("five_hour") or has("seven_day"))' >/dev/null 2>&1; then
         echo "$response" > "${cache_file}.$$"
         mv -f "${cache_file}.$$" "$cache_file"
     fi
@@ -1129,27 +1137,49 @@ if $is_bedrock && [ -n "$bedrock_usage_data" ] && echo "$bedrock_usage_data" | j
            (.[1].cost // ""),
            (.[1].cost_partial // false)]
         | map(tostring) | join("|")')"
-elif [ -n "$usage_data" ] && echo "$usage_data" | jq -e . >/dev/null 2>&1; then
-    five_pct=$(echo "$usage_data" | jq -r '.five_hour.utilization // 0' | awk '{printf "%.0f", $1}')
-    five_reset_iso=$(echo "$usage_data" | jq -r '.five_hour.resets_at // empty')
-    five_reset=$(format_reset_time "$five_reset_iso" "time")
-    five_bar=$(build_usage_bar "$five_pct")
-    five_color=$(usage_bar_color "$five_pct")
+elif ! $is_bedrock; then
+    # Each line is "<style>|<percent>|<reset>", five-hour window first. A window is drawn only when the source has
+    # it, whatever the plan: Ultra may or may not have a five-hour window, and enterprise has no weekly one.
+    #
+    # Claude Code's stdin rate_limits are fresher than the cache, so they win when they hold any window. They lack
+    # extra usage, which still comes from the cache. The reset is epoch seconds on stdin and ISO 8601 in the cache.
+    quota_windows=$(echo "$input" | jq -r '
+        (.rate_limits // {}) as $rl
+        | [["time", $rl.five_hour], ["date", $rl.seven_day]][]
+        | select(.[1] | type == "object")
+        | [.[0], (.[1].used_percentage // 0), (.[1].resets_at // "")] | map(tostring) | join("|")' 2>/dev/null)
+    quota_reset_is_epoch=true
 
-    usage_segments=" ${SEP} ${five_bar} ${five_color}${five_pct}%${RESET} ${DIM}${five_reset}${RESET}"
-
-    # Enterprise plans return .seven_day as null — no per-user weekly cap.
-    if echo "$usage_data" | jq -e '.seven_day' >/dev/null 2>&1; then
-        seven_pct=$(echo "$usage_data" | jq -r '.seven_day.utilization // 0' | awk '{printf "%.0f", $1}')
-        seven_reset_iso=$(echo "$usage_data" | jq -r '.seven_day.resets_at // empty')
-        seven_reset=$(format_reset_time "$seven_reset_iso" "date")
-        seven_bar=$(build_usage_bar "$seven_pct")
-        seven_color=$(usage_bar_color "$seven_pct")
-        usage_segments+=" ${SEP} ${seven_bar} ${seven_color}${seven_pct}%${RESET} ${DIM}${seven_reset}${RESET}"
+    if [ -z "$quota_windows" ] && [ -n "$usage_data" ]; then
+        quota_windows=$(echo "$usage_data" | jq -r '
+            [["time", .five_hour], ["date", .seven_day]][]
+            | select(.[1] | type == "object")
+            | [.[0], (.[1].utilization // 0), (.[1].resets_at // "")] | map(tostring) | join("|")' 2>/dev/null)
+        quota_reset_is_epoch=false
     fi
 
-    extra_enabled=$(echo "$usage_data" | jq -r '.extra_usage.is_enabled // false')
-    if [ "$extra_enabled" = "true" ] && { [ "$five_pct" -ge 90 ] || [ "${seven_pct:-0}" -ge 90 ]; }; then
+    max_pct=0
+    while IFS='|' read -r style raw_pct reset; do
+        [ -n "$style" ] || continue
+
+        win_pct=$(echo "$raw_pct" | awk '{printf "%.0f", $1}')
+        [ "$win_pct" -gt "$max_pct" ] && max_pct=$win_pct
+
+        if $quota_reset_is_epoch; then
+            win_reset=$(format_reset_epoch "$reset" "$style")
+        else
+            win_reset=$(format_reset_time "$reset" "$style")
+        fi
+
+        usage_segments+=" ${SEP} $(build_usage_bar "$win_pct") $(usage_bar_color "$win_pct")${win_pct}%${RESET}"
+        usage_segments+=" ${DIM}${win_reset}${RESET}"
+    done <<< "$quota_windows"
+
+    extra_enabled=false
+    if [ -n "$usage_data" ]; then
+        extra_enabled=$(echo "$usage_data" | jq -r '.extra_usage.is_enabled // false' 2>/dev/null)
+    fi
+    if [ "$extra_enabled" = "true" ] && [ "$max_pct" -ge 90 ]; then
         extra_used_raw=$(echo "$usage_data" | jq -r '.extra_usage.used_credits // 0')
         if [ "$extra_used_raw" != "0" ] && [ "$extra_used_raw" != "0.0" ]; then
             extra_pct=$(echo "$usage_data" | jq -r '.extra_usage.utilization // 0' | awk '{printf "%.0f", $1}')

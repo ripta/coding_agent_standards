@@ -1,0 +1,164 @@
+"""Tests for the usage segments of statusline.sh.
+
+Each test runs the real script with a private TMPDIR, so its caches start empty. `curl` and `security` are
+stubs on PATH. No test reaches the network or the keychain.
+
+The tests cover where the quota comes from and which windows it shows. They cannot prove the shape the live
+usage endpoint returns. That shape is undocumented, so the fixtures copy what an Ultra account sends.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).with_name("statusline.sh")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+DATETIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+# An Ultra account has no five-hour window, so the endpoint sends it as null.
+ULTRA_USAGE = {
+    "five_hour": None,
+    "seven_day": {"utilization": 42.0, "resets_at": "2026-12-10T08:00:00+00:00"},
+    "extra_usage": {"is_enabled": False},
+}
+
+# Max accounts, and Ultra accounts that still have a five-hour quota, send both windows.
+TWO_WINDOW_USAGE = {
+    "five_hour": {"utilization": 17.0, "resets_at": "2026-12-07T05:00:00+00:00"},
+    "seven_day": {"utilization": 33.0, "resets_at": "2026-12-10T08:00:00+00:00"},
+    "extra_usage": {"is_enabled": False},
+}
+
+
+def _stub(bin_dir: Path, name: str, body: str) -> None:
+    path = bin_dir / name
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "tmp").mkdir()
+
+    _stub(bin_dir, "curl", 'cat "$FAKE_USAGE_FILE" 2>/dev/null\n')
+    _stub(bin_dir, "security", "exit 1\n")
+
+    return {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "TMPDIR": str(tmp_path / "tmp"),
+        "CLAUDE_CODE_OAUTH_TOKEN": "test-token",
+        "FAKE_USAGE_FILE": str(tmp_path / "usage.json"),
+        "TZ": "UTC",
+    }
+
+
+def _write_cache(env: dict, usage: dict) -> None:
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    cache_dir.mkdir(exist_ok=True)
+    (cache_dir / "statusline-usage-cache.json").write_text(json.dumps(usage))
+    (cache_dir / "statusline-usage-attempt").touch()
+
+
+def _usage_tail(env: dict, rate_limits: dict | None = None) -> str:
+    """Run the script and return the plain text after the clock, which is only the usage segments."""
+    payload = {
+        "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
+        "workspace": {"current_dir": env["HOME"]},
+    }
+    if rate_limits is not None:
+        payload["rate_limits"] = rate_limits
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=True,
+    )
+
+    plain = ANSI.sub("", result.stdout)
+    match = DATETIME.search(plain)
+    assert match, plain
+    return plain[match.end():]
+
+
+def _percents(tail: str) -> list[str]:
+    return re.findall(r"(\d+)%", tail)
+
+
+def test_fetch_caches_a_response_with_no_five_hour_window(env: dict) -> None:
+    """An Ultra response has five_hour null. Dropping it left the statusline frozen on the last cached quota."""
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(ULTRA_USAGE))
+
+    tail = _usage_tail(env)
+
+    cache = Path(env["TMPDIR"]) / "claude" / "statusline-usage-cache.json"
+    assert cache.exists()
+    assert _percents(tail) == ["42"]
+
+
+def test_fetch_rejects_an_error_body(env: dict) -> None:
+    """An error body must not replace the cache, or the quota segments vanish until the next good fetch."""
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps({"error": {"type": "rate_limit_error"}}))
+
+    _usage_tail(env)
+
+    assert not (Path(env["TMPDIR"]) / "claude" / "statusline-usage-cache.json").exists()
+
+
+def test_cached_quota_hides_a_missing_five_hour_window(env: dict) -> None:
+    """A null window must be left out, not drawn as 0% with no reset time."""
+    _write_cache(env, ULTRA_USAGE)
+
+    assert _percents(_usage_tail(env)) == ["42"]
+
+
+def test_cached_quota_shows_both_windows(env: dict) -> None:
+    _write_cache(env, TWO_WINDOW_USAGE)
+
+    assert _percents(_usage_tail(env)) == ["17", "33"]
+
+
+def test_stdin_rate_limits_win_over_the_cache(env: dict) -> None:
+    """Claude Code's own numbers are fresher than a cache up to 120s old."""
+    _write_cache(env, TWO_WINDOW_USAGE)
+    reset = int(time.time()) + 3 * 86400
+
+    tail = _usage_tail(env, {"seven_day": {"used_percentage": 64.4, "resets_at": reset}})
+
+    assert _percents(tail) == ["64"]
+
+
+def test_stdin_rate_limits_show_both_windows_in_order(env: dict) -> None:
+    _write_cache(env, ULTRA_USAGE)
+    now = int(time.time())
+
+    tail = _usage_tail(
+        env,
+        {
+            "seven_day": {"used_percentage": 50, "resets_at": now + 86400},
+            "five_hour": {"used_percentage": 9.6, "resets_at": now + 3600},
+        },
+    )
+
+    assert _percents(tail) == ["10", "50"]
+
+
+def test_empty_stdin_rate_limits_fall_back_to_the_cache(env: dict) -> None:
+    """Before the first API response Claude Code may send no windows. The cached quota is better than nothing."""
+    _write_cache(env, TWO_WINDOW_USAGE)
+
+    assert _percents(_usage_tail(env, {})) == ["17", "33"]
