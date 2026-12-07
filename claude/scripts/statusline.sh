@@ -41,6 +41,20 @@
 #                                       than 60s is taken over.
 #
 
+# --- Options ---
+#
+#   --no-scoped-limits   Hide model-scoped weekly limits, such as Fable's. They come from an undocumented field of
+#                        the usage endpoint, so this turns them off if that field starts misbehaving.
+#
+# Unknown options are ignored. A statusline that refuses to draw is worse than one that skips an option.
+
+show_scoped_limits=true
+for arg in "$@"; do
+    case "$arg" in
+        --no-scoped-limits) show_scoped_limits=false ;;
+    esac
+done
+
 # --- Input Validation ---
 
 input=$(cat)
@@ -294,8 +308,10 @@ get_oauth_token() {
     echo ""
 }
 
+# Prints nothing for an empty or null input. GNU date would read an empty string as today's midnight.
 iso_to_epoch() {
     local iso_str="$1"
+    [ -n "$iso_str" ] && [ "$iso_str" != "null" ] || return 1
 
     # Try GNU date first
     local epoch
@@ -323,14 +339,6 @@ iso_to_epoch() {
     fi
 
     return 1
-}
-
-format_reset_time() {
-    local iso_str="$1"
-    local style="$2"
-    [ -z "$iso_str" ] || [ "$iso_str" = "null" ] && return
-
-    format_reset_epoch "$(iso_to_epoch "$iso_str")" "$style"
 }
 
 format_reset_epoch() {
@@ -418,6 +426,7 @@ usage_bar_color() {
     fi
 }
 
+# The bar takes its severity color from the percentage, unless a color is given.
 build_usage_bar() {
     local pct=$1
     local bar_width=5
@@ -426,8 +435,7 @@ build_usage_bar() {
 
     local filled=$(( pct * bar_width / 100 ))
     local empty=$(( bar_width - filled ))
-    local bar_color
-    bar_color=$(usage_bar_color "$pct")
+    local bar_color="${2:-$(usage_bar_color "$pct")}"
 
     local filled_str="" empty_str=""
     for ((i=0; i<filled; i++)); do filled_str+="█"; done
@@ -1159,6 +1167,7 @@ elif ! $is_bedrock; then
     fi
 
     max_pct=0
+    weekly_reset_epoch=""
     while IFS='|' read -r style raw_pct reset; do
         [ -n "$style" ] || continue
 
@@ -1166,14 +1175,59 @@ elif ! $is_bedrock; then
         [ "$win_pct" -gt "$max_pct" ] && max_pct=$win_pct
 
         if $quota_reset_is_epoch; then
-            win_reset=$(format_reset_epoch "$reset" "$style")
+            win_epoch=$reset
         else
-            win_reset=$(format_reset_time "$reset" "$style")
+            win_epoch=$(iso_to_epoch "$reset")
         fi
+        [ "$style" = "date" ] && weekly_reset_epoch=$win_epoch
+        win_reset=$(format_reset_epoch "$win_epoch" "$style")
 
         usage_segments+=" ${SEP} $(build_usage_bar "$win_pct") $(usage_bar_color "$win_pct")${win_pct}%${RESET}"
         usage_segments+=" ${DIM}${win_reset}${RESET}"
     done <<< "$quota_windows"
+
+    # Model-scoped weekly limits, such as Fable's, are only in the cache's undocumented `limits` list. Any entry that
+    # lacks a name or a numeric percent is skipped, so a shape change drops these segments and nothing else.
+    #
+    # The name is reduced to safe characters because it is printed to the terminal and split on `|` below.
+    #
+    # A limit with is_active false is drawn dim rather than hidden, since what that flag means is undocumented. Its
+    # reset date is left out when it falls within a minute of the weekly reset, which in practice it does.
+    if $show_scoped_limits && [ -n "$usage_data" ]; then
+        scoped_limits=$(echo "$usage_data" | jq -r '
+            .limits
+            | if type == "array" then .[] else empty end
+            | select(type == "object" and .kind == "weekly_scoped")
+            | ((.scope | objects | .model | objects | .display_name) // null) as $name
+            | (.percent_precise // .percent) as $pct
+            | select(($name | type) == "string" and ($pct | type) == "number")
+            | ($name | ascii_downcase | gsub("\\s+"; "-") | gsub("[^a-z0-9._-]"; "")) as $label
+            | select($label != "")
+            | [$label, $pct, (.resets_at // ""), (.is_active != false)] | map(tostring) | join("|")' 2>/dev/null)
+
+        while IFS='|' read -r label raw_pct reset active; do
+            [ -n "$label" ] || continue
+
+            lim_pct=$(echo "$raw_pct" | awk '{printf "%.0f", $1}')
+            if [ "$active" = "true" ]; then
+                lim_color=$(usage_bar_color "$lim_pct")
+            else
+                lim_color=$DIM
+            fi
+
+            lim_reset=""
+            lim_epoch=$(iso_to_epoch "$reset")
+            if [ -n "$lim_epoch" ]; then
+                gap=$(( lim_epoch - ${weekly_reset_epoch:-0} ))
+                if [ -z "$weekly_reset_epoch" ] || [ "${gap#-}" -gt 60 ]; then
+                    lim_reset=" ${DIM}$(format_reset_epoch "$lim_epoch" "date")${RESET}"
+                fi
+            fi
+
+            usage_segments+=" ${SEP} ${DIM}${label}${RESET} $(build_usage_bar "$lim_pct" "$lim_color")"
+            usage_segments+=" ${lim_color}${lim_pct}%${RESET}${lim_reset}"
+        done <<< "$scoped_limits"
+    fi
 
     extra_enabled=false
     if [ -n "$usage_data" ]; then

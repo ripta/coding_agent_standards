@@ -71,8 +71,8 @@ def _write_cache(env: dict, usage: dict) -> None:
     (cache_dir / "statusline-usage-attempt").touch()
 
 
-def _usage_tail(env: dict, rate_limits: dict | None = None) -> str:
-    """Run the script and return the plain text after the clock, which is only the usage segments."""
+def _raw_usage_tail(env: dict, rate_limits: dict | None = None, args: tuple[str, ...] = ()) -> str:
+    """Run the script and return its output after the clock, which is only the usage segments, colors kept."""
     payload = {
         "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
         "workspace": {"current_dir": env["HOME"]},
@@ -81,7 +81,7 @@ def _usage_tail(env: dict, rate_limits: dict | None = None) -> str:
         payload["rate_limits"] = rate_limits
 
     result = subprocess.run(
-        ["bash", str(SCRIPT)],
+        ["bash", str(SCRIPT), *args],
         input=json.dumps(payload),
         capture_output=True,
         text=True,
@@ -90,10 +90,14 @@ def _usage_tail(env: dict, rate_limits: dict | None = None) -> str:
         check=True,
     )
 
-    plain = ANSI.sub("", result.stdout)
-    match = DATETIME.search(plain)
-    assert match, plain
-    return plain[match.end():]
+    match = DATETIME.search(result.stdout)
+    assert match, result.stdout
+    return result.stdout[match.end():]
+
+
+def _usage_tail(env: dict, rate_limits: dict | None = None, args: tuple[str, ...] = ()) -> str:
+    """The usage segments as plain text."""
+    return ANSI.sub("", _raw_usage_tail(env, rate_limits, args))
 
 
 def _percents(tail: str) -> list[str]:
@@ -229,3 +233,118 @@ def test_extra_usage_threshold_reads_the_stdin_windows(env: dict) -> None:
     tail = _usage_tail(env, {"seven_day": {"used_percentage": 92, "resets_at": int(time.time()) + 86400}})
 
     assert "$12.34/$50.00" in tail
+
+
+# The usage endpoint lists model-scoped weekly limits under `limits`. The field is undocumented, so this copies the
+# shape an Ultra account received, with synthetic values.
+def _with_fable_limit(usage: dict, resets_at: str, percent: float = 40.0, active: bool = True) -> dict:
+    usage = json.loads(json.dumps(usage))
+    usage["limits"] = [
+        {"kind": "weekly_all", "group": "weekly", "percent": 42, "resets_at": usage["seven_day"]["resets_at"]},
+        {
+            "kind": "weekly_scoped",
+            "group": "weekly",
+            "percent": round(percent),
+            "percent_precise": percent,
+            "resets_at": resets_at,
+            "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+            "is_active": active,
+        },
+    ]
+    return usage
+
+
+def test_scoped_limit_hides_a_reset_within_a_minute_of_the_weekly_one(env: dict) -> None:
+    """The weekly and Fable resets differ by a fraction of a second. Drawing both dates wastes width."""
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:00:59+00:00"))
+
+    tail = _usage_tail(env)
+
+    assert _windows(tail) == [("42", "dec-10"), ("40", "")]
+    assert re.search(r"fable \S+ 40%", tail)
+
+
+def test_scoped_limit_shows_a_reset_that_differs_from_the_weekly_one(env: dict) -> None:
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:01:01+00:00"))
+
+    assert _windows(_usage_tail(env)) == [("42", "dec-10"), ("40", "dec-10")]
+
+
+def test_scoped_limit_reset_is_compared_with_the_stdin_weekly_reset(env: dict) -> None:
+    """With stdin windows shown, the weekly reset to compare against is the stdin one, in epoch seconds."""
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-12T00:00:00+00:00"))
+    stdin_reset = int(datetime(2026, 12, 12, 0, 0, 30, tzinfo=timezone.utc).timestamp())
+
+    tail = _usage_tail(env, {"seven_day": {"used_percentage": 50, "resets_at": stdin_reset}})
+
+    assert _windows(tail) == [("50", "dec-12"), ("40", "")]
+
+
+def test_scoped_limit_shows_its_reset_with_no_weekly_window(env: dict) -> None:
+    usage = _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:00:00+00:00")
+    usage["seven_day"] = None
+    _write_cache(env, usage)
+
+    assert _windows(_usage_tail(env)) == [("40", "dec-10")]
+
+
+def test_inactive_scoped_limit_is_drawn_dim(env: dict) -> None:
+    """is_active is undocumented. An inactive limit still shows, dimmed, so nothing is hidden by a guess."""
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:00:00+00:00", percent=97, active=False))
+
+    raw = _raw_usage_tail(env)
+
+    fable = raw[raw.index("fable"):]
+    assert "\x1b[2m97%" in fable
+    assert "\x1b[31m" not in fable
+
+
+def test_active_scoped_limit_uses_the_severity_color(env: dict) -> None:
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:00:00+00:00", percent=97))
+
+    raw = _raw_usage_tail(env)
+
+    assert "\x1b[31m97%" in raw[raw.index("fable"):]
+
+
+def test_no_scoped_limits_flag_hides_the_segment(env: dict) -> None:
+    _write_cache(env, _with_fable_limit(ULTRA_USAGE, "2026-12-10T08:00:00+00:00"))
+
+    tail = _usage_tail(env, args=("--no-scoped-limits",))
+
+    assert "fable" not in tail
+    assert _percents(tail) == ["42"]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        "not a list",
+        [None, 3, "x"],
+        [{"kind": "weekly_scoped"}],
+        [{"kind": "weekly_scoped", "percent": 10, "scope": {"model": {"display_name": None}}}],
+        [{"kind": "weekly_scoped", "percent": "ten", "scope": {"model": {"display_name": "Fable"}}}],
+    ],
+)
+def test_malformed_scoped_limits_are_skipped(env: dict, limits: object) -> None:
+    """The field is undocumented. A shape change must drop the segment, never the rest of the line."""
+    usage = json.loads(json.dumps(ULTRA_USAGE))
+    usage["limits"] = limits
+    _write_cache(env, usage)
+
+    tail = _usage_tail(env)
+
+    assert _windows(tail) == [("42", "dec-10")]
+    assert "fable" not in tail.lower()
+
+
+def test_a_window_with_no_reset_shows_none(env: dict) -> None:
+    """GNU date reads `date -d ""` as today's midnight. The stub does the same on macOS, so a missing reset would
+    show a made-up time if the script passed it on."""
+    bin_dir = Path(env["PATH"].split(":", 1)[0])
+    _stub(bin_dir, "date", 'if [ "$1" = "-d" ] && [ -z "$2" ]; then echo 1700000000; exit 0; fi\nexec /bin/date "$@"\n')
+    usage = json.loads(json.dumps(TWO_WINDOW_USAGE))
+    usage["five_hour"]["resets_at"] = None
+    _write_cache(env, usage)
+
+    assert _windows(_usage_tail(env)) == [("17", ""), ("33", "dec-10")]
