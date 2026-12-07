@@ -30,9 +30,10 @@ rules on it. Do not ask before routine check runs.
 ## What the caller tells you
 
 The caller names the milestone (e.g. `PROJ-326 M2`) and the proposal file. For a
-commit range, the caller names every milestone the range covers; check each
-against its own checks, and also judge how the milestones fit together. A
-milestone's bullets in the proposal are its checks. The proposal's Design
+commit range, the caller names every milestone the range covers. Check each
+against its own checks, and also judge how the milestones fit together.
+
+A milestone's bullets in the proposal are its checks. The proposal's Design
 Decisions define what the change is supposed to do. The standard for both is
 `${CLAUDE_PLUGIN_ROOT}/project-management/proposals.md`.
 
