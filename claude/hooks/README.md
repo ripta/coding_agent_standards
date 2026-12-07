@@ -96,7 +96,8 @@
 - `Stop` reminds you to run `make test` and `make lint` when those targets exist.
 
 It also loads one hooks module, `progress.tsx`, under `modules`. It draws a
-run's progress in a band above the prompt, for two kinds of run:
+run's progress in a band above the prompt, for each kind of run in its `KINDS`
+list:
 
 - A `/work-queue` run, from `work-queue-progress.tsx`. `/queue` opens the full
   queue in a pane, and `/queue clear` hides the band. The coordinator reports
@@ -106,12 +107,25 @@ run's progress in a band above the prompt, for two kinds of run:
   each step through the `land_branch_status` tool. A serial run's batches come
   from `land_batch.py`'s run file, which the mod reads again after each tool
   call while the run is going.
+- A `/bug-sweep` run, from `bug-sweep-progress.tsx`. `/sweep` opens every bug
+  and its outcome in a pane, and `/sweep clear` hides the band. The coordinator
+  reports each change through the `bug_sweep_status` tool.
 
-`progress.tsx` hooks the events both runs share, and `progress-band.tsx` draws
-both bands. A session with both runs shows one band for each.
+Each kind is a `RunKind`, defined in `progress-kind.ts`. A kind is pure. It
+turns a status call into its state, and its state into a band and a pane.
+`progress.tsx` holds every kind's state under one `runs` key, and does all the
+work that goes through `$`. The engine's validator lets `$` reach only a
+function it can name, so it cannot follow `$` into a kind picked from a list.
+To add a kind, write its file and add it to `KINDS`, its state to `Runs` in
+`types/index.d.ts`, and its tests under `tests/`.
 
-The mod also counts each subagent's tool calls on its own. It stays out of sight
-until a run reports. Check it with `claude plugin validate claude` and
+`progress-band.tsx` draws every band. A session with several runs shows one
+band for each, in `KINDS` order.
+
+The mod also counts each subagent's tool calls on its own. The active subagent
+shows on the band of the first run still going. Clearing a run keeps the
+subagents while another run is still shown. The mod stays out of sight until a
+run reports. Check it with `claude plugin validate claude` and
 `claude plugin test claude`.
 
 `block-redirection.sh` and `cg-check.sh` ship here too. They are not wired into

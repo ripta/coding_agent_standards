@@ -78,8 +78,59 @@ export type Landing = {
   updatedAt: number
 }
 
+// How one bug of a /bug-sweep run ended, or that it has not yet. The outcomes are bug-triage's
+// unattended ones, plus `fixed` for a fix that landed and `rolled-back` for one that was stashed.
+export type BugStatus =
+  | 'pending'
+  | 'in-progress'
+  | 'fixed'
+  | 'closed'
+  | 'already-closed'
+  | 'needs-design'
+  | 'by-design-candidate'
+  | 'inconclusive'
+  | 'rolled-back'
+  | 'blocked'
+
+export type SweepStep =
+  | 'baseline'
+  | 'approving'
+  | 'triaging'
+  | 'critiquing'
+  | 'fixing'
+  | 'checking'
+  | 'attributing'
+  | 'finished'
+  | 'stopped'
+
+// One bug of a /bug-sweep run.
+export type SweptBug = {
+  id: string
+  status: BugStatus
+  // The commit subject, or the stash name of a rolled-back fix.
+  commit?: string
+  note?: string
+}
+
+export type Sweep = {
+  bugs: SweptBug[]
+  current?: { bug?: string; step: SweepStep }
+  // Tests the baseline fails that no fix has made pass.
+  knownRed: number
+  updatedAt: number
+}
+
+// Each run kind's last report, keyed by the kind's name. A kind with no report has no key.
+export type Runs = {
+  'work-queue'?: Run
+  'land-branch'?: Landing
+  'bug-sweep'?: Sweep
+}
+
+export type RunName = keyof Runs
+
 declare module 'claude-code' {
   interface PluginState {
-    'coding-standards': { run: Run | null; workers: Worker[]; landing: Landing | null }
+    'coding-standards': { runs: Runs; workers: Worker[] }
   }
 }

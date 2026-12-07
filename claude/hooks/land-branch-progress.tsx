@@ -1,17 +1,13 @@
-import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Hook, Register } from 'claude-code'
+import type { ElementTable, RenderElement } from 'claude-code'
 
 import type { Batch, BatchStatus, Landing, LandingStep, Worker } from '../types'
 import { ACCENT } from './progress-band'
 import type { Band } from './progress-band'
-
-type CallHook = Hook<'tool.call'>
-
-const landing = atom({ plugin: 'coding-standards', key: 'landing' } as const, null)
+import type { FileRead, RunKind } from './progress-kind'
 
 export const LANDING_TOOL = 'land_branch_status'
 export const LANDING_PANE = 'landing'
-const LABEL = 'land-branch'
+const NAME = 'land-branch'
 const RUN_SCRIPT = 'land_batch.py'
 
 const STATUSES: readonly BatchStatus[] = ['not-started', 'open', 'merged', 'stopped']
@@ -118,12 +114,8 @@ export function parseRunFile(text: string): Batch[] | string {
   return batches
 }
 
-async function readRunFile($: Pick<EngineInterface, 'fs'>, path: string): Promise<Batch[] | string> {
-  try {
-    return parseRunFile(await $.fs.read(path))
-  } catch {
-    return `cannot read the run file ${path}`
-  }
+function readRunFile(file: FileRead): Batch[] | string {
+  return file.text === null ? `cannot read the run file ${file.path}` : parseRunFile(file.text)
 }
 
 function parseInput(input: Record<string, unknown>): Omit<Landing, 'batches' | 'updatedAt'> | string {
@@ -143,8 +135,8 @@ function parseInput(input: Record<string, unknown>): Omit<Landing, 'batches' | '
   return { notes, current: cur, runFile: input.run_file as string | undefined }
 }
 
-export function isLanding(l: Landing | null): boolean {
-  return l !== null && !(l.current !== undefined && ENDED.has(l.current.step))
+export function isLanding(l: Landing | undefined): boolean {
+  return l !== undefined && !(l.current !== undefined && ENDED.has(l.current.step))
 }
 
 export function landingHeadline(l: Landing): string {
@@ -165,7 +157,7 @@ export function landingBand(l: Landing, worker?: Worker): Band {
   if (focus < 0) focus = Math.max(0, l.batches.findIndex(b => b.status === 'not-started'))
 
   return {
-    label: LABEL,
+    label: NAME,
     headline: landingHeadline(l),
     chips: l.batches.map(b => ({
       id: b.name,
@@ -190,55 +182,36 @@ export function runFileOf(input: Record<string, unknown>): { isRunScript: boolea
   return { isRunScript: true, runFile: at >= 0 ? words[at + 1] : undefined }
 }
 
-// Approving the plan authorized the run, so the status tool never prompts.
-export function isLandingStatusTool(tool: string): boolean {
-  return tool.endsWith(`__${LANDING_TOOL}`)
-}
-
-export async function startLanding($: EngineInterface): Promise<void> {
-  await $.tool.register({ name: LANDING_TOOL, description: DESCRIPTION, inputSchema: INPUT_SCHEMA })
-  await $.command.register({
-    name: 'landing',
-    description: 'Show the /land-branch run in a pane (/landing clear hides the band)',
-  })
-}
-
-// Answers a call of the status tool. These are function declarations, since the engine's validator
-// follows `$` across files only into one.
-export async function reportLanding(
-  $: Parameters<CallHook>[0],
-  e: Parameters<CallHook>[1],
-): Promise<Awaited<ReturnType<CallHook>>> {
-  const input = e as unknown as Record<string, unknown>
-  if (e.agentId !== undefined) {
-    return { deny: 'Only the /land-branch coordinator reports run status.' }
-  }
+// The state a status call reports. A call that names a run file reads its batches from it.
+export function reportLanding(
+  input: Record<string, unknown>,
+  last: Landing | undefined,
+  now: number,
+  file?: FileRead,
+): Landing | string {
   const parsed = parseInput(input)
-  if (typeof parsed === 'string') return { deny: `${LANDING_TOOL}: ${parsed}` }
+  if (typeof parsed === 'string') return parsed
 
   let batches: Batch[] | string
   if (parsed.runFile === undefined) {
     batches = []
     for (const raw of input.batches as unknown[]) {
       const batch = parseBatch(raw)
-      if (typeof batch === 'string') return { deny: `${LANDING_TOOL}: ${batch}` }
+      if (typeof batch === 'string') return batch
       batches.push(batch)
     }
   } else {
-    batches = await readRunFile($, parsed.runFile)
+    batches = file === undefined ? `cannot read the run file ${parsed.runFile}` : readRunFile(file)
     // The last report of a run comes after its run file is deleted. The batches read before
     // then still stand.
-    const last = await read($, landing)
     if (typeof batches === 'string' && last?.runFile === parsed.runFile) batches = last.batches
-    if (typeof batches === 'string') return { deny: `${LANDING_TOOL}: ${batches}` }
+    if (typeof batches === 'string') return batches
   }
-
-  const now = await $.clock.now()
-  await update($, landing, () => ({ ...parsed, batches: batches as Batch[], updatedAt: now }))
-  return { result: `Recorded ${batches.length} batches.` }
+  return { ...parsed, batches, updatedAt: now }
 }
 
-// Runs after every other tool call, and reads the run file again while a run is going.
+// The run file to read again after a tool call: the one a land_batch.py call names, else the one a
+// run still going follows.
 //
 // A land_batch.py call often outlives the tool call that started it, since `open` runs the local
 // checks and a long call moves to the background. So the file is read after every call, not only
@@ -246,60 +219,56 @@ export async function reportLanding(
 //
 // A land_batch.py call that names a run file this session has not seen starts following it. That
 // covers a resumed run whose coordinator has not reported yet.
-export async function followRunFile($: Parameters<CallHook>[0], e: Parameters<CallHook>[1]): Promise<void> {
-  const { runFile } = runFileOf(e as unknown as Record<string, unknown>)
-  const last = await read($, landing)
-  const path = runFile ?? (isLanding(last) ? last?.runFile : undefined)
-  const batches = path === undefined ? 'no run file' : await readRunFile($, path)
-  if (typeof batches === 'string') return
-  if (last?.runFile === path && JSON.stringify(last?.batches) === JSON.stringify(batches)) return
-
-  const now = await $.clock.now()
-  // A report made before the run file existed keeps its step and notes.
-  await update($, landing, l =>
-    l !== null && (l.runFile === path || (l.runFile === undefined && isLanding(l)))
-      ? { ...l, batches, runFile: path, updatedAt: now }
-      : { batches, notes: {}, runFile: path, updatedAt: now },
-  )
+export function followOf(last: Landing | undefined, input: Record<string, unknown>): string | undefined {
+  return runFileOf(input).runFile ?? (isLanding(last) ? last?.runFile : undefined)
 }
 
-// The session-wide events are hooked once, in progress.tsx. A plugin may hook an event only once
-// without a matcher.
-export const registerLanding: Register = on => {
-  on('command.run', { command: 'landing' }, async ($, e) => {
-    if (e.args.trim() === 'clear') {
-      await update($, landing, () => null)
-      await $.ui.close({ id: LANDING_PANE })
-      return { text: 'Cleared the land-branch progress.' }
-    }
-    if ((await read($, landing)) === null) {
-      return { text: 'No /land-branch run has reported progress in this session.' }
-    }
-    await $.ui.open({ id: LANDING_PANE, title: 'Landing', closeOnEscape: true })
-    return { text: 'Landing pane opened. Esc closes it.' }
-  })
+export function follow(last: Landing | undefined, file: FileRead, now: number): Landing | undefined {
+  const batches = readRunFile(file)
+  if (typeof batches === 'string') return undefined
+  if (last?.runFile === file.path && JSON.stringify(last.batches) === JSON.stringify(batches)) return undefined
 
-  on('ui.render', { component: 'Pane', requestId: LANDING_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const l = await read($, landing)
-    if (l === null) return <Text dimColor>No run has reported progress.</Text>
+  // A report made before the run file existed keeps its step and notes.
+  return last !== undefined && (last.runFile === file.path || (last.runFile === undefined && isLanding(last)))
+    ? { ...last, batches, runFile: file.path, updatedAt: now }
+    : { batches, notes: {}, runFile: file.path, updatedAt: now }
+}
 
-    return (
-      <Box flexDirection="column">
-        <Text bold>{landingHeadline(l)}</Text>
-        {l.batches.length === 0 && <Text dimColor>No batches planned yet.</Text>}
-        {l.batches.map(b => (
-          <Box key={`batch-${b.name}`} flexDirection="column" marginTop={1}>
-            <Text color={COLOR[b.status]} dimColor={b.status === 'not-started'} wrap="truncate-end">
-              {GLYPH[b.status]} {b.name}{b.pr !== undefined ? ` #${b.pr}` : ''} · {b.status}
-            </Text>
-            {b.after !== undefined && b.after.length > 0 && (
-              <Text dimColor wrap="wrap">lands after: {b.after.join(', ')}</Text>
-            )}
-            {l.notes[b.name] !== undefined && <Text wrap="wrap">{l.notes[b.name]}</Text>}
-          </Box>
-        ))}
-      </Box>
-    )
-  })
+function drawPane(l: Landing, ui: Pick<ElementTable, 'Box' | 'Text'>): RenderElement {
+  const { Box, Text } = ui
+  return (
+    <Box flexDirection="column">
+      <Text bold>{landingHeadline(l)}</Text>
+      {l.batches.length === 0 && <Text dimColor>No batches planned yet.</Text>}
+      {l.batches.map(b => (
+        <Box key={`batch-${b.name}`} flexDirection="column" marginTop={1}>
+          <Text color={COLOR[b.status]} dimColor={b.status === 'not-started'} wrap="truncate-end">
+            {GLYPH[b.status]} {b.name}{b.pr !== undefined ? ` #${b.pr}` : ''} · {b.status}
+          </Text>
+          {b.after !== undefined && b.after.length > 0 && (
+            <Text dimColor wrap="wrap">lands after: {b.after.join(', ')}</Text>
+          )}
+          {l.notes[b.name] !== undefined && <Text wrap="wrap">{l.notes[b.name]}</Text>}
+        </Box>
+      ))}
+    </Box>
+  ) as RenderElement
+}
+
+export const landBranch: RunKind<Landing> = {
+  name: NAME,
+  tool: LANDING_TOOL,
+  toolDescription: DESCRIPTION,
+  inputSchema: INPUT_SCHEMA,
+  command: 'landing',
+  pane: LANDING_PANE,
+  paneTitle: 'Landing',
+  fileOf: input => (typeof input.run_file === 'string' ? input.run_file : undefined),
+  report: reportLanding,
+  recorded: l => `Recorded ${l.batches.length} batches.`,
+  isRunning: isLanding,
+  band: landingBand,
+  drawPane,
+  followOf,
+  follow,
 }

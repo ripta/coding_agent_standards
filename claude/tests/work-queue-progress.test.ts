@@ -2,8 +2,9 @@ import type { On, RenderElement } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Run } from '../types'
+import { describeCall } from '../hooks/progress'
 import {
-  describeCall, headline, inFlightLines, isQueueRunning, PANE, parseRun, visibleChips, workQueueBand,
+  headline, inFlightLines, isQueueRunning, PANE, parseRun, visibleChips, workQueueBand,
 } from '../hooks/work-queue-progress'
 
 const PLUGIN = 'coding-standards'
@@ -107,7 +108,6 @@ test('headline counts the rows in flight and the lines name each one', async () 
 })
 
 test('a run is running until its own step is finished', async () => {
-  expect(isQueueRunning(null)).toBe(false)
   expect(isQueueRunning(run(TWO_ROWS as Partial<Run>))).toBe(true)
   expect(isQueueRunning(run({ ...(TWO_ROWS as Partial<Run>), current: { step: 'finished' } }))).toBe(false)
 })
