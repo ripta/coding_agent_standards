@@ -3,6 +3,7 @@
 
     python3 standards_imports.py refs [--cwd DIR] [--snapshot DIR]
     python3 standards_imports.py check --plugin-root DIR --session installed|plugin-dir
+    python3 standards_imports.py weight [--cwd DIR] [--home DIR]
 
 `update_profile.py` and `check-setup.sh` share this module, so both read instruction files the
 same way. The `refs` command prints, as JSON, the instruction files Claude Code loads for DIR and
@@ -15,6 +16,11 @@ A standards path is a path that ends in `.md` and sits under the plugin link or 
 checkout prefix. Prose that only names the checkout does not match. Claude Code expands `@`
 imports outside fenced code blocks and inline code spans, so those are never parsed. A path
 with no `@` is a plain-text path. It loads nothing.
+
+The `weight` command prints, as JSON, every file a session in DIR loads at startup, with its
+size. That is the user's CLAUDE.md, the project's instruction files, every file their `@` imports
+reach, and the project's auto memory index. It reads only the disk, so it costs no tokens. The
+token figures are estimates at BYTES_PER_TOKEN, measured against /context for these docs.
 
 Errors go to stderr with exit status 1.
 """
@@ -313,6 +319,80 @@ def main_copies(checkout: Checkout) -> list:
     return pairs
 
 
+# Any `@` path, as Claude Code expands it. Only one that names an existing file counts, so an
+# email address or a package name such as `@types/node` drops out.
+ANY_IMPORT = re.compile(r"(?<![\w@])@(?P<path>[\w.~/-][^\s)\]`'\"]*)")
+BYTES_PER_TOKEN = 3.1
+
+
+def memory_index(home: Path, root: Path) -> Path:
+    """Return the auto memory index Claude Code keeps for a project rooted at `root`."""
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(root))
+    return home / ".claude" / "projects" / slug / "memory" / "MEMORY.md"
+
+
+def _expand(raw: str, base: Path, home: Path) -> Path:
+    if raw == "~" or raw.startswith("~/"):
+        path = home / raw[2:]
+    else:
+        path = Path(raw)
+        if not path.is_absolute():
+            path = base / path
+    return Path(os.path.normpath(path))
+
+
+def loaded_files(roots: list, home: Path) -> list:
+    """Return (path, imported from) for each root that exists and every file its imports reach.
+
+    Each file appears once, at its first sighting. A cycle or a missing file stops nothing.
+    """
+    seen: set = set()
+    out: list = []
+    queue = [(Path(root), None) for root in roots]
+    while queue:
+        path, parent = queue.pop(0)
+        if not path.is_file():
+            continue
+        real = path.resolve()
+        if real in seen:
+            continue
+        seen.add(real)
+        out.append((path, parent))
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for _, _, masked in scan_lines(text):
+            for match in ANY_IMPORT.finditer(masked):
+                target = _expand(match.group("path").rstrip(".,;:"), path.parent, home)
+                queue.append((target, path))
+    return out
+
+
+def weight(cwd: Path, home: Path) -> dict:
+    checkout = locate(cwd)
+    memory_root = checkout.main_root or checkout.root
+    roots = [home / ".claude" / "CLAUDE.md", *reversed(find_instruction_files(checkout))]
+    roots.append(memory_index(home, memory_root))
+    files = []
+    for path, parent in loaded_files(roots, home):
+        size = path.stat().st_size
+        files.append({
+            "path": str(path),
+            "bytes": size,
+            "tokens_est": round(size / BYTES_PER_TOKEN),
+            "imported_from": str(parent) if parent else None,
+        })
+    files.sort(key=lambda f: f["bytes"], reverse=True)
+    total = sum(f["bytes"] for f in files)
+    return {
+        "root": str(checkout.root),
+        "total_bytes": total,
+        "total_tokens_est": round(total / BYTES_PER_TOKEN),
+        "files": files,
+    }
+
+
 HOOK_ROOTS = tuple(root[len("~/") :] for root in OLD_ROOTS)
 GIT_TIMEOUT = 2.0
 
@@ -561,9 +641,19 @@ def main(argv: list) -> int:
     cmd.add_argument("--home", type=Path, default=Path.home())
     cmd.add_argument("--link", type=Path, help="defaults to the plugin link under --home")
     cmd.add_argument("--claude-json", type=Path, help="defaults to .claude.json under --home")
+    cmd = sub.add_parser("weight", help="list the files a session loads at startup, with their sizes")
+    cmd.add_argument("--cwd", type=Path, default=Path.cwd())
+    cmd.add_argument("--home", type=Path, default=Path.home())
     args = parser.parse_args(argv)
     if args.command == "check":
         return run_check(args)
+    if args.command == "weight":
+        try:
+            print(json.dumps(weight(args.cwd, args.home), indent=2))
+        except ImportsError as err:
+            print(f"standards_imports.py: {err}", file=sys.stderr)
+            return 1
+        return 0
     try:
         checkout = locate(args.cwd)
         files = []

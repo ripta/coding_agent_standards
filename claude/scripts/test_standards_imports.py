@@ -752,3 +752,41 @@ def test_check_command_prints_prefixed_lines_and_nothing_when_clean(world: World
     assert si.main(args) == 0
     out = capsys.readouterr().out
     assert out.startswith("warning: This project does not import") and out.count("\n") == 1
+
+
+# -- startup weight ---------------------------------------------------------------------------
+
+
+def test_weight_follows_every_import_form_once_and_skips_code(tmp_path: Path) -> None:
+    """Pins what `weight` counts: each loaded file once, through `~`, relative, and bare imports.
+
+    A regression that counted a fenced or code-span import, an email address, or a cycle twice
+    would overstate the startup cost the report exists to show.
+    """
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    (home / ".claude" / "std").mkdir(parents=True)
+    (project / "docs").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+
+    (home / ".claude" / "CLAUDE.md").write_text("@~/.claude/std/a.md\nmail me@example.com\n")
+    (home / ".claude" / "std" / "a.md").write_text("A" * 31 + "\n@./b.md\n")
+    (home / ".claude" / "std" / "b.md").write_text("@a.md\n")
+    (project / "CLAUDE.md").write_text("@docs/c.md\n`@docs/skip.md`\n```\n@docs/skip.md\n```\n")
+    (project / "docs" / "c.md").write_text("c\n")
+    (project / "docs" / "skip.md").write_text("never loaded\n")
+    memory = si.memory_index(home, project.resolve())
+    memory.parent.mkdir(parents=True)
+    memory.write_text("- [x](x.md) — hook\n")
+
+    report = si.weight(project, home)
+    names = sorted(Path(f["path"]).name for f in report["files"])
+
+    assert names == ["CLAUDE.md", "CLAUDE.md", "MEMORY.md", "a.md", "b.md", "c.md"]
+    assert report["total_bytes"] == sum(f["bytes"] for f in report["files"])
+
+
+def test_memory_index_slug_matches_claude_codes_directory_names() -> None:
+    home = Path("/h")
+    path = si.memory_index(home, Path("/Users/me/projects/coding_agent_standards"))
+    assert path == Path("/h/.claude/projects/-Users-me-projects-coding-agent-standards/memory/MEMORY.md")
