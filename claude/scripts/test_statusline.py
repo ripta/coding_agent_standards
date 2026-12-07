@@ -15,6 +15,7 @@ import re
 import stat
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -162,3 +163,69 @@ def test_empty_stdin_rate_limits_fall_back_to_the_cache(env: dict) -> None:
     _write_cache(env, TWO_WINDOW_USAGE)
 
     assert _percents(_usage_tail(env, {})) == ["17", "33"]
+
+
+def _windows(tail: str) -> list[tuple[str, str]]:
+    """Each quota window as (percent, reset text). The reset text is empty when the window has none."""
+    return re.findall(r"(\d+)% ?([a-z]{3}-\d{2}|\d{2}:\d{2})?", tail)
+
+
+def _reset_text(epoch: int, style: str) -> str:
+    moment = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    return moment.strftime("%H:%M") if style == "time" else moment.strftime("%b-%d").lower()
+
+
+def test_cached_resets_show_a_time_and_a_date(env: dict) -> None:
+    """The cache gives ISO 8601. The five-hour reset reads as a clock time, the weekly one as a date."""
+    _write_cache(env, TWO_WINDOW_USAGE)
+
+    assert _windows(_usage_tail(env)) == [("17", "05:00"), ("33", "dec-10")]
+
+
+def test_stdin_resets_read_as_epoch_seconds(env: dict) -> None:
+    """stdin gives epoch seconds. Parsing them as ISO 8601 would drop the reset text."""
+    _write_cache(env, ULTRA_USAGE)
+    five_reset = 1_796_000_000
+    seven_reset = 1_796_400_000
+
+    tail = _usage_tail(
+        env,
+        {
+            "five_hour": {"used_percentage": 5, "resets_at": five_reset},
+            "seven_day": {"used_percentage": 6, "resets_at": seven_reset},
+        },
+    )
+
+    assert _windows(tail) == [
+        ("5", _reset_text(five_reset, "time")),
+        ("6", _reset_text(seven_reset, "date")),
+    ]
+
+
+def _with_extra_usage(usage: dict, seven_day_pct: float) -> dict:
+    usage = json.loads(json.dumps(usage))
+    usage["seven_day"]["utilization"] = seven_day_pct
+    usage["extra_usage"] = {"is_enabled": True, "used_credits": 1234, "utilization": 25, "monthly_limit": 5000}
+    return usage
+
+
+def test_extra_usage_shows_near_a_limit(env: dict) -> None:
+    """Credits are in cents. The segment appears once a window reaches 90%."""
+    _write_cache(env, _with_extra_usage(ULTRA_USAGE, 90))
+
+    assert "$12.34/$50.00" in _usage_tail(env)
+
+
+def test_extra_usage_hides_below_the_threshold(env: dict) -> None:
+    _write_cache(env, _with_extra_usage(ULTRA_USAGE, 89))
+
+    assert "$" not in _usage_tail(env)
+
+
+def test_extra_usage_threshold_reads_the_stdin_windows(env: dict) -> None:
+    """With stdin windows shown, the threshold must follow them, not the older cached percentages."""
+    _write_cache(env, _with_extra_usage(ULTRA_USAGE, 10))
+
+    tail = _usage_tail(env, {"seven_day": {"used_percentage": 92, "resets_at": int(time.time()) + 86400}})
+
+    assert "$12.34/$50.00" in tail
