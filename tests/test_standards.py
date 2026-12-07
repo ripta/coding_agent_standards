@@ -91,6 +91,31 @@ def test_quoted_paths_resolve(path: Path) -> None:
     assert list(unresolved_paths(path)) == []
 
 
+# The plugin, the Codex bundle, and an OpenCode snapshot all ship `claude/` as their root. A
+# `claude/rules/x.md` citation resolves in this checkout, so the check above passes it, but it
+# points at nothing once installed. A line that says the path is in the coding standards repo means
+# the checkout on purpose.
+
+CHECKOUT_PATH = re.compile(r"^claude/[A-Za-z0-9_]")
+
+
+def checkout_paths(path: Path):
+    for number, line in prose_lines(path):
+        if "coding standards repo" in line:
+            continue
+        for match in SPAN.finditer(line):
+            if CHECKOUT_PATH.match(match.group(1)):
+                yield f"{rel(path)}:{number}: {match.group(1)}"
+
+
+@pytest.mark.parametrize("path", INSTRUCTION_FILES, ids=rel)
+def test_shipped_paths_are_cited_from_the_plugin_root(path: Path) -> None:
+    assert list(checkout_paths(path)) == [], (
+        "cite the path from the plugin root, such as `rules/work-discipline.md`, "
+        "or say it is in the coding standards repo"
+    )
+
+
 # -- script commands ------------------------------------------------------------------------
 
 SCRIPT_CALL = re.compile(
@@ -443,6 +468,39 @@ def test_bug_files_use_bug_statuses(path: Path) -> None:
     assert status.group(1) in tracking_vocabulary("Bugs")
 
 
+# -- retired wordings -----------------------------------------------------------------------
+#
+# When a doc redefines a term, the files that restated the old meaning drift unless someone finds
+# them. Each entry pins one retired meaning, and names the doc and section that own the current one.
+# Add an entry in the commit that changes a definition. Matching spans line breaks, since prose
+# wraps.
+
+RETIRED_WORDINGS = (
+    (
+        re.compile(
+            r"supersed\w*[^.]{0,40}?\bwhen\b[^.]{0,40}?"
+            r"\b(?:reasons?\s+no\s+longer\s+holds?|does\s+not|do\s+not)\b"
+        ),
+        'project-management/design.md "Changing an Accepted ADR": a part whose reason failed is struck by '
+        "an amendment. A superseding ADR replaces the decision, for a new reason",
+    ),
+)
+
+
+def retired_wordings(path: Path):
+    lines = list(prose_lines(path))
+    text = "\n".join(line for _, line in lines)
+    for pattern, owner in RETIRED_WORDINGS:
+        for match in pattern.finditer(text):
+            number = lines[text.count("\n", 0, match.start())][0]
+            yield f"{rel(path)}:{number}: {' '.join(match.group(0).split())} (see {owner})"
+
+
+@pytest.mark.parametrize("path", INSTRUCTION_FILES, ids=rel)
+def test_retired_wordings_are_gone(path: Path) -> None:
+    assert list(retired_wordings(path)) == []
+
+
 # -- the check scope section ----------------------------------------------------------------
 #
 # `practices/testing.md` holds the risk heuristic that picks how much of a suite to run. A file
@@ -565,6 +623,27 @@ def test_a_missing_path_is_reported(tmp_path: Path) -> None:
 def test_a_path_inside_a_fence_is_not_checked(tmp_path: Path) -> None:
     path = write(tmp_path, "```text\n`claude/rules/no-such-rule.md`\n```\n")
     assert list(unresolved_paths(path)) == []
+
+
+def test_a_checkout_path_is_found_unless_the_line_names_the_repo(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "See `claude/rules/precedence.md` and `rules/precedence.md`.\n"
+        "Edit `claude/practices/makefile.md` in the coding standards repo.\n"
+        "The directory moved under `claude/`, so an old `claude/...` path reads the checkout.\n",
+    )
+    assert [line.split(": ", 1)[1] for line in checkout_paths(path)] == ["claude/rules/precedence.md"]
+
+
+def test_a_retired_wording_is_found_across_a_line_break(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "Amend it, or a new ADR that supersedes it when its reason no longer\nholds.\n"
+        "Amend it in place, or write a superseding ADR when one does not.\n"
+        "Write a superseding ADR only when a different decision replaces it, for a new reason.\n"
+        "A part whose reason failed is struck, not superseded.\n",
+    )
+    assert [line.split(": ", 1)[0].rsplit(":", 1)[1] for line in retired_wordings(path)] == ["1", "3"]
 
 
 def test_chained_inline_commands_are_found(tmp_path: Path) -> None:
