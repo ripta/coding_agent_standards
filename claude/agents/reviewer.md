@@ -196,10 +196,10 @@ from is the standard):
 ```
 
 Cut "mirrors X", "same as Y", literal call sequences, and any line the code
-makes self-evident. Also cut a "why" already documented at its canonical site:
-if a comment sits beside a call to a well-documented word, or beside a field
-whose own doc comment carries an invariant, do not restate that word's or
-field's rationale -- keep only the fact local to this site. The same "why"
+makes self-evident. Also cut a "why" already documented at its canonical site.
+A comment may sit beside a call to a well-documented word, or beside a field
+whose own doc comment carries an invariant. Keep only the fact local to this
+site, not that word's or field's rationale. The same "why"
 repeated at every reference is noise even when each copy is accurate.
 Comment-craft findings are clear-cut; the caller fixes them directly.
 
