@@ -503,10 +503,10 @@ def test_retired_wordings_are_gone(path: Path) -> None:
 
 # -- the check scope section ----------------------------------------------------------------
 #
-# `practices/testing.md` holds the risk heuristic that picks how much of a suite to run. A file
-# that tells a run to check its work points there, so no file keeps a fixed "run everything" rule.
-# The list holds the files that point there so far. It is a list of paths, and each caller added
-# later joins it.
+# `practices/check-scope.md` holds the risk heuristic that picks how much of a suite to run. It
+# loads on demand, so a file that tells a run to check its work names both the section and the
+# file. No file keeps a fixed "run everything" rule. The list holds the files that point there so
+# far. It is a list of paths, and each caller added later joins it.
 
 CHECK_SCOPE_HEADING = "Choosing the Check Scope"
 CHECK_SCOPE_CALLERS = (
@@ -520,10 +520,11 @@ CHECK_SCOPE_CALLERS = (
 )
 
 
+CHECK_SCOPE_FILE = "practices/check-scope.md"
+
+
 def test_the_check_scope_section_exists() -> None:
-    headings = [
-        line for line in (CLAUDE / "practices" / "testing.md").read_text().splitlines() if line.startswith("#")
-    ]
+    headings = [line for line in (CLAUDE / CHECK_SCOPE_FILE).read_text().splitlines() if line.startswith("#")]
     assert any(line.lstrip("# ") == CHECK_SCOPE_HEADING for line in headings)
 
 
@@ -531,6 +532,28 @@ def test_the_check_scope_section_exists() -> None:
 def test_check_scope_callers_name_the_section(caller: str) -> None:
     text = " ".join((CLAUDE / caller).read_text().split())
     assert f'"{CHECK_SCOPE_HEADING}"' in text, f"{caller} does not name the section {CHECK_SCOPE_HEADING!r}"
+    assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
+
+
+# -- startup budget ------------------------------------------------------------------------
+#
+# Every project that imports the baseline profile loads these files in every session, before any
+# work starts. The budget makes growth a decision. When the test fails, move text that only some
+# work needs to an on-demand doc, or a hook or a test. Raise the budget only when the new text must
+# govern every session. `standards_imports.py weight` shows what a given project loads.
+
+BASELINE_BUDGET_BYTES = 85_000
+
+
+def test_the_baseline_profile_fits_its_startup_budget() -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import standards_imports
+
+    files = standards_imports.profile_files(CLAUDE, ["baseline"])
+    sizes = sorted(((CLAUDE / rel).stat().st_size, rel) for rel in files)
+    total = sum(size for size, _ in sizes)
+    largest = ", ".join(f"{rel} ({size})" for size, rel in reversed(sizes[-3:]))
+    assert total <= BASELINE_BUDGET_BYTES, f"baseline loads {total} bytes; largest: {largest}"
 
 
 # -- workaround markers ---------------------------------------------------------------------

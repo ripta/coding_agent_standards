@@ -203,7 +203,7 @@ pinned guess is kept:
    project's suite map and any check rule it states. A project's own stated
    rule, such as `make ci`, wins over the heuristic, per
    `${CLAUDE_PLUGIN_ROOT}/rules/precedence.md`. Take a suite's cost from the
-   sources in "Choosing the Check Scope" in `practices/testing.md` of the
+   sources in "Choosing the Check Scope" in `practices/check-scope.md` of the
    coding standards repo. In a worktree, that section reads the history of
    the main checkout. For a row the plan pairs with another, also find the
    dependency install, as section 7 says.
@@ -535,7 +535,7 @@ For each milestone picked:
    Run the reach check on those files. When the project names globs,
    match the files against them. Otherwise start a fresh `design-critic` agent
    (`coding-standards:design-critic`) for the reach check, per "The reach
-   check" in `practices/testing.md`, and give it the changed files. A reach
+   check" in `practices/check-scope.md`, and give it the changed files. A reach
    takes the full suite, unless the project's own stated check rule says
    otherwise. A widening stays inside the worst case the plan
    showed, so it asks nothing new.
@@ -600,7 +600,7 @@ For each milestone picked:
    milestone ran, why, and what widened. Copy in the implementer's
    best guesses and deviations, so the next implementer sees them. Copy in its
    unowned failures and test cost too. The test cost tracks a trend across
-   rows, per "Per-File Budgets" in `practices/testing.md` in the coding
+   rows, per "Per-File Budgets" in `practices/check-scope.md` in the coding
    standards repo. When the
    report lives in a repo step 6 commits to, amend it before that commit, and
    commit it by path with the milestone.

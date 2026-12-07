@@ -50,7 +50,7 @@ Do all of this before any question.
    one nearest at or above the component's root, the parent of its `spec/` or `docs/` directory, per the same rule. Find
    how to build the project, how to run one test or one suite, and how to regenerate golden files if the project has
    them. Also read the project's suite map and any check rule it states, per "Choosing the Check Scope" in
-   `practices/testing.md` of the coding standards repo. Fix now, below, needs them.
+   `practices/check-scope.md` of the coding standards repo. Fix now, below, needs them.
 4. **Test layout.** List the test directories and note how a regression test is shaped here, such as a test function
    in a `_test` file, or an input file with golden sidecars.
 5. **Proposals.** Find the proposals directory, its index, and the project's proposal prefix, as the `new-proposal`
@@ -160,8 +160,8 @@ alone.
 
 Then offer options in one AskUserQuestion call. Put the estimate and each decision's resolution in the question text,
 so the user can check your reasoning. For Fix now, also put in the expected check list and its worst case, per
-"Output" in "Choosing the Check Scope" in `practices/testing.md` of the coding standards repo. Derive the list from the
-files the estimate says the fix touches. Give each suite its reason. The worst case is the full suite, its recorded
+"Output" in "Choosing the Check Scope" in `practices/check-scope.md` of the coding standards repo. Derive the list from
+the files the estimate says the fix touches. Give each suite its reason. The worst case is the full suite, its recorded
 cost, and each suite that needs the screen left alone. The estimate picks which option comes first:
 
 | Estimate                                     | First option (Recommended)                                   | Other options                        |
@@ -184,8 +184,8 @@ When Fix now carries one option per approach, rank the approaches by "Choosing O
   2. Implement the fix, following the approach the bug records, the one you resolved as trivial, or the one the user
      picked.
   3. Run the formatter, then the regression test. Regenerate golden files only through the project's update target.
-  4. Derive the check scope, per "Choosing the Check Scope" in `practices/testing.md` of the coding standards repo. Take
-     the actual changed files. Run the reach check, per "The reach check". When the project names globs, match the
+  4. Derive the check scope, per "Choosing the Check Scope" in `practices/check-scope.md` of the coding standards repo.
+     Take the actual changed files. Run the reach check, per "The reach check". When the project names globs, match the
      changed files against them. Otherwise start a fresh `design-critic` agent for the reach check. Give it the
      changed files, and do not tell it what verdict you expect. Build the list by "Building the list". Run at least
      the list the user approved in the question. Run what the changed files add as well. Say what widened and why. Run

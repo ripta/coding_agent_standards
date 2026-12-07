@@ -182,7 +182,7 @@ fmt-select: ## Format only the named files, e.g. make fmt-select FILES='cmd/app/
 ## Measuring Changed Tests
 
 A project that adopts per-file test budgets adds a `test-cost` target. See "Per-File Budgets" in
-`practices/testing.md`. A project without the target has no budget, and agents skip the step.
+`practices/check-scope.md`. A project without the target has no budget, and agents skip the step.
 
 - `FILES` holds space-separated test file paths relative to the repo root. The caller picks the new and changed
   files, such as from `git diff --name-only`. The target never works out which files changed.

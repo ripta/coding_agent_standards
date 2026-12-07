@@ -18,7 +18,7 @@
 
 ## Before Submitting
 
-- Run the checks that "Choosing the Check Scope" in `practices/testing.md` picks, and verify they pass. A project's own
-  stated rule, such as `make test lint`, wins
+- Run the checks that "Choosing the Check Scope" in `practices/check-scope.md` picks, and verify they pass. A
+  project's own stated rule, such as `make test lint`, wins
 - Review your own diff before requesting review
 - Keep PRs focused on one concern; split unrelated changes

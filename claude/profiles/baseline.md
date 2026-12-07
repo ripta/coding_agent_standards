@@ -31,3 +31,4 @@ them the first time a session reads or changes a matching file. Read them before
 - `~/.claude/coding-standards-current/project-management/tracking.md` before working on proposals, ADRs, or the queue
 - `~/.claude/coding-standards-current/project-management/design.md` before working on proposals, ADRs, or the queue
 - `~/.claude/coding-standards-current/practices/makefile.md` before working on a Makefile
+- `~/.claude/coding-standards-current/practices/check-scope.md` before choosing which tests a change runs

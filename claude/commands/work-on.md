@@ -100,7 +100,7 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
      `${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`, for the paths the
      plan changes
    - Check scope: how much of the suite the milestone runs. Choose it by
-     "Choosing the Check Scope" in `practices/testing.md` of the coding
+     "Choosing the Check Scope" in `practices/check-scope.md` of the coding
      standards repo. Read the project's suite map and any check rule it
      states. A project's own stated rule, such as `make ci`, wins over the
      heuristic, per `${CLAUDE_PLUGIN_ROOT}/rules/precedence.md`. Otherwise
@@ -129,7 +129,7 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
    match the changed files against them. Otherwise start a fresh
    `design-critic` agent (`coding-standards:design-critic` when installed as a
    plugin) for the reach check, per "The reach check" in
-   `practices/testing.md`. Give it the changed files. A reach takes the full
+   `practices/check-scope.md`. Give it the changed files. A reach takes the full
    suite and requires tests, unless the project's own stated check rule says
    otherwise.
 

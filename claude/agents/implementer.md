@@ -70,7 +70,7 @@ project-specific deviation when one exists.
    cause follows "Test Failures" in
    `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`. Record it and go on. A
    suite your brief named is run locally, never left to CI. The scope is chosen
-   by "Choosing the Check Scope" in `practices/testing.md` of the coding
+   by "Choosing the Check Scope" in `practices/check-scope.md` of the coding
    standards repo. Take a suite's cost from the sources it lists. In a
    worktree, read the main checkout's history.
 6. When the work adds or changes test files and the project has a `test-cost`

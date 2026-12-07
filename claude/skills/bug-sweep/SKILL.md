@@ -18,7 +18,7 @@ skills.
 
 This skill is the coordinator. Subagents triage and fix. You check their work, commit it, and roll back what fails.
 
-How much of the suite each check runs follows "Choosing the Check Scope" in `practices/testing.md` of the coding
+How much of the suite each check runs follows "Choosing the Check Scope" in `practices/check-scope.md` of the coding
 standards repo. The sections below name the subsections a step depends on. When the project states its own check rule,
 such as "run `make ci` before reporting work done", that rule wins, and every check below runs what it says.
 
