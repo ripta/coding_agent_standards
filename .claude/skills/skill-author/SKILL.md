@@ -25,7 +25,7 @@ writing anything.
 
 ### Phase 1: Interview
 
-Ask the user the following questions. Ask them one or two at a time — do not dump all questions at once.
+Ask the user all four questions in a single AskUserQuestion call. Skip any the user's request already answered.
 
 1. **Purpose**: What task should this skill accomplish? Describe it as if explaining to a new team member.
 2. **Use cases**: What are the specific scenarios where someone would invoke it? Are there edge cases or variations to
@@ -34,8 +34,9 @@ Ask the user the following questions. Ask them one or two at a time — do not d
    (project-local only)?
 4. **Constraints**: Are there tools it should be prohibited from using, or tools it absolutely must have?
 
-If the user's answers reveal additional questions (e.g., about interactivity, output format, or integration with other
-skills), ask them before moving on.
+If the answers raise follow-up questions, such as about interactivity, output format, or integration with other skills,
+ask them all in one more AskUserQuestion call before moving on. That round depends on the first, so it is the one second
+round the interview allows.
 
 ### Phase 2: Research Reference Material
 

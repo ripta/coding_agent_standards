@@ -65,7 +65,9 @@ For each standard you identify:
 
 ### Phase 4: Interview
 
-Present your synthesized standards to the user **one category at a time**. For each:
+Present your synthesized standards in rounds of up to four categories, one AskUserQuestion call per round. Skip
+categories with nothing observed. Run the rounds back to back, without pausing between them. For each category in a
+round:
 
 1. Show what you observed with examples
 2. Flag project-specific vs. generalizable standards
@@ -73,7 +75,9 @@ Present your synthesized standards to the user **one category at a time**. For e
 4. Ask if the standard is correct, needs adjustment, or should be excluded
 5. Ask if the user has additional rules for that category not visible in the code
 
-Do NOT dump everything at once. Walk through it conversationally.
+Answers about one category rarely change the questions about another, so a round never waits on an earlier one. The
+language choice in Phase 1 and the replace, merge, or amend choice in Phase 2 are entry questions, asked before the
+rounds begin.
 
 ### Phase 5: Cross-Language Standards
 
