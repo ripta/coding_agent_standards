@@ -221,7 +221,8 @@ An amendment to a decision the user made needs the user's answer first. Ask it a
 Decided". When the user approves the amendment, set the decision's `**Decided by:**` line to `user` with that date.
 
 Amending a decision that an accepted ADR records changes the ADR too. Otherwise the two disagree. Amend the ADR in
-place while its reasons hold, or write a superseding ADR when one does not. See `design.md` "Changing an Accepted ADR".
+place, and strike any part whose reason failed. Write a superseding ADR only when a different decision replaces it, for
+a new reason. See `design.md` "Changing an Accepted ADR".
 
 A proposal that departs from an accepted ADR lists the departure under `## ADR Deviations`. Each entry names the ADR,
 its principles, and the carve-outs that cover it. Without a covering carve-out, the entry gives the proposal's own

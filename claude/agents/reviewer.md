@@ -81,7 +81,7 @@ The proposal must say what shipped. Check the work's proposal edits:
   divergence recorded only in the Decision Log, or only in As built, is a
   finding. So is a second marker beside an old one. Amending a decision that
   an accepted ADR records changes the ADR too. It is amended in place, or
-  superseded when its reason no longer holds.
+  superseded when a different decision replaces it, for a new reason.
 - **Milestone state.** The milestone is `DONE` with an As built block that
   follows `proposals.md` "As Built". Its checks are not ticked. When the caller
   says the row runs in parallel, its milestones stay `IN PROGRESS` with an As

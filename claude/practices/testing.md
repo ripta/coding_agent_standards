@@ -44,7 +44,7 @@ belongs with the benchmarks.
 ## Working in Slices
 
 - Work in vertical slices: failing behavior, then a coherent repair, then a passing proof.
-- A regression test must fail on the original defect. See "Before Implementing" in `claude/rules/work-discipline.md`.
+- A regression test must fail on the original defect. See "Before Implementing" in `rules/work-discipline.md`.
 - Refactor only under green tests.
 - When consolidating coverage, keep every distinct contract. Merging two tests must not drop what either proved.
 
@@ -251,7 +251,7 @@ project's tests may need only the enforced budget. Record justified net growth i
 
 ## Failures
 
-A failing test is a defect. "Test Failures" in `claude/rules/work-discipline.md` sets when a failure blocks the work.
+A failing test is a defect. "Test Failures" in `rules/work-discipline.md` sets when a failure blocks the work.
 
 - Make a bounded attempt to reproduce it, in the original shard order first.
 - Identify its owner. Fix the product, fixture, shared-state, or ordering bug.

@@ -280,8 +280,6 @@ def main():
     decisions.write_text(text)
     rewrite_guardian_for_codex(OUTPUT / "project-management" / "guardian.md")
     shutil.copytree(REPO / "rumdl", OUTPUT / "rumdl")
-    tracking = OUTPUT / "project-management" / "tracking.md"
-    tracking.write_text(tracking.read_text().replace("claude/rules/", "rules/"))
     (OUTPUT / "scripts").mkdir()
     for name in SCRIPTS:
         shutil.copy2(SOURCE / "scripts" / name, OUTPUT / "scripts" / name)

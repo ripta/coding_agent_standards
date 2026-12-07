@@ -213,7 +213,7 @@ In a repo with several components that keep their own specs, an idea goes in the
 - Line length: 120 characters (excluding code blocks)
 - GitHub Flavored Markdown
 
-The 120 here governs markdown prose only. Code and code comments wrap at 100, which `claude/rules/work-discipline.md`
+The 120 here governs markdown prose only. Code and code comments wrap at 100, which `rules/work-discipline.md`
 sets and each language's formatter enforces. The two numbers are independent.
 
 Configure the linter rather than trusting its defaults. rumdl's built-in MD013 width is 80, so a project that ships no
