@@ -2,7 +2,10 @@
 
 **Status:** open
 
-**Confirmed:** 2026-11-30. A scratch `--root` with a hub reproduces it (see Repro).
+**Confirmed:** 2026-11-30. A scratch `--root` with a hub reproduces it (see Repro). Reproduced again 2026-12-08 on a
+scratch root with synthetic files.
+
+**Estimate:** medium; one non-trivial design decision. The hub marker is the open call (see "Estimate notes").
 
 ## Observed
 
@@ -45,3 +48,27 @@ them back would push a large index past the load cap.
 
 `/memory-sweep` triage writes tier prefixes on hub lines. Until the fix lands, the hub-linked memories still show up as
 `no MEMORY.md line` problems, and the sweep report reads past them.
+
+## Estimate notes
+
+Re-run 2026-12-08 against the current tree. The repro still prints `fact.md: no MEMORY.md line`. It also shows two
+effects the report does not mention.
+
+- `hub.md` is itself assessed as a memory. It has no `Tier` line, so the sweep reports it as `legacy` and
+  `untiered_new`. A hub should be excluded from memory assessment, which needs a way to tell it from a memory.
+- `retier` and `trash` in `claude/scripts/memory.py` edit only `MEMORY.md`. A hub-linked memory that is retiered keeps
+  a stale tier on its hub line. A trashed one leaves a dangling hub line. Both functions need to find the hub line
+  too, or the new tier check reports drift that the tools just caused.
+
+Files the fix would touch: `claude/scripts/memory.py` (`parse_index` or a new hub reader, `sweep_directory`, `retier`,
+`trash`), `claude/scripts/test_memory.py`, and `claude/rules/memory.md` "Format".
+
+Regression test: a new test in `claude/scripts/test_memory.py`, using the `root` fixture and the `_memory` and
+`_lesson` helpers. It builds a `MEMORY.md` with a hub line, a hub file with a line for a fact memory, and asserts no
+`no MEMORY.md line` problem, no `legacy` entry for the hub, and a tier mismatch reported from the hub line. It fails
+on the current code for the reason the bug gives.
+
+Non-trivial decision: what marks a hub. Candidates are a `hub_` filename prefix, a frontmatter key, the `hub` word the
+`MEMORY.md` line already carries in its hook, or no marker. Each is equally correct and robust. Each changes what the
+user's existing hubs must look like, and the file format is observable. The bug's Fix section lists it as a design
+call, and this run agrees.
