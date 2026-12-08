@@ -23,3 +23,4 @@ oldest open one.
 | [20261129-opencode-work-queue-reads-raw-claude-skills](20261129-opencode-work-queue-reads-raw-claude-skills.md) | open | OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds |
 | [20261130-memory-sweep-ignores-hub-links](20261130-memory-sweep-ignores-hub-links.md) | open | `memory.py sweep` reports a memory linked from a hub file as having no index line |
 | [20261204-short-lease-name-push-rejected](20261204-short-lease-name-push-rejected.md) | open | A force-with-lease push with a short branch name was rejected though the lease matched; not confirmed |
+| [20261207-compaction-drops-mid-run-user-message](20261207-compaction-drops-mid-run-user-message.md) | open | A context compaction drops a user message sent mid-run, so `/work-queue` keeps doing what the user questioned |
