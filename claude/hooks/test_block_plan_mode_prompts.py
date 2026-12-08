@@ -7,6 +7,8 @@ one. The tests cannot prove that plan mode's own read-only check agrees on any n
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -75,6 +77,8 @@ def test_other_modes_pass(mode: str | None) -> None:
     [
         ("mcp__cg__cg_run", {"command": ["git", "status"]}),
         ("mcp__cg__cg_run_many", {"runs": [{"command": ["git", "status"]}]}),
+        ("mcp__cg__cg_stats", {"command": ["make", "test"]}),
+        ("mcp__cg__cg_info", {}),
     ],
 )
 def test_cg_calls_are_denied_in_plan_mode(tool: str, tool_input: dict) -> None:
@@ -83,6 +87,19 @@ def test_cg_calls_are_denied_in_plan_mode(tool: str, tool_input: dict) -> None:
     assert "allow rule" in reason
 
     assert run_tool_hook(HOOK, tool, tool_input, permission_mode="auto") is None
+
+
+def test_the_plugin_wires_the_guard_to_every_cg_tool() -> None:
+    """Catches the guard wired to cg_run alone. A plan-mode session then stops on cg_stats or cg_info."""
+    config = json.loads((Path(__file__).parent / "hooks.json").read_text())
+    matchers = [
+        group["matcher"]
+        for group in config["hooks"]["PreToolUse"]
+        if any(h["command"].endswith("/hooks/" + HOOK) for h in group["hooks"])
+    ]
+
+    for tool in ("Bash", "mcp__cg__cg_run", "mcp__cg__cg_stats", "mcp__cg__cg_info", "mcp__cg__cg_wait"):
+        assert any(re.fullmatch(m, tool) for m in matchers), f"{tool} is not matched by {matchers}"
 
 
 def test_other_tools_pass() -> None:

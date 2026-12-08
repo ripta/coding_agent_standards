@@ -3,8 +3,8 @@
 
 Plan mode has no classifier. It approves a Bash call only when it can show each subcommand is
 read-only, and it cannot show that for a command that assigns a variable, expands one, substitutes
-a command, or loops. Those calls prompt the user every time. The cg tools prompt every time too,
-since plan mode ignores an allow rule for them.
+a command, or loops. Those calls prompt the user every time. Every cg tool prompts every time too,
+not only cg_run, since plan mode ignores an allow rule for them.
 
 A denial costs the agent one retry with literal paths. A prompt costs the user. So the check leans
 toward denying: it is a regex scan with single-quoted text removed, not a shell parser.
@@ -20,7 +20,7 @@ import json
 import re
 import sys
 
-CG_TOOLS = ("mcp__cg__cg_run", "mcp__cg__cg_run_many")
+CG_PREFIX = "mcp__cg__"
 
 # Command position: the start of the text, or after a separator, a subshell, or a brace group.
 START = r"(?:^|[;&|(){}\n]|\b(?:then|do|else)\b)\s*"
@@ -55,7 +55,7 @@ def reason_for(payload: dict) -> str | None:
         return None
 
     tool = payload.get("tool_name")
-    if tool in CG_TOOLS:
+    if isinstance(tool, str) and tool.startswith(CG_PREFIX):
         return CG_REASON
     if tool != "Bash":
         return None

@@ -73,7 +73,12 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/block-private-terms.sh",
             "timeout": 15
-          },
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__cg__.*",
+        "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/block-plan-mode-prompts.py",
