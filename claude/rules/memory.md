@@ -124,6 +124,10 @@ The `MEMORY.md` line starts its hook with the tier and a short scope:
 The index loads every session, and topic files load only on demand. The index is where a session sees how firm a
 memory is and where it applies.
 
+An index near its load cap may move lines into hubs. A hub is a file named `hub_<topic>.md` that `MEMORY.md` links. It
+holds index lines in the same format, and the index line for a memory it groups lives there, not in `MEMORY.md`. The
+sweep reads a hub one level deep and never counts it as a memory. A hub that `MEMORY.md` does not link is not read.
+
 ## Legacy Memories
 
 A memory with no `Tier` line predates this rule. Until `/memory-sweep` triages it:

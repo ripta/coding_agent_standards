@@ -296,6 +296,55 @@ def test_format_and_index_problems_are_reported(root: Path) -> None:
     ]
 
 
+def _hub(mem: Path, name: str, lines: list[str]) -> Path:
+    hub = mem / f"{name}.md"
+    hub.write_text("".join(f"{line}\n" for line in lines))
+    return hub
+
+
+def test_a_hub_carries_the_index_lines_for_the_memories_it_groups(root: Path) -> None:
+    """Catches a hub's memories reported as unindexed, a hub swept as a memory, and a tier drift on a hub line."""
+    mem = root / "-proj" / "memory"
+    _memory(mem, "fact", _lesson("fact", []))
+    _memory(mem, "drift", _lesson("pattern", ["- 2026-11-01 correction (a): x"]))
+    _memory(mem, "orphan", _lesson("fact", []))
+    _hub(mem, "hub_group", ["- [Fact](fact.md) — (fact; s) f", "- [Drift](drift.md) — (observation; s) d"])
+    (mem / "MEMORY.md").write_text("- [Group](hub_group.md) — (fact; group) hub\n")
+
+    directory = _report(root)["directories"][0]
+
+    assert sorted(directory["problems"]) == [
+        "hub_group.md line 2: tier observation but drift.md says pattern",
+        "orphan.md: no MEMORY.md line",
+    ]
+    assert sorted(m["file"] for m in directory["memories"]) == ["drift.md", "fact.md", "orphan.md"]
+
+
+def test_a_hub_that_memory_md_does_not_link_indexes_nothing(root: Path) -> None:
+    """Catches a hub counted as an index while the session never loads it."""
+    mem = root / "-proj" / "memory"
+    _memory(mem, "fact", _lesson("fact", []))
+    _hub(mem, "hub_group", ["- [Fact](fact.md) — (fact; s) f"])
+    (mem / "MEMORY.md").write_text("")
+
+    problems = _report(root)["directories"][0]["problems"]
+
+    assert sorted(problems) == ["fact.md: no MEMORY.md line", "hub_group.md: no MEMORY.md line"]
+
+
+def test_a_hub_is_read_one_level_deep(root: Path) -> None:
+    """Catches a hub that links a second hub, and the second hub's memories counted as indexed."""
+    mem = root / "-proj" / "memory"
+    _memory(mem, "deep", _lesson("fact", []))
+    _hub(mem, "hub_outer", ["- [Inner](hub_inner.md) — (fact; s) inner"])
+    _hub(mem, "hub_inner", ["- [Deep](deep.md) — (fact; s) deep"])
+    (mem / "MEMORY.md").write_text("- [Outer](hub_outer.md) — (fact; s) outer\n")
+
+    problems = _report(root)["directories"][0]["problems"]
+
+    assert problems == ["deep.md: no MEMORY.md line"]
+
+
 def test_index_near_cap_and_project_path(root: Path) -> None:
     """Catches an index about to be truncated at load, and a project whose checkout is gone."""
     project = root / "-proj"
@@ -357,6 +406,47 @@ def test_trash_refuses_the_index(root: Path) -> None:
     (root / "-proj" / "memory" / "MEMORY.md").write_text("")
     with pytest.raises(memory.MemoryError_):
         memory.trash(root / "-proj" / "memory" / "MEMORY.md", TODAY)
+
+
+def test_retier_updates_the_line_in_a_hub(root: Path) -> None:
+    """Catches a retier that leaves a stale tier on a hub line, so the sweep reports drift the tool just made."""
+    mem = root / "-proj" / "memory"
+    path = _memory(mem, "m", _lesson("observation", ["- 2026-11-01 correction (a): x"]))
+    hub = _hub(mem, "hub_group", ["- [M](m.md) — (observation; scope) hook"])
+    (mem / "MEMORY.md").write_text("- [Group](hub_group.md) — (fact; group) hub\n")
+
+    result = memory.retier(path, "pattern")
+
+    assert result["index_updated"] is True
+    assert "(pattern; scope) hook" in hub.read_text()
+    assert "(fact; group) hub" in (mem / "MEMORY.md").read_text()
+    assert _report(root)["directories"][0]["problems"] == []
+
+
+def test_trash_removes_the_line_from_a_hub_and_keeps_a_copy_of_it(root: Path, tmp_path: Path, monkeypatch) -> None:
+    """Catches a trash that leaves a dangling hub line, or one that discards the hub with no way back."""
+    monkeypatch.setattr(memory, "TRASH_DIR", tmp_path / "trash")
+    mem = root / "-proj" / "memory"
+    gone = _memory(mem, "gone", _lesson("fact", []))
+    _memory(mem, "keep", _lesson("fact", []))
+    hub = _hub(mem, "hub_group", ["- [Gone](gone.md) — (fact; s) g", "- [Keep](keep.md) — (fact; s) k"])
+    (mem / "MEMORY.md").write_text("- [Group](hub_group.md) — (fact; group) hub\n")
+
+    result = memory.trash(gone, TODAY)
+
+    assert result["index_lines_removed"] == 1
+    assert "gone.md" not in hub.read_text() and "keep.md" in hub.read_text()
+    copies = list(Path(result["trashed_to"]).parent.glob("hub_group.md.*"))
+    assert copies and "gone.md" in copies[0].read_text()
+    assert _report(root)["directories"][0]["problems"] == []
+
+
+def test_trash_refuses_a_hub(root: Path) -> None:
+    """Catches a hub trashed as a memory, which leaves every memory it groups with no index line."""
+    hub = _hub(root / "-proj" / "memory", "hub_group", [])
+    with pytest.raises(memory.MemoryError_):
+        memory.trash(hub, TODAY)
+    assert hub.exists()
 
 
 # --- churn --------------------------------------------------------------------------------------

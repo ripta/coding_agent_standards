@@ -1,6 +1,12 @@
 # `memory.py sweep` reports a memory linked from a hub file as having no index line
 
-**Status:** open
+**Status:** fixed 2026-12-08
+
+**Fixed:** 2026-12-08. The user chose a `hub_` filename prefix as the hub marker. `memory.py sweep` now reads each
+`hub_*.md` that `MEMORY.md` links, one level deep. A memory with a line in such a hub counts as indexed, and its tier is
+checked against that line. A hub is no longer swept as a memory. `retier` and `trash` edit hub lines as well as
+`MEMORY.md`, and `trash` refuses a hub. `claude/rules/memory.md` "Format" describes hubs. An existing hub needs a
+one-time rename to `hub_<topic>.md`, with its link in `MEMORY.md` updated, before the sweep reads it.
 
 **Confirmed:** 2026-11-30. A scratch `--root` with a hub reproduces it (see Repro). Reproduced again 2026-12-08 on a
 scratch root with synthetic files.

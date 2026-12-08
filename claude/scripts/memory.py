@@ -54,6 +54,10 @@ INDEX_LINE_CAP = 200
 INDEX_BYTE_CAP = 25 * 1024
 NEAR_CAP = 0.9
 
+# A hub holds index lines for the memories it groups, which keeps MEMORY.md under its load cap.
+# MEMORY.md links each hub. A hub is read one level deep and is never swept as a memory.
+HUB_PREFIX = "hub_"
+
 RULE_DATE = dt.date(2026, 11, 25)
 LEGACY_TIER = {"reference": "fact", "user": "fact", "project": "fact", "feedback": "observation"}
 
@@ -268,6 +272,17 @@ def assess(path: Path, parsed: dict[str, Any], today: dt.date, since: dt.date | 
 # --- MEMORY.md ----------------------------------------------------------------------------------
 
 
+def is_hub(name: str) -> bool:
+    return name.startswith(HUB_PREFIX) and name.endswith(".md")
+
+
+def index_paths(memory_dir: Path) -> list[Path]:
+    """MEMORY.md, then every hub beside it, for the tools that edit index lines."""
+    paths = [memory_dir / "MEMORY.md"]
+    paths.extend(sorted(p for p in memory_dir.glob("*.md") if is_hub(p.name)))
+    return [p for p in paths if p.exists()]
+
+
 def parse_index(path: Path) -> list[dict[str, Any]]:
     entries = []
     if not path.exists():
@@ -281,6 +296,7 @@ def parse_index(path: Path) -> list[dict[str, Any]]:
         tier_match = INDEX_TIER_RE.match(hook)
         entries.append(
             {
+                "source": path.name,
                 "line": number,
                 "title": match.group(1),
                 "file": match.group(2),
@@ -322,23 +338,28 @@ def sweep_directory(directory: Path, today: dt.date, since: dt.date | None) -> d
     memories = []
     files = sorted(p for p in memory_dir.glob("*.md") if p.name != "MEMORY.md")
     by_name = {p.name: p for p in files}
+
+    for hub in sorted({e["file"] for e in index_entries if is_hub(e["file"]) and e["file"] in by_name}):
+        index_entries.extend(parse_index(memory_dir / hub))
     indexed = {entry["file"] for entry in index_entries}
 
     for path in files:
-        memory = assess(path, parse_memory(path), today, since)
-        memories.append(memory)
         if path.name not in indexed:
             problems.append(f"{path.name}: no MEMORY.md line")
+        if is_hub(path.name):
+            continue
+        memories.append(assess(path, parse_memory(path), today, since))
 
     tiers = {memory["file"]: memory["tier"] for memory in memories}
     for entry in index_entries:
         if entry["file"] not in by_name:
-            problems.append(f"MEMORY.md line {entry['line']}: no file {entry['file']}")
+            problems.append(f"{entry['source']} line {entry['line']}: no file {entry['file']}")
             continue
         file_tier = tiers.get(entry["file"])
         if file_tier and entry["tier"] != file_tier:
             problems.append(
-                f"MEMORY.md line {entry['line']}: tier {entry['tier'] or 'missing'} but {entry['file']} says {file_tier}"
+                f"{entry['source']} line {entry['line']}: tier {entry['tier'] or 'missing'} "
+                f"but {entry['file']} says {file_tier}"
             )
 
     cwd = project_path(directory)
@@ -410,16 +431,18 @@ def retier(path: Path, tier: str) -> dict[str, Any]:
         raise MemoryError_(f"{path} has no Tier line")
     path.write_text(new_text, encoding="utf-8")
 
-    index_path = path.parent / "MEMORY.md"
     changed_index = False
-    if index_path.exists():
+    for index_path in index_paths(path.parent):
         lines = index_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        changed = False
         for number, line in enumerate(lines):
             match = INDEX_RE.match(line.strip())
             if match and match.group(2) == path.name:
                 lines[number] = re.sub(r"\((observation|pattern|fact)\b", f"({tier}", line, count=1)
-                changed_index = lines[number] != line
-        index_path.write_text("".join(lines), encoding="utf-8")
+                changed = changed or lines[number] != line
+        if changed:
+            index_path.write_text("".join(lines), encoding="utf-8")
+            changed_index = True
 
     return {"file": str(path), "tier": tier, "index_updated": changed_index}
 
@@ -427,8 +450,8 @@ def retier(path: Path, tier: str) -> dict[str, Any]:
 def trash(path: Path, today: dt.date) -> dict[str, Any]:
     if not path.is_file():
         raise MemoryError_(f"{path} is not a file")
-    if path.name == "MEMORY.md":
-        raise MemoryError_("trash a memory, not the index")
+    if path.name == "MEMORY.md" or is_hub(path.name):
+        raise MemoryError_("trash a memory, not an index")
 
     slug = path.parent.parent.name
     target_dir = TRASH_DIR / today.isoformat() / slug
@@ -440,11 +463,10 @@ def trash(path: Path, today: dt.date) -> dict[str, Any]:
         target = target_dir / f"{path.stem}.{suffix}{path.suffix}"
         suffix += 1
 
-    index_path = path.parent / "MEMORY.md"
     removed_lines = 0
-    if index_path.exists():
-        stamp = dt.datetime.now().strftime("%H%M%S")
-        shutil.copy2(index_path, target_dir / f"MEMORY.md.{stamp}")
+    stamp = dt.datetime.now().strftime("%H%M%S")
+    for index_path in index_paths(path.parent):
+        shutil.copy2(index_path, target_dir / f"{index_path.name}.{stamp}")
         kept = []
         for line in index_path.read_text(encoding="utf-8").splitlines(keepends=True):
             match = INDEX_RE.match(line.strip())
