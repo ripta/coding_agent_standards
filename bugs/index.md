@@ -20,9 +20,9 @@ oldest open one.
 | [20261129-codex-work-queue-integration-names-status-tool](20261129-codex-work-queue-integration-names-status-tool.md) | fixed | Codex's `/work-queue` integration step still names the Claude status tool |
 | [20261129-memory-sweep-flags-migrated-memories](20261129-memory-sweep-flags-migrated-memories.md) | fixed | `memory.py sweep` flags every memory that legacy triage migrated as "no instances" |
 | [20261129-opencode-work-queue-keeps-claude-liveness](20261129-opencode-work-queue-keeps-claude-liveness.md) | fixed | OpenCode's `/work-queue` keeps the Claude agent-liveness procedure, and its leftovers grep misses it |
-| [20261129-opencode-work-queue-reads-raw-claude-skills](20261129-opencode-work-queue-reads-raw-claude-skills.md) | open | OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds |
+| [20261129-opencode-work-queue-reads-raw-claude-skills](20261129-opencode-work-queue-reads-raw-claude-skills.md) | fixed | OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds |
 | [20261130-memory-sweep-ignores-hub-links](20261130-memory-sweep-ignores-hub-links.md) | open | `memory.py sweep` reports a memory linked from a hub file as having no index line |
 | [20261204-short-lease-name-push-rejected](20261204-short-lease-name-push-rejected.md) | open | A force-with-lease push with a short branch name was rejected though the lease matched; not confirmed |
 | [20261207-compaction-drops-mid-run-user-message](20261207-compaction-drops-mid-run-user-message.md) | open | A context compaction drops a user message sent mid-run, so `/work-queue` keeps doing what the user questioned |
 | [20261208-opencode-build-fails-when-out-path-says-scratchpad](20261208-opencode-build-fails-when-out-path-says-scratchpad.md) | open | The OpenCode build fails when its output path contains "scratchpad" |
-| [20261208-opencode-land-branch-reads-raw-pr-description](20261208-opencode-land-branch-reads-raw-pr-description.md) | open | OpenCode's `land-branch` reads the raw Claude `pr-description.md` instead of its OpenCode build |
+| [20261208-opencode-land-branch-reads-raw-pr-description](20261208-opencode-land-branch-reads-raw-pr-description.md) | fixed | OpenCode's `land-branch` reads the raw Claude `pr-description.md` instead of its OpenCode build |

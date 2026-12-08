@@ -1,6 +1,10 @@
 # OpenCode's `land-branch` reads the raw Claude `pr-description.md` instead of its OpenCode build
 
-**Status:** open
+**Status:** fixed 2026-12-08
+
+**Fixed:** 2026-12-08, by the fix for 20261129-opencode-work-queue-reads-raw-claude-skills. The generic redirect in
+`convert_body()` now points `land-branch` at the built `commands/pr-description.md`, and the build's new check
+failed on this path before the fix.
 
 ## Observed
 

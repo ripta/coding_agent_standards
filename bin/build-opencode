@@ -111,13 +111,31 @@ open(path, "w").write(text)
 ' "$1"
 }
 
-# Rewrites Claude-specific paths and tool names in the body.
+# Joins names with `|`, for a regex alternation.
+alternation() {
+  local IFS='|'
+  echo "$*"
+}
+
+# Rewrites Claude-specific paths and tool names in the body. A path to a skill, command, or agent
+# that the build also writes points at the OpenCode copy, since the Claude copy holds paths and
+# frontmatter that OpenCode cannot resolve. The names end in `/` or `.md`, so one name never
+# matches a longer one that starts with it. The build fails when any such path survives.
 convert_body() {
   local file="$1"
-  SRC="$SRC" perl -pi -e '
+  SRC="$SRC" OUT="$OUT" \
+    SKILL_NAMES="$(alternation "${SKILLS[@]}")" \
+    COMMAND_NAMES="$(alternation "${COMMANDS[@]}")" \
+    EXPLICIT_NAMES="$(alternation "${EXPLICIT_SKILLS[@]}")" \
+    AGENT_NAMES="$(alternation "${AGENTS[@]}")" \
+    perl -pi -e '
     s{\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./}{$ENV{SRC}/}g;
     s{\$\{CLAUDE_SKILL_DIR\}}{$ENV{SKILL_DIR}}g if $ENV{SKILL_DIR};
     s{\$\{CLAUDE_PLUGIN_ROOT\}}{$ENV{SRC}}g;
+    s{\Q$ENV{SRC}\E/skills/($ENV{SKILL_NAMES})/}{$ENV{OUT}/skills/$1/}g;
+    s{\Q$ENV{SRC}\E/skills/($ENV{EXPLICIT_NAMES})/SKILL\.md}{$ENV{OUT}/commands/$1.md}g;
+    s{\Q$ENV{SRC}\E/commands/($ENV{COMMAND_NAMES})\.md}{$ENV{OUT}/commands/$1.md}g;
+    s{\Q$ENV{SRC}\E/agents/($ENV{AGENT_NAMES})\.md}{$ENV{OUT}/agents/$1.md}g;
     s{`?\bAskUserQuestion\b`? call}{question tool call}g;
     s{`?\bAskUserQuestion\b`?}{the question tool}g;
     s{\bAgent tool\b}{subagent tool}g;
@@ -255,9 +273,8 @@ perl -0pi -e '
 ' "$OUT/commands/migrate-era.md"
 
 # /work-queue gets the same plan-then-approve treatment as /work-on. Fix
-# rounds continue the implementer's subagent session instead of SendMessage,
-# and the wrapped command is the translated /work-on.
-SRC="$SRC" OUT="$OUT" perl -0pi -e '
+# rounds continue the implementer's subagent session instead of SendMessage.
+perl -0pi -e '
   s{Start by calling the EnterPlanMode tool.*?plan mode\.\n\n}{Plan before you change anything. Do not edit files or commit until the user\napproves the plan at the end of section 1.\n\n}s;
   s{## 1\. Plan mode:}{## 1. Plan:};
   s{before calling\s+ExitPlanMode}{before asking\n   for plan approval}s;
@@ -277,7 +294,6 @@ SRC="$SRC" OUT="$OUT" perl -0pi -e '
   s{stop it with TaskStop\.\s+Stopping an agent also kills every background command it started\.\s+Never\s+stop one}{abandon it.\n   Never abandon one}s;
   s{   The agent.s transcript is the notification.s \`<output-file>\`\..*?The agent is dead\.\n}{   OpenCode gives the coordinator no transcript to read, so judge a quiet agent by its working tree. Compare\n   \`git diff --stat\` with the previous check, not \`git status\`. New edits to files that were already modified do\n   not show in \`git status\`. When the milestone touches a submodule, compare\n   \`git submodule foreach --recursive \x27git diff --stat\x27\` too, since the superproject shows the submodule as one\n   path. A change since the previous check means the agent is alive. Re-arm the timer. No change means it is stuck\n   or running a long check. Do not stop it on one quiet check.\n}s;
   s{[ \t]*<!-- Workaround for bugs/20261005.*?\n\n}{}s;
-  s{\Q$ENV{SRC}\E/commands/work-on\.md}{$ENV{OUT}/commands/work-on.md}g;
 ' "$OUT/commands/work-queue.md"
 
 # land-branch and merge-fix-loop put worktrees under .claude/worktrees/, which
@@ -397,10 +413,6 @@ rewrite "$OUT/skills/merge-fix-loop/SKILL.md" <<EOF
 $(worktrees_section "the \`.loop.json\` file")
 
 ## Scripts
-===
-$SRC/commands/pr-description.md
---->
-$OUT/commands/pr-description.md
 EOF
 
 rewrite "$OUT/skills/merge-fix-loop/SKILL.md" <<'EOF'
@@ -501,6 +513,13 @@ leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMod
 if [ -n "$leftovers" ]; then
   echo "error: Claude-only references survived translation:" >&2
   echo "$leftovers" >&2
+  exit 1
+fi
+
+raw_reads="$(grep -rnF -e "$SRC/skills/" -e "$SRC/commands/" -e "$SRC/agents/" --include='*.md' "$OUT" || true)"
+if [ -n "$raw_reads" ]; then
+  echo "error: built files still read the Claude copy of a skill, command, or agent:" >&2
+  echo "$raw_reads" >&2
   exit 1
 fi
 

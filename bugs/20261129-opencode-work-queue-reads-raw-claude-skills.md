@@ -1,23 +1,12 @@
 # OpenCode's `/work-queue` reads the raw Claude skills instead of their OpenCode builds
 
-**Status:** open
+**Status:** fixed 2026-12-08
 
-**Estimate:** small to medium, one file; one open design decision, raised by the sweep's critic on 2026-12-08:
-_how wide the redirect and its check reach_. Skills only leaves the silent `work-on.md` redirect at
-`bin/build-opencode:280` unchecked, though the Fix section asks that every redirect fail loudly. It also leaves
-OpenCode's `land-branch` reading the raw `commands/pr-description.md` (see
-20261208-opencode-land-branch-reads-raw-pr-description). Covering `$SRC/commands/<name>.md` and agents too fixes both,
-and retires the one-off rewrites at lines 280 and 400-404. That changes what OpenCode's `land-branch` reads, beyond this
-bug. The triage's earlier text follows. Both skills the command reads (`session-report`, `schedule-proposal`) are in
-`SKILLS`, so the output already holds their builds. One perl line in `convert_body()` redirects
-`${CLAUDE_PLUGIN_ROOT}/skills/<name>/` to `$OUT/skills/<name>/` for every name in `SKILLS`. A post-build check in
-`bin/build-opencode` fails the build when a built skill's source path survives anywhere in the output. That check is the
-regression test: `make test-opencode` already runs the build, and the check fails on the unfixed script. A pytest would
-only repeat that build. A broader snapshot of docs and skills is out of scope.
-
-Reproduced again on 2026-12-08. The built `commands/work-queue.md` lines 212 and 282 still point into the checkout's
-`claude/skills/`. The built `session-report` copy has no `CLAUDE_CODE_SESSION_ID`, so the raw copy is the only one with
-it. No other built file holds a source skill path.
+**Fixed:** 2026-12-08. `convert_body()` in `bin/build-opencode` now points every path to a skill, command, or
+agent that the build also writes at its OpenCode copy. The user chose to cover commands and agents as well as
+skills. A new check fails the build when any such path to the Claude copy survives in the output. That check is the
+regression test: it failed on the unfixed script, naming the two `work-queue.md` lines and the `land-branch` line.
+The one-off `work-on.md` and `merge-fix-loop` redirects are gone, since the generic one covers them.
 
 ## Observed
 
