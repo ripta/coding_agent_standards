@@ -2,8 +2,12 @@
 
 **Status:** open
 
-**Validation:** reproduced on 2026-11-29 by building OpenCode into a scratch directory and reading the built
-`commands/work-queue.md`.
+**Estimate:** small; no open design decisions. Both skills the command reads are already built into the output, so
+the two redirects follow the `rewrite()` and line 280 patterns. A broader snapshot of docs and skills is out of scope.
+
+Reproduced again on 2026-12-07. The built `commands/work-queue.md` lines 212 and 282 still point into the checkout's
+`claude/skills/`. The built `session-report` copy has no `CLAUDE_CODE_SESSION_ID`, so the raw copy is the only one with
+it.
 
 ## Observed
 
