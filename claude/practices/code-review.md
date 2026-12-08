@@ -9,6 +9,30 @@
 5. Performance
 6. Style and idioms
 
+## What Counts as a Finding
+
+A clean result is a valid result. Say "no findings", and list what you verified.
+
+A finding names a failure. Before you report one, it must pass four tests:
+
+- **It can happen.** Name the input or state, and who or what produces it. Two implementations that could disagree
+  on some input are not a finding until something real sends that input.
+- **It is worse than today.** Compare the outcome with the behavior before the change. When two sides disagree, say
+  which one is right. A difference that leaves nobody worse off is not a finding.
+- **It is about this change.** The change causes it, exposes it, or makes it worse. Who approved a decision is a
+  question for whoever asked for the review. An earlier review's wish list is context, not a checklist.
+- **You checked it.** Run the claim when a run is cheap. Otherwise trace it. Hold your own claims to the bar you
+  hold the author's. A claim you could not check is a question, marked unverified, never a finding.
+
+A note is a suggestion on a change that is correct. It names the failure it guards against, why the existing checks
+would miss it, and a fix that is cheap now. Report notes apart from findings, marked as not blocking. "There could
+be more tests" names no failure.
+
+Do not pad a review with cosmetic points or status tables nobody asked for.
+
+When a finding is challenged, run it through the four tests again. Then stand by it or withdraw it whole. Do not
+retreat to a weaker version that has not passed them.
+
 ## Standards
 
 - No `//nolint` or equivalent suppression without explicit justification

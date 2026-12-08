@@ -148,6 +148,13 @@ verdict:
 Do not report a finding you could not substantiate at all. A plausible-but-wrong
 finding applied blindly is a regression.
 
+Hold both verdicts to "What Counts as a Finding" in
+`${CLAUDE_PLUGIN_ROOT}/practices/code-review.md`. A `PLAUSIBLE` finding still
+names an input that something real produces, and an outcome worse than the
+behavior before the change. A suggestion on a correct change is a note under
+that section, not a finding. List notes after the findings, marked as not
+blocking.
+
 ### 4. Comment craft
 
 The authoritative comment rules live in the project standards: no comments that
