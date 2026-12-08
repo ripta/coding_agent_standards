@@ -2,12 +2,16 @@
 
 **Status:** open
 
-**Estimate:** small; no open design decisions. Both skills the command reads are already built into the output, so
-the two redirects follow the `rewrite()` and line 280 patterns. A broader snapshot of docs and skills is out of scope.
+**Estimate:** small; no open design decisions. Both skills the command reads (`session-report`, `schedule-proposal`) are
+in `SKILLS`, so the output already holds their builds. One perl line in `convert_body()` redirects
+`${CLAUDE_PLUGIN_ROOT}/skills/<name>/` to `$OUT/skills/<name>/` for every name in `SKILLS`. A post-build check in
+`bin/build-opencode` fails the build when a built skill's source path survives anywhere in the output. That check is the
+regression test: `make test-opencode` already runs the build, and the check fails on the unfixed script. A pytest would
+only repeat that build. A broader snapshot of docs and skills is out of scope.
 
-Reproduced again on 2026-12-07. The built `commands/work-queue.md` lines 212 and 282 still point into the checkout's
+Reproduced again on 2026-12-08. The built `commands/work-queue.md` lines 212 and 282 still point into the checkout's
 `claude/skills/`. The built `session-report` copy has no `CLAUDE_CODE_SESSION_ID`, so the raw copy is the only one with
-it.
+it. No other built file holds a source skill path.
 
 ## Observed
 
