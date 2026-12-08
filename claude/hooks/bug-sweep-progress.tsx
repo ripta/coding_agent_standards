@@ -1,4 +1,4 @@
-import type { ElementTable, RenderElement } from 'claude-code'
+import type { ElementTable, RenderElement, ThemeKey } from 'claude-code'
 
 import type { BugStatus, Sweep, SweepStep, SweptBug, Worker } from '../types'
 import { ACCENT } from './progress-band'
@@ -34,14 +34,14 @@ const GLYPH: Record<BugStatus, string> = {
   'rolled-back': '↺',
   blocked: '✗',
 }
-const COLOR: Partial<Record<BugStatus, string>> = {
+const COLOR: Partial<Record<BugStatus, ThemeKey>> = {
   'in-progress': ACCENT,
-  fixed: 'green',
-  closed: 'green',
-  'needs-design': 'yellow',
-  'by-design-candidate': 'yellow',
-  'rolled-back': 'red',
-  blocked: 'red',
+  fixed: 'success',
+  closed: 'success',
+  'needs-design': 'warning',
+  'by-design-candidate': 'warning',
+  'rolled-back': 'error',
+  blocked: 'error',
 }
 const DIM: ReadonlySet<BugStatus> = new Set(['pending', 'already-closed'])
 

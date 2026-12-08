@@ -1,8 +1,10 @@
-import type { ElementTable, RenderElement } from 'claude-code'
+import type { ElementTable, RenderElement, ThemeKey } from 'claude-code'
 
 import type { Worker } from '../types'
 
-export const ACCENT = '#56b4e0'
+// Every color is a theme key, so the band follows the person's light or dark theme. A raw color
+// such as 'yellow' paints the same on both, and is unreadable on one of them.
+export const ACCENT: ThemeKey = 'suggestion'
 const RULE_LEAD = '──'
 
 // One item of a run, drawn as its glyph and its id. The glyph carries the status, so the color
@@ -10,7 +12,7 @@ const RULE_LEAD = '──'
 export type Chip = {
   id: string
   glyph: string
-  color?: string
+  color?: ThemeKey
   isDim?: boolean
   isBold?: boolean
 }

@@ -1,4 +1,4 @@
-import type { ElementTable, RenderElement } from 'claude-code'
+import type { ElementTable, RenderElement, ThemeKey } from 'claude-code'
 
 import type { Current, Milestone, MilestoneStatus, Row, Run, Step, Worker } from '../types'
 import { ACCENT, fitChips } from './progress-band'
@@ -24,10 +24,10 @@ const GLYPH: Record<MilestoneStatus, string> = {
   BLOCKED: '✗',
 }
 const DIM: ReadonlySet<MilestoneStatus> = new Set(['QUEUED', 'DROPPED', 'HELD'])
-const COLOR: Partial<Record<MilestoneStatus, string>> = {
+const COLOR: Partial<Record<MilestoneStatus, ThemeKey>> = {
   'IN PROGRESS': ACCENT,
-  DONE: 'green',
-  BLOCKED: 'red',
+  DONE: 'success',
+  BLOCKED: 'error',
 }
 
 const CURRENT_SCHEMA = {
@@ -237,7 +237,7 @@ function drawPane(r: Run, ui: Pick<ElementTable, 'Box' | 'Text'>): RenderElement
             {p.id}{p.title ? ` · ${p.title}` : ''}{isActive(p.current) ? ` · ${p.current.step}` : ''}
           </Text>
           {p.held && <Text dimColor wrap="wrap">⏸ held: {p.held}</Text>}
-          {p.blocked && <Text color="red" wrap="wrap">✗ blocked: {p.blocked}</Text>}
+          {p.blocked && <Text color="error" wrap="wrap">✗ blocked: {p.blocked}</Text>}
           {p.milestones.map(m => (
             <Text
               key={`row-${m.id}`}

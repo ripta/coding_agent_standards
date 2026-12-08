@@ -1,4 +1,4 @@
-import type { ElementTable, RenderElement } from 'claude-code'
+import type { ElementTable, RenderElement, ThemeKey } from 'claude-code'
 
 import type { Batch, BatchStatus, Landing, LandingStep, Worker } from '../types'
 import { ACCENT } from './progress-band'
@@ -23,10 +23,10 @@ const GLYPH: Record<BatchStatus, string> = {
   merged: '✓',
   stopped: '✗',
 }
-const COLOR: Partial<Record<BatchStatus, string>> = {
+const COLOR: Partial<Record<BatchStatus, ThemeKey>> = {
   open: ACCENT,
-  merged: 'green',
-  stopped: 'red',
+  merged: 'success',
+  stopped: 'error',
 }
 
 const INPUT_SCHEMA = {
