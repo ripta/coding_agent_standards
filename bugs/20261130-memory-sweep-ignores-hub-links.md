@@ -64,8 +64,9 @@ Files the fix would touch: `claude/scripts/memory.py` (`parse_index` or a new hu
 `trash`), `claude/scripts/test_memory.py`, and `claude/rules/memory.md` "Format".
 
 Regression test: a new test in `claude/scripts/test_memory.py`, using the `root` fixture and the `_memory` and
-`_lesson` helpers. It builds a `MEMORY.md` with a hub line, a hub file with a line for a fact memory, and asserts no
-`no MEMORY.md line` problem, no `legacy` entry for the hub, and a tier mismatch reported from the hub line. It fails
+`_lesson` helpers. It builds a `MEMORY.md` with a hub line, and a hub file with a line for a fact memory. It asserts no
+`no MEMORY.md line` problem and no `legacy` entry for the hub. It also asserts a tier mismatch reported from the hub
+line. It fails
 on the current code for the reason the bug gives.
 
 Non-trivial decision: what marks a hub. Candidates are a `hub_` filename prefix, a frontmatter key, the `hub` word the
