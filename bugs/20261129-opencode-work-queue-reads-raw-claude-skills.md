@@ -2,8 +2,14 @@
 
 **Status:** open
 
-**Estimate:** small; no open design decisions. Both skills the command reads (`session-report`, `schedule-proposal`) are
-in `SKILLS`, so the output already holds their builds. One perl line in `convert_body()` redirects
+**Estimate:** small to medium, one file; one open design decision, raised by the sweep's critic on 2026-12-08:
+_how wide the redirect and its check reach_. Skills only leaves the silent `work-on.md` redirect at
+`bin/build-opencode:280` unchecked, though the Fix section asks that every redirect fail loudly. It also leaves
+OpenCode's `land-branch` reading the raw `commands/pr-description.md` (see
+20261208-opencode-land-branch-reads-raw-pr-description). Covering `$SRC/commands/<name>.md` and agents too fixes both,
+and retires the one-off rewrites at lines 280 and 400-404. That changes what OpenCode's `land-branch` reads, beyond this
+bug. The triage's earlier text follows. Both skills the command reads (`session-report`, `schedule-proposal`) are in
+`SKILLS`, so the output already holds their builds. One perl line in `convert_body()` redirects
 `${CLAUDE_PLUGIN_ROOT}/skills/<name>/` to `$OUT/skills/<name>/` for every name in `SKILLS`. A post-build check in
 `bin/build-opencode` fails the build when a built skill's source path survives anywhere in the output. That check is the
 regression test: `make test-opencode` already runs the build, and the check fails on the unfixed script. A pytest would
