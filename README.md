@@ -388,6 +388,11 @@ looks around while thinking, and blinks while replying. It replaces the whole li
 are not shown. It draws in the terminal only. `/gopher` opens a pane that plays every frame. Redraw the
 gopher by editing the pixel rows in `hooks/frames.ts`.
 
+`cg-rules` puts a `/cg-rules` pane over `cg rule`. It lists every approval rule by layer and section, adds and removes
+rules in the project or global file, and keeps a restart notice up after each change. It also records each `cg_run` and
+`cg_run_many` command you declined this session, and offers a one-click deny rule for each. It needs a `cg` that has
+`cg rule` on the session's `PATH`, and an MCP server named `cg`. A change takes effect when `cg mcp` restarts.
+
 Check a mod with `claude plugin validate mods/<name>` and `claude plugin test mods/<name>`. To iterate with hot reload,
 launch with `claude --plugin-dir ~/projects/coding_agent_standards/mods/<name>`.
 

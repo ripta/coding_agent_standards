@@ -1,0 +1,10 @@
+{
+  "name": "cg-rules",
+  "version": "0.1.0",
+  "description": "A /cg-rules pane that lists, adds, and removes cg approval rules, and offers a deny rule for each command declined this session",
+  "author": {
+    "name": "Ripta Pasay"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
