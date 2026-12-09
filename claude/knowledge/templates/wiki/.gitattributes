@@ -1,0 +1,6 @@
+# Generated wiki files merge through `bin/wiki merge-driver`. `bin/wiki setup` defines the driver
+# in each clone's config, since git never takes a driver command from a repo. Outside
+# `bin/wiki sync`, and in a clone without the driver, git merges these as plain text.
+index.md          merge=wiki
+reports/**/*.md   merge=wiki
+topics/*.md       merge=wiki

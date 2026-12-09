@@ -1,6 +1,7 @@
 """Tests for wiki.py. Run: uv run --with pytest pytest claude/scripts"""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -483,3 +484,194 @@ def test_check_rejects_bad_later_report_targets(repo: Path, rel: str, extra: str
     result = _wiki(repo, "check")
     assert result.returncode == 1
     assert f"error: {rel}: {error}" in result.stderr
+
+
+TEMPLATES = Path(__file__).parent.parent / "knowledge" / "templates" / "wiki"
+UPSTREAM_REPORT = "reports/2026/03/20260320-admission-policy.md"
+LOCAL_REPORT = "reports/2026/03/20260321-ttl-sweep.md"
+
+
+def _commit(clone: Path, message: str) -> None:
+    _git(clone, "commit", "-q", "--no-verify", "-m", message)
+
+
+def _clone_config(clone: Path) -> None:
+    for key, value in (("user.name", "Example"), ("user.email", "example@example.com"), ("commit.gpgsign", "false")):
+        _git(clone, "config", key, value)
+
+
+def _add_report(clone: Path, wiki: str, rel: str, topics: str, summary: str) -> None:
+    """Write a report the way a session does: stage it, build, stage what build wrote, commit."""
+    root = clone / wiki
+    _write(root, rel, _report(topics=topics, summary=summary, title=summary))
+    _build(root)
+    _git(root, "add", "--", ".")
+    _commit(clone, f"Add {summary}")
+
+
+@pytest.fixture(params=["", "docs/wiki"], ids=["root", "subdirectory"])
+def clones(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, str]:
+    """Two clones of one wiki, each set up with `bin/wiki setup`, at the same commit.
+
+    The wiki sits at the repo's top or in `docs/wiki`, since the merge driver and the rebuild step
+    run from the repo's top while the tool runs from the wiki root.
+    """
+    monkeypatch.setenv("CODING_STANDARDS_ROOT", str(WIKI.parent.parent))
+    wiki = request.param
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+
+    a = tmp_path / "a"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(a)], check=True)
+    _clone_config(a)
+    root = a / wiki
+    root.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(TEMPLATES / "bin", root / "bin")
+    shutil.copy(TEMPLATES / ".gitattributes", root / ".gitattributes")
+    _write(root, "wiki.json", json.dumps(CONFIG))
+    _write(root, "topics/caching.md", _topic("Caching").replace("## Current position\n", "## Current position\n\n- Hand text.\n"))
+    _write(root, REPORT, _report(topics="[caching]"))
+    _build(root)
+    _git(root, "add", "--", ".")
+    _commit(a, "Start the wiki")
+    _git(a, "remote", "add", "origin", str(origin))
+    _git(a, "push", "-q", "-u", "origin", "main")
+
+    b = tmp_path / "b"
+    subprocess.run(["git", "clone", "-q", str(origin), str(b)], check=True)
+    _clone_config(b)
+    for clone in (a, b):
+        result = _wiki(clone / wiki, "setup")
+        assert result.returncode == 0, result.stderr
+    return a, b, wiki
+
+
+def _checks_at_each_commit(clone: Path, wiki: str, since: str) -> list[int]:
+    head = _git(clone, "rev-parse", "HEAD").strip()
+    shas = _git(clone, "rev-list", "--reverse", f"{since}..HEAD").split()
+    codes = []
+    for sha in shas:
+        _git(clone, "checkout", "-q", sha)
+        codes.append(_wiki(clone / wiki, "check").returncode)
+    _git(clone, "checkout", "-q", head)
+    return codes
+
+
+def test_sync_replays_local_reports_onto_upstream_without_stopping(clones: tuple[Path, Path, str]) -> None:
+    """Catches a pull that stops on generated text, or replays commits whose indexes are stale.
+
+    Both sides tag the same topic, so the topic's generated block and both indexes change on both
+    sides. A plain rebase stops on reports/index.md and the topic page. The index can also merge
+    cleanly with the wrong counts.
+    """
+    a, b, wiki = clones
+    _add_report(a, wiki, UPSTREAM_REPORT, "[caching]", "Upstream finding")
+    _git(a, "push", "-q", "origin", "main")
+    _git(b, "checkout", "-q", "main")
+    _add_report(b, wiki, LOCAL_REPORT, "[caching]", "Local finding")
+
+    result = _wiki(b / wiki, "sync")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _git(b, "status", "--porcelain") == ""
+    assert _checks_at_each_commit(b, wiki, "origin/main") == [0]
+
+    index = (b / wiki / "index.md").read_text()
+    assert "(3)" in index
+    assert "Hand text." in (b / wiki / "topics/caching.md").read_text()
+
+
+@pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)
+def test_a_plain_pull_with_the_driver_still_conflicts(clones: tuple[Path, Path, str]) -> None:
+    """Catches the driver resolving generated files outside sync, where nothing rebuilds them.
+
+    A merge commit or a replayed commit would then carry stale indexes with nothing to flag it.
+    Outside sync the driver must leave git's ordinary conflict.
+    """
+    a, b, wiki = clones
+    _add_report(a, wiki, UPSTREAM_REPORT, "[caching]", "Upstream finding")
+    _git(a, "push", "-q", "origin", "main")
+    _add_report(b, wiki, LOCAL_REPORT, "[caching]", "Local finding")
+
+    result = subprocess.run(["git", "-C", str(b), "pull", "-q", "--rebase"], capture_output=True, text=True)
+    assert result.returncode != 0
+    conflicted = _git(b, "diff", "--name-only", "--diff-filter=U").split()
+    assert f"{wiki}/topics/caching.md".lstrip("/") in conflicted
+
+
+def test_sync_stops_on_a_hand_written_conflict_and_continues(clones: tuple[Path, Path, str]) -> None:
+    """Catches the driver hiding a real conflict in hand-written text around a generated block."""
+    a, b, wiki = clones
+    for clone, line in ((a, "- Upstream says LRU."), (b, "- Local says FIFO.")):
+        page = clone / wiki / "topics/caching.md"
+        page.write_text(page.read_text().replace("- Hand text.", line))
+        _git(clone, "add", "--", f"{wiki}/topics/caching.md".lstrip("/"))
+    _add_report(a, wiki, UPSTREAM_REPORT, "[caching]", "Upstream finding")
+    _git(a, "push", "-q", "origin", "main")
+    _add_report(b, wiki, LOCAL_REPORT, "[caching]", "Local finding")
+
+    result = _wiki(b / wiki, "sync")
+    assert result.returncode != 0
+    assert "bin/wiki sync --continue" in result.stderr
+    page = b / wiki / "topics/caching.md"
+    text = page.read_text()
+    assert "<<<<<<<" in text and "- Upstream says LRU." in text and "- Local says FIFO." in text
+    assert "(wiki build)" in text.split(">>>>>>>")[-1]
+
+    resolved = re.sub(r"<<<<<<<.*?>>>>>>>[^\n]*\n", "- Both, by workload.\n", text, flags=re.S)
+    page.write_text(resolved)
+    _git(b, "add", "--", f"{wiki}/topics/caching.md".lstrip("/"))
+    result = _wiki(b / wiki, "sync", "--continue")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _checks_at_each_commit(b, wiki, "origin/main") == [0]
+    assert "- Both, by workload." in page.read_text()
+
+
+@pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)
+def test_sync_refuses_a_dirty_tree(clones: tuple[Path, Path, str]) -> None:
+    """Catches sync stashing or staging another session's uncommitted edits in a shared checkout."""
+    _, b, wiki = clones
+    page = b / wiki / "topics/caching.md"
+    page.write_text(page.read_text() + "\nUnfinished.\n")
+    result = _wiki(b / wiki, "sync")
+    assert result.returncode == 1
+    assert "uncommitted changes" in result.stderr
+    assert page.read_text().endswith("\nUnfinished.\n")
+
+
+@pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)
+def test_sync_needs_setup(clones: tuple[Path, Path, str]) -> None:
+    _, b, wiki = clones
+    _git(b, "config", "--unset", "merge.wiki.driver")
+    result = _wiki(b / wiki, "sync")
+    assert result.returncode == 1
+    assert "bin/wiki setup" in result.stderr
+
+
+def test_setup_writes_paths_from_the_repo_top(clones: tuple[Path, Path, str]) -> None:
+    _, b, wiki = clones
+    prefix = f"{wiki}/" if wiki else ""
+    assert _git(b, "config", "core.hooksPath").strip() == f"{prefix}.githooks"
+    assert _git(b, "config", "merge.wiki.driver").strip().startswith(f"{prefix}bin/wiki merge-driver ")
+    assert _wiki(b / wiki, "setup").returncode == 0
+
+
+@pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)
+def test_setup_keeps_another_hooks_path(clones: tuple[Path, Path, str]) -> None:
+    """Catches setup silently disabling a repository's existing hooks directory."""
+    _, b, wiki = clones
+    _git(b, "config", "core.hooksPath", "tools/hooks")
+    result = _wiki(b / wiki, "setup")
+    assert result.returncode == 1
+    assert "tools/hooks" in result.stderr
+    assert _git(b, "config", "core.hooksPath").strip() == "tools/hooks"
+
+
+@pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)
+def test_setup_no_hooks_defines_only_the_driver(clones: tuple[Path, Path, str]) -> None:
+    """Catches setup enabling the wiki's hooks in a repo whose other commits they would reject."""
+    _, b, wiki = clones
+    _git(b, "config", "--unset", "core.hooksPath")
+    _git(b, "config", "--unset", "merge.wiki.driver")
+    assert _wiki(b / wiki, "setup", "--no-hooks").returncode == 0
+    assert _git(b, "config", "merge.wiki.driver").strip()
+    assert subprocess.run(["git", "-C", str(b), "config", "core.hooksPath"], capture_output=True).returncode == 1

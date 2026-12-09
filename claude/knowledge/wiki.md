@@ -30,6 +30,7 @@ references/           imported external material, kept verbatim
 projects/<name>/      optional project folders
 wiki.json             index title and intro line
 bin/wiki              the wiki tool
+.gitattributes        routes the generated files to the wiki's merge driver
 ```
 
 Every path above is relative to the wiki root, the directory that holds `wiki.json`. The wiki root is the repository's
@@ -208,6 +209,24 @@ Several sessions often write reports at the same time, all in the same checkout.
   deterministically from tracked files. Any session that regenerates them produces the same output.
 - The only hand-edited shared text is a topic's "Current position". It changes only when a finding changes it.
 
+Clones of one wiki collide on pull instead. Each side's new report changes the same lines of both indexes and of the
+topic pages it tags, so a plain `git pull` stops on generated text. An index that merges cleanly is often stale, with
+counts that miss the other side's reports. A rebase also skips the `pre-commit` hook, so nothing flags a replayed
+commit that carries stale indexes.
+
+`bin/wiki sync` pulls instead. It rebases the local commits onto the upstream branch, and the wiki's merge driver
+merges only the hand-written text in each generated file. After each replayed commit, it runs `build`, stages only the
+files `build` rewrote, and amends the commit, so every commit passes `check`. A conflict in hand-written text, such as
+two edits to one "Current position" line, still stops it. Resolve the conflict, `git add` the file, and run
+`bin/wiki sync --continue`.
+
+- Sync refuses a checkout with uncommitted changes. It never stashes or stages another session's edits.
+- The driver resolves generated text only under sync, the one place that rebuilds it. Under a plain `git pull` or
+  `git merge`, the driver is git's ordinary text merge, so a pull stops as it always did. A clean merge there still
+  needs `bin/wiki build` before the next commit.
+- Git takes a driver's command only from config, never from a repo. A clone where `bin/wiki setup` never ran merges
+  these files as plain text.
+
 Sessions edit "Current position" directly, so topics do not go stale between review passes. The alternative is for
 sessions only to tag reports. A periodic review pass then becomes the single writer of topic text. That removes the
 conflicts, but topics lag until the next pass.
@@ -264,7 +283,12 @@ or prints is relative to the wiki root.
 bin/wiki build    regenerate index.md, reports/index.md, the topic report lists, and the later-reports blocks
 bin/wiki check    lint; fails on anything invalid or stale
 bin/wiki stale    list topics with reports newer than their `reviewed` date
+bin/wiki sync     rebase onto the upstream branch, rebuilding each replayed commit; see "Concurrent Edits"
+bin/wiki setup    write this clone's merge driver and hooks config; see "Setup"
 ```
+
+Git also runs `bin/wiki merge-driver` during a merge, through the config that `setup` writes. Sync runs
+`bin/wiki sync-step` after each replayed commit. Neither is for running by hand.
 
 `check` verifies these:
 
@@ -326,6 +350,8 @@ The `commit-msg` hook enforces the subject style. The `pre-commit` hook runs `bi
 ## Agent Rules
 
 - Commit by path. Several sessions work in one checkout at once.
+- Pull with `bin/wiki sync`, never a plain `git pull`. Sync only on a clean checkout. When other sessions have
+  uncommitted work in it, wait for them, or sync in a clone of your own.
 - Write a report in this order:
   1. Add frontmatter, and tag existing topics. Create a topic page only when none fits. Name the earlier reports
      this one follows or corrects.
@@ -347,13 +373,15 @@ The `commit-msg` hook enforces the subject style. The `pre-commit` hook runs `bi
 
 The templates live in `templates/wiki/` beside this file. To set up a wiki:
 
-1. Copy `bin/wiki`, `.githooks/pre-commit`, `.githooks/commit-msg`, and `wiki.json` into the wiki root. Keep them
-   executable.
+1. Copy `bin/wiki`, `.githooks/pre-commit`, `.githooks/commit-msg`, `.gitattributes`, and `wiki.json` into the wiki
+   root. Keep `bin/wiki` and the hooks executable.
 2. Edit `wiki.json` to name the wiki.
 3. Import the wiki profile from the wiki's `CLAUDE.md` with `@~/.claude/coding-standards-current/profiles/wiki.md`.
 4. Write the wiki's `README.md`, with its repository-specific rules.
-5. Enable the hooks once per clone with `git config core.hooksPath .githooks`. The hooks are tracked, but
-   `core.hooksPath` is local config. A wiki in a subdirectory sets it differently. See "A Wiki in a Subdirectory".
+5. Run `bin/wiki setup` once in each clone, from inside the wiki. It sets `core.hooksPath` to the wiki's `.githooks`,
+   and defines the merge driver that `.gitattributes` names. The hooks and attributes are tracked, but both settings
+   are local config, so a fresh clone needs it again. Setup writes paths from the repository's top, so it works for a
+   wiki in a subdirectory too. Running it again is safe.
 
 `bin/wiki` is a shim. It runs `scripts/wiki.py` from `$CODING_STANDARDS_ROOT` when that is set, and otherwise from
 `~/.claude/coding-standards-current`, the link the coding-standards plugin keeps. A wiki that wants stability instead
@@ -365,12 +393,14 @@ docs keep working unchanged.
 A wiki in a directory of a larger repository follows the same setup, with that directory as the wiki root. Hooks need
 care, because `core.hooksPath` is one setting for the whole repository.
 
-- Set `core.hooksPath` to the hooks directory's path from the repository's top, such as
-  `git config core.hooksPath docs/wiki/.githooks`. Git resolves a relative path from the top of the working tree.
+- `bin/wiki setup` sets `core.hooksPath` to the hooks directory's path from the repository's top, such as
+  `docs/wiki/.githooks`. Git resolves a relative path from the top of the working tree. The `.gitattributes` patterns
+  stay as the template has them, since git reads a nested `.gitattributes` relative to its own directory.
 - Start each hook with `cd "$(dirname "$0")/.."`. Git runs a hook from the repository's top. The hooks call `bin/wiki`
   by a path relative to the wiki root. The hook's `$0` is its path from the top, so this lands in the wiki root.
 - Expect the hooks to run on every commit in the repository, including commits that never touch the wiki. `pre-commit`
   runs `bin/wiki check` on all of them. `commit-msg` rejects conventional-commit subjects in all of them.
-- A repository whose other commits use those prefixes cannot enable the wiki's hooks this way. Run `bin/wiki check`
-  from CI or by hand instead.
-- A repository that already sets `core.hooksPath` has one hooks directory. Add the wiki's checks to that directory.
+- A repository whose other commits use those prefixes cannot enable the wiki's hooks this way. Run
+  `bin/wiki setup --no-hooks`, which defines only the merge driver, and run `bin/wiki check` from CI or by hand.
+- A repository that already sets `core.hooksPath` has one hooks directory. `setup` leaves it alone, still defines the
+  merge driver, and exits with an error that says so. Add the wiki's checks to that directory.
