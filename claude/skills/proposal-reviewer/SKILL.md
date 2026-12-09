@@ -193,6 +193,8 @@ call. In autonomous mode, stop adding cases for that requirement, keep the desig
 to the review gate. Record the answer in the Decision Log. On a drop or a narrow answer, reopen the decisions that
 served the requirement. Resolve them in converge mode, since the user has chosen to weigh in.
 
+On a keep answer in autonomous mode, resume autonomous mode for the work the stop held back. See "After a Keep Answer".
+
 A drop answer on a requirement from an accepted ADR also settles how that ADR changes. The option named the way: an
 amendment, a superseding ADR, or a deviation the proposal documents. Step 8 applies it without asking again. Never
 change an accepted ADR without such an answer. A requirement from an `implemented` proposal is frozen. Name the new
@@ -522,7 +524,8 @@ List any ADRs created with their file paths.
 
 Autonomous mode runs Steps 3 through 7 without asking, then asks everything at one review gate. It never stops for the
 user before the gate. The retraction question, the growth question, and every recommendation against a decision the user
-made wait for the gate too.
+made wait for the gate too. A keep answer to the growth question resumes the work the growth stop held back, which ends
+at a second gate. See "After a Keep Answer".
 
 Autonomous mode changes who decides, not how. The ranking in `decision-making.md` and the convergence loop decide each
 question. Choosing autonomous mode does not lower the bar. An override still needs a source that "Overriding the
@@ -626,8 +629,22 @@ converge mode, since the user has chosen to weigh in. Then run Steps 6 and 7 for
 with only what is new.
 
 Converge mode asks the user each reopened question. Autonomous mode ended at the gate, so nothing after it is decided
-without asking or marked `(autonomous)`. An overturn that names only a direction, such as "keep one of the two", leaves
-the mechanism open. Ask it.
+without asking or marked `(autonomous)`. The one exception is "After a Keep Answer". An overturn that names only a
+direction, such as "keep one of the two", leaves the mechanism open. Ask it.
+
+### After a Keep Answer
+
+A growth stop holds back work: the open questions that serve the requirement, the critic passes it skipped, and the
+risk review for what they settle. When the user keeps the requirement at the gate, autonomous mode resumes for that
+work only. The user's choice of autonomous mode covered it, and the stop only postponed it.
+
+- Run Steps 5 through 7 on the held-back work, as "Deciding" says, and mark each entry `(autonomous)`
+- A keep covers only the cases its question named. A new case for the same requirement fires the growth check again.
+  Stop adding cases, and carry the question to the next gate
+- Every decision the user made at the gate stays the user's. A recommendation against one becomes a pending override
+- Questions an overturn in the same gate call reopened still go through converge mode, and are asked
+
+Then show the closing summary and return to the gate with only what is new.
 
 Ask the `accepted` and ADR questions from Step 8 last, in their own call, once a gate call returns with no decision
 overturned and nothing changed. Never offer `accepted` in the same call as a decision question. An overturned decision
@@ -666,8 +683,8 @@ miss it. A long summary buries them, so keep it short, and never list every deci
   round into one call per question. Never merge dependent questions into one round
 - Autonomous mode is the other exception. The user's choice of it at the entry gate authorizes deciding without asking,
   for this review only, and only for what "What the user authorizes by choosing it" lists. All its questions go to the
-  one review gate at the end, the retraction and growth questions included. It never stops for the user before the
-  gate
+  review gate at the end, the retraction and growth questions included. It never stops for the user before the gate.
+  A keep answer to a growth question resumes it until a second gate. See "After a Keep Answer"
 - Never change a decision the user made, in any mode. Recommend instead, labeled as an override, per "A User's
   Decision" in `rules/decision-making.md`
 - Autonomous mode comes only from this invocation: the entry gate, a mode the user named when invoking the skill, or a

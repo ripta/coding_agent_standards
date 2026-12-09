@@ -123,6 +123,9 @@ that serve one requirement, stop before the next pass. Take the question to the 
 reports it when it cannot ask. An autonomous run carries it to its gate instead, and adds no more cases for that
 requirement.
 
+When the user keeps the requirement at that gate, the run resumes the work it held back on its own. It returns to its
+gate with only what is new.
+
 The question has these options:
 
 - Drop the requirement, and get the plain behavior. Its description says what the user gets, and which cases go away.
