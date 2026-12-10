@@ -43,6 +43,10 @@ reject a branch named with it.
   created it
 - Bring a branch up to date by rebasing it onto its base. Never merge the base into a branch. Merges run one way only:
   the branch into the base
+- Every rebase passes `--committer-date-is-author-date`. Without it, each replayed commit takes now as its committer
+  date. Cherry-pick has no such option. After a cherry-pick, run `git rebase --committer-date-is-author-date <start>`,
+  where `<start>` is the commit the picks went onto. The flag keeps through `git rebase --continue`. A `--exec` step
+  that amends a commit must set `GIT_COMMITTER_DATE` to the commit's author date itself
 - Create an agent-owned branch with `--no-track`, such as `git worktree add --no-track -b <branch> <path> <start>`.
   A branch started from a remote-tracking ref otherwise tracks that ref
 - Push an agent-owned branch by full refspec: `git push -u origin refs/heads/<branch>:refs/heads/<branch>`. A short

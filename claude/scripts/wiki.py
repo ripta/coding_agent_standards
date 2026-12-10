@@ -615,7 +615,7 @@ def sync(cont: bool) -> int:
         step = " ".join(
             shlex.quote(a) for a in (sys.executable, os.path.realpath(__file__), "sync-step")
         )
-        cmd = ["rebase", "--no-autostash", "--exec", f"cd {shlex.quote(rel)} && {step}", upstream]
+        cmd = ["rebase", "--no-autostash", "--committer-date-is-author-date", "--exec", f"cd {shlex.quote(rel)} && {step}", upstream]
 
     if subprocess.run(["git", *cmd], cwd=top, env=env).returncode != 0:
         print(
@@ -635,8 +635,13 @@ def sync_step() -> int:
         return 1
 
     if written:
+        # The rebase keeps each commit's committer date at its author date. The amend would stamp it
+        # with now, so it carries the date over itself.
         git("add", "--", *written)
-        git("commit", "--quiet", "--amend", "--no-edit", "--no-verify")
+        date = git("log", "-1", "--format=%ad", "--date=raw").stdout.strip()
+        git("commit", "--quiet", "--amend", "--no-edit", "--no-verify",
+            env={**os.environ, "GIT_COMMITTER_DATE": date})
+
     return run("check")
 
 

@@ -557,8 +557,11 @@ def _checks_at_each_commit(clone: Path, wiki: str, since: str) -> list[int]:
     return codes
 
 
-def test_sync_replays_local_reports_onto_upstream_without_stopping(clones: tuple[Path, Path, str]) -> None:
-    """Catches a pull that stops on generated text, or replays commits whose indexes are stale.
+def test_sync_replays_local_reports_onto_upstream_without_stopping(
+    clones: tuple[Path, Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches a pull that stops on generated text, replays commits whose indexes are stale, or
+    stamps a replayed commit's committer date with now.
 
     Both sides tag the same topic, so the topic's generated block and both indexes change on both
     sides. A plain rebase stops on reports/index.md and the topic page. The index can also merge
@@ -568,12 +571,18 @@ def test_sync_replays_local_reports_onto_upstream_without_stopping(clones: tuple
     _add_report(a, wiki, UPSTREAM_REPORT, "[caching]", "Upstream finding")
     _git(a, "push", "-q", "origin", "main")
     _git(b, "checkout", "-q", "main")
+    date = "1700000000 +0100"
+    monkeypatch.setenv("GIT_AUTHOR_DATE", date)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", date)
     _add_report(b, wiki, LOCAL_REPORT, "[caching]", "Local finding")
+    monkeypatch.delenv("GIT_AUTHOR_DATE")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
 
     result = _wiki(b / wiki, "sync")
     assert result.returncode == 0, result.stdout + result.stderr
     assert _git(b, "status", "--porcelain") == ""
     assert _checks_at_each_commit(b, wiki, "origin/main") == [0]
+    assert _git(b, "log", "--format=%ad %cd", "--date=raw", "origin/main..HEAD").split("\n")[0] == f"{date} {date}"
 
     index = (b / wiki / "index.md").read_text()
     assert "(3)" in index
@@ -598,8 +607,11 @@ def test_a_plain_pull_with_the_driver_still_conflicts(clones: tuple[Path, Path, 
     assert f"{wiki}/topics/caching.md".lstrip("/") in conflicted
 
 
-def test_sync_stops_on_a_hand_written_conflict_and_continues(clones: tuple[Path, Path, str]) -> None:
-    """Catches the driver hiding a real conflict in hand-written text around a generated block."""
+def test_sync_stops_on_a_hand_written_conflict_and_continues(
+    clones: tuple[Path, Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the driver hiding a real conflict in hand-written text around a generated block, or a
+    continued sync that stamps the resolved commit's committer date with now."""
     a, b, wiki = clones
     for clone, line in ((a, "- Upstream says LRU."), (b, "- Local says FIFO.")):
         page = clone / wiki / "topics/caching.md"
@@ -607,7 +619,12 @@ def test_sync_stops_on_a_hand_written_conflict_and_continues(clones: tuple[Path,
         _git(clone, "add", "--", f"{wiki}/topics/caching.md".lstrip("/"))
     _add_report(a, wiki, UPSTREAM_REPORT, "[caching]", "Upstream finding")
     _git(a, "push", "-q", "origin", "main")
+    date = "1700000000 +0100"
+    monkeypatch.setenv("GIT_AUTHOR_DATE", date)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", date)
     _add_report(b, wiki, LOCAL_REPORT, "[caching]", "Local finding")
+    monkeypatch.delenv("GIT_AUTHOR_DATE")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
 
     result = _wiki(b / wiki, "sync")
     assert result.returncode != 0
@@ -624,6 +641,7 @@ def test_sync_stops_on_a_hand_written_conflict_and_continues(clones: tuple[Path,
     assert result.returncode == 0, result.stdout + result.stderr
     assert _checks_at_each_commit(b, wiki, "origin/main") == [0]
     assert "- Both, by workload." in page.read_text()
+    assert _git(b, "log", "--format=%ad %cd", "--date=raw", "origin/main..HEAD").split("\n")[0] == f"{date} {date}"
 
 
 @pytest.mark.parametrize("clones", [""], ids=["root"], indirect=True)

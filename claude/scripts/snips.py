@@ -150,7 +150,7 @@ def drop(base: str, mode: str) -> dict[str, Any]:
         env = {**os.environ, "GIT_SEQUENCE_EDITOR": editor, "GIT_EDITOR": "true"}
         rebased = git(["-c", "core.abbrev=40", "-c", "rebase.autoSquash=false", "-c", "rebase.updateRefs=false",
                        "-c", "rebase.abbreviateCommands=false", "rebase", "-i", "--keep-empty", "--empty=keep",
-                       "--no-autosquash", base], env=env, check=False)
+                       "--no-autosquash", "--committer-date-is-author-date", base], env=env, check=False)
 
     if rebased.returncode != 0:
         git(["rebase", "--abort"], check=False)

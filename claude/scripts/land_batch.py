@@ -19,9 +19,10 @@ The coordinator in the land-branch skill owns every judgement and the run's one 
 script owns the steps between them, and it never waits on CI or reviews:
 
 - `open` creates the batch branch in its own worktree from the mainline, cherry-picks the batch,
-  runs the local checks, pushes to the push remote, and opens the PR. Re-run it after any commit
-  or rebase in the worktree: it reruns the checks on the new head and pushes it, with a lease
-  pinned to the head it last pushed when a rebase rewrote the branch
+  sets each pick's committer date to its author date, runs the local checks, pushes to the push
+  remote, and opens the PR. Re-run it after any commit or rebase in the worktree: it reruns the
+  checks on the new head and pushes it, with a lease pinned to the head it last pushed when a
+  rebase rewrote the branch
 - `merge` turns on merging once every check on the pushed head finished and no required check
   failed. It names the failed checks that are not required, for the coordinator to look at.
   `--direct` merges a CLEAN PR now, through the same gates, for an auto-merge that stalled. It
@@ -702,6 +703,17 @@ def in_progress(worktree: Path) -> bool:
     return git(["rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD"], worktree, check=False).returncode == 0
 
 
+def restamp(worktree: Path, start: str) -> None:
+    """Set each commit's committer date after `start` to its author date.
+
+    A pick stamps the committer date with now, and cherry-pick has no option to keep it. So does the
+    coordinator's `cherry-pick --continue`. Replaying the picks onto the same parent changes only the
+    dates, so it cannot conflict. A second run finds the dates already equal and leaves the SHAs alone.
+    """
+    git(["-c", "rebase.autoSquash=false", "-c", "rebase.updateRefs=false", "rebase", "--committer-date-is-author-date",
+         "--keep-empty", "--empty=keep", "--no-autosquash", "--no-autostash", start], worktree)
+
+
 def conflicted(worktree: Path) -> list[str]:
     return sorted(out(["diff", "--name-only", "--diff-filter=U"], worktree).splitlines())
 
@@ -771,6 +783,8 @@ def open_batch(args: argparse.Namespace, run_checks: Callable[[str, Path, Path],
         if count != len(batch["commits"]) and not args.picked:
             raise Stop("pick-count-mismatch", expected=len(batch["commits"]), found=count, worktree=str(worktree),
                        hint="pass --picked when the coordinator finished the picks by hand")
+
+        restamp(worktree, state["start"])
         run = update(path, name, picked=True)
         state = run["batches"][name]
 
