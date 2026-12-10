@@ -7,6 +7,7 @@ Git runs for real, against bare repos shaped like a fork checkout: `upstream` ho
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -1057,3 +1058,16 @@ def test_open_pushes_a_rebased_branch_with_a_lease_pinned_to_the_head_it_pushed(
     code, result = open_one(world)
     assert code == 2 and ("stale info" in result["error"] or "rejected" in result["error"])
     assert git(world["fork"], "rev-parse", "refs/heads/agent/work/one") == intruder
+
+
+def test_run_checks_gives_the_check_its_own_directory_as_pwd(tmp_path, monkeypatch):
+    """Catches a check that inherits the coordinator's PWD, so a test that reads it opens files
+    from the main checkout instead of the batch worktree."""
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    monkeypatch.setenv("PWD", str(tmp_path / "main-checkout"))
+    log = tmp_path / "check.log"
+
+    command = f"{shlex.quote(sys.executable)} -c 'import os; print(os.environ[\"PWD\"])'"
+    assert land_batch.run_checks(command, worktree, log) == 0
+    assert log.read_text().splitlines()[0] == str(worktree)

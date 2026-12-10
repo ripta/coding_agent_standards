@@ -843,7 +843,10 @@ def write_loop(path: Path, run: dict[str, Any], pr: int, branch: str, worktree: 
 
 
 def run_checks(command: str, cwd: Path, log: Path) -> int:
-    result = subprocess.run(shlex.split(command), cwd=cwd, capture_output=True, text=True)
+    # subprocess changes the directory but not PWD. A check that reads PWD would otherwise see the
+    # coordinator's checkout, not the batch worktree.
+    env = {**os.environ, "PWD": str(Path(cwd).absolute())}
+    result = subprocess.run(shlex.split(command), cwd=cwd, env=env, capture_output=True, text=True)
     log.write_text(result.stdout + "\n--- stderr ---\n" + result.stderr)
     return result.returncode
 
