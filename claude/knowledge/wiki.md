@@ -14,6 +14,8 @@ A wiki has three layers:
 - **Topics** are living pages. Each states the current position on a subject and links the reports behind it.
 - **References** are external material imported verbatim, such as articles, papers, and vendor documentation.
 
+A wiki may also keep **notes**, an optional source layer of personal notes imported verbatim. See "Notes".
+
 The organizing rule is that paths encode only what never changes. A report's date never changes, so the date decides
 its folder. Topics can be renamed, split, or added, so they live in frontmatter. Re-tagging a report never moves it.
 
@@ -27,6 +29,7 @@ topics/<slug>.md      living topic pages
 reports/index.md      generated list of every report, newest first
 reports/YYYY/MM/      dated reports, filed by the date in their name
 references/           imported external material, kept verbatim
+notes/YYYY/MM/        optional: personal notes imported verbatim, filed by note date
 projects/<name>/      optional project folders
 wiki.json             index title and intro line
 bin/wiki              the wiki tool
@@ -255,6 +258,43 @@ was converted:
 A figure that does not survive text extraction, such as a chart or a diagram, may be committed as a small image.
 Crop it to the figure alone, never a full-page scan, and reference it from the Markdown.
 
+### Importing a Reference
+
+1. Fetch the source. Read a private source, such as a shared document, a wiki page, or a workspace page, through the
+   authenticated connector for its service. Use a web fetch only for a public URL. Never paste a private document into
+   a public tool to convert it.
+2. Convert it to Markdown. Use a helper when one fits the format. `scripts/mediawiki2md.py` converts a MediaWiki page
+   export. See "Import Tools".
+3. Start the file with the provenance block above. Add a `License:` line when the source states one, as Wikipedia
+   pages do.
+4. Crop each figure that did not survive conversion, and commit it beside the file.
+5. File it under `references/<slug>/`, or `references/<slug>.md` for a single file. Material that belongs to one
+   project goes in that project's `external-research/` instead. See "Projects".
+6. Commit it by path, on its own.
+
+A reference holds the source and nothing else. Any analysis of it goes in a report that cites it.
+
+## Notes
+
+The `notes/` layer is optional. It holds personal notes, such as an Obsidian vault's, imported verbatim, one file per
+note. Like a reference, a note is a source, not the wiki's own analysis. It carries a provenance block instead of
+report frontmatter, and it is never rewritten. When a note holds a finding worth keeping, write a report that cites it
+and update the topic page. Leave the note as it is.
+
+- **Name.** `notes/YYYY/MM/YYYYMMDD-short-slug.md`, by note date. The date prefix keeps a bare filename unique, as it
+  does for reports.
+- **Provenance.** Each file starts with an HTML comment. It names the source file, the note date and where that date
+  came from, the import date, and every change made on the way in. A change is an embed rewritten to a Markdown image
+  link, a wikilink rewritten to a relative link, or a passage omitted and marked inline.
+- **Images.** A note's embedded images go in a sibling `YYYYMMDD-short-slug-images/` folder.
+- **Index.** `notes/README.md` lists every note by month. The import tool writes it, so do not edit its entries by
+  hand. Its intro, the text above the first month heading, is yours to edit.
+- **Extracts.** A note whose full text belongs in a more private repo, such as a 1-on-1, may be filed here as a
+  work-only extract. The full note stays in the private repo. The extract leaves out the lines that are not plainly
+  work content, and its provenance block says so. The index marks it "(work extract)".
+
+Before importing notes into a wiki that others can read, screen each note for that audience by `rules/disclosure.md`.
+
 ## Projects
 
 The `projects/` layer is optional. A wiki turns it on by tracking files under `projects/`. Git does not track an empty
@@ -264,6 +304,9 @@ Each project is a folder, `projects/<name>/`, with a `README.md` at its root. Th
 entry in the index. The README stays short: one paragraph on what the project is, plus pointers to its spec. Each wiki
 defines the layout inside a project folder in its own README.
 
+External material that belongs to one project goes in its `external-research/` folder, not in `references/`. It
+follows the rules for references: imported verbatim, with a provenance block, and never rewritten.
+
 A topic that grows into a project gets a project folder. Earlier reports stay where they are. The project README links
 back to the topic, and the topic's "Related" section links to the project.
 
@@ -271,6 +314,7 @@ back to the topic, and the topic's "Related" section links to the project.
 
 - Filenames are lowercase kebab-case, such as `cache-eviction.md`.
 - Reports are `YYYYMMDD-short-slug.md` under `reports/YYYY/MM/`.
+- Notes are `YYYYMMDD-short-slug.md` under `notes/YYYY/MM/`.
 - `README.md` is the one exception. It keeps the conventional uppercase.
 
 ## The Wiki Tool
@@ -332,6 +376,107 @@ its cost tracks how much was written since the last pass, not the size of the wi
 
 Both keys are required. `build` and `check` fail with an error naming the file when either is missing. The file is
 also how the tool finds the wiki root.
+
+## Import Tools
+
+The plugin ships two import helpers beside the wiki tool. Run them from the plugin root, such as
+`python3 ~/.claude/coding-standards-current/scripts/mediawiki2md.py`. A wiki that wants a shorter name can add a shim
+like `bin/wiki`'s, which also honors `$CODING_STANDARDS_ROOT`. Both run on Python 3.9 with only the standard library.
+
+### mediawiki2md
+
+`scripts/mediawiki2md.py` converts a MediaWiki page export to GitHub-flavored Markdown. It needs `pandoc` on `PATH`.
+
+```text
+mediawiki2md.py page.mediawiki page.md
+```
+
+Pandoc's MediaWiki reader drops template content, which can gut a template-heavy page. The tool first expands the
+templates that carry content: emphasis, collapsed sections, block quotes, message boxes, citations with their arXiv and
+DOI links, and magic words. Then pandoc converts the page, and a cleanup pass fixes pandoc's leftovers. The template map
+follows English Wikipedia, and internal wikilinks become `en.wikipedia.org` links. `File:` links are dropped, and
+`<nowiki>` spans are kept as written.
+
+Every other template, such as a hatnote, an infobox, or a maintenance banner, is dropped and logged to stderr. Read
+that log after each run. When it names a template that carried content, extend the map in the script.
+
+### obsidian2md
+
+`scripts/obsidian2md.py` imports notes from an Obsidian vault into the `notes/` layer. It copies each note verbatim and
+writes its provenance block. It rewrites only what Obsidian syntax needs, and it records each change in that block. The
+vault is only read.
+
+```text
+obsidian2md.py inventory VAULT -o draft.json   draft a manifest
+obsidian2md.py check work.json private.json    coverage and filename collisions
+obsidian2md.py import work.json --group G      write notes, images, and the index
+obsidian2md.py verify work.json                re-render, and compare with what is on disk
+```
+
+1. `obsidian2md.py inventory` drafts a manifest. It lists every note with a date, slug, and title guessed from the
+   filename. Notes shorter than `--min-chars`, 40 by default, and attachments that no note embeds go to the `drop`
+   list. `drop_why` says why each one is there.
+2. Triage the draft. Decide which repo each note belongs in, and split the draft into one manifest per destination
+   repo. Fix the dates, slugs, and titles. Set `group` so each import can be committed by topic.
+3. `obsidian2md.py check` takes all the manifests together. It fails when a vault file is neither imported nor
+   dropped. It also fails when a destination filename would match a file already in the repo, since a bare filename
+   must stay unique to be cited.
+4. `obsidian2md.py import` writes one manifest's notes. Use `--group` to write one group at a time, and commit each
+   group as it lands.
+5. `obsidian2md.py verify` re-renders every note and compares it with what is on disk. It also lists the notes whose
+   body differs from the vault file. Those should be exactly the notes whose provenance block records a change.
+
+Keep each manifest in the repo its notes go to, or in a scratchpad. A manifest names every note it imports, so a
+manifest for a private repo never goes into a more public one.
+
+The manifest is JSON. The loader rejects a key it does not know, so a typo fails instead of being ignored:
+
+```json
+{
+  "vault": "/path/to/Vault",
+  "vault_name": "Notes",
+  "repo": "../..",
+  "notes_dir": "notes",
+  "imported": "2026-03-12",
+  "drop": ["Inbox/empty.md", "Images/unused.png"],
+  "note": [
+    {"src": "Work/20260301 Cache sizing.md", "date": "20260301", "date_from": "title",
+     "slug": "cache-sizing", "title": "Cache sizing", "group": "caching"},
+    {"src": "Work/20260305 Weekly sync.md", "date": "20260305", "slug": "weekly-sync",
+     "title": "Weekly sync", "extract": true, "drop_lines": ["- a line that is not plainly work"]},
+    {"src": "Work/Release checklist.md", "date": "20260310", "date_from": "mtime",
+     "slug": "release-checklist", "title": "Release checklist",
+     "redact": [{"match": "^- \\*\\*Private:\\*\\*.*$", "replace": "- [omitted]",
+                 "note": "One line omitted and marked inline."}]}
+  ]
+}
+```
+
+- `vault` and `repo` are absolute, or relative to the manifest. `--vault` and `--repo` override them.
+- `vault_name` is shown in each provenance block. It defaults to the vault's folder name.
+- `notes_dir` defaults to `notes`. `imported` defaults to today.
+- `extract_note` optionally replaces the provenance text for extracts.
+- `drop` lists the vault files that are not imported. `.obsidian/`, `.trash/`, `.DS_Store`, and Obsidian Bases
+  (`*.base`) are never imported and need no entry. Canvas files are not converted: drop them, or export them by hand.
+- Each note's `date` is `YYYYMMDD`, and decides its folder. `date_from` says where the date came from, and defaults to
+  `title`:
+  - `title`: the note's title
+  - `content`: the note's body
+  - `mtime`: the file's modified time, for an undated note
+  - `month`: a title that gives only the month, with the day from the modified time
+- `extract` makes the note a work-only extract. It removes the lines in `drop_lines`, and any trailing empty bullets.
+- Each `redact` entry replaces a regex match. The import fails unless the pattern matches exactly `count` times, 1 by
+  default. Its `note` goes in the provenance block.
+- `inventory` also writes `triage`, `drop_why`, `shared_attachments`, and each note's `chars` and `embeds`. They inform
+  the triage, and the loader ignores them.
+
+The tool resolves an image embed such as `![[shot.png|300]]` the way Obsidian does: an exact path first, then the file
+with that basename closest to the note. It copies the image into the note's `-images/` folder under a kebab-case name.
+A wikilink such as `[[Note#Heading|alias]]` becomes a relative link when its target is in the same manifest. Any other
+wikilink, and any embedded note, is left as it is, with a warning. Nothing inside fenced or inline code is rewritten.
+
+`import` rebuilds `notes/README.md`. It keeps the intro, and keeps entries from other imports whose files still exist.
+It replaces this manifest's entries, and groups all of them by month.
 
 ## Commit Messages
 

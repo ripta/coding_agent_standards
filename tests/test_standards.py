@@ -119,7 +119,7 @@ def test_shipped_paths_are_cited_from_the_plugin_root(path: Path) -> None:
 # -- script commands ------------------------------------------------------------------------
 
 SCRIPT_CALL = re.compile(
-    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|dependabot_sweep|ci_metrics|update_profile|guardian_rules)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
+    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
 )
 
 
