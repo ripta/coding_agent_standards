@@ -41,7 +41,11 @@
   compacts or clears. See `PreToolUse` below.
 - `UserPromptSubmit` runs `name-guardian.sh`. When the prompt is `/guardian`
   with a domain name as its first argument, it names the session
-  `<domain name>_guardian`, replacing any custom title.
+  `<domain name>_guardian`, replacing any custom title. Otherwise, when the
+  session is titled `<domain name>_guardian` and has not run Starting, it tells
+  the session to run Starting before handling the prompt. A `/rename` names a
+  guardian without starting it. The record `guardian_hooks.py start` writes
+  under the session's ID marks Starting as run.
 - `SessionEnd` runs `guardian-session-end.sh`. When the session was a
   guardian that ran its start hooks, it runs that guardian's stop hooks,
   detached. See "Hooks" in `project-management/guardian.md`.

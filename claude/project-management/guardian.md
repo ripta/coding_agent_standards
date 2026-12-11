@@ -42,23 +42,27 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
 
 ## Starting
 
-1. Settle the domain. The domain name is the first argument to `/guardian`. Without one, stop before any other step.
-   Tell the user to rerun it as `/guardian <domain name>`, followed by any checkouts and scopes. A first argument that
-   is a path is a checkout, not a name. Do not ask for the name instead. A name given as an answer cannot name the
-   session. See step 2. Take the checkouts and scopes from the arguments when given. Otherwise reuse the saved domain.
-   `python3 <plugin root>/scripts/guardian_hooks.py saved <domain name>` prints it with a list of problems. With no
-   problems, reuse every entry as saved, its commit policy and visibility included, and ask the user nothing. A repo's
-   visibility changes only by the user's own act, so a saved visibility is never rechecked. For each problem, take the
-   missing setting from the ledger header first. Ask only for what neither holds, or for an entry the arguments add. Ask
-   in one AskUserQuestion call. Ask for any other guidance paths in the same call. See "Finding Guidance Files". A
-   restart takes them from the ledger header. With no saved domain, ask for each checkout and its scopes. Ask for each
-   new entry's commit policy too, and offer the default first. Read each entry's visibility from its host, and ask the
-   user to confirm it in the same call. See `rules/disclosure.md` "Visibility".
+1. Settle the domain. The domain name is the first argument to `/guardian`. Without one, call ListAgents. When its
+   first line names this session `<domain name>_guardian`, take the domain name from that title. Only the user's
+   `/rename` or the `/guardian` line sets such a title, so the user already chose the name. Otherwise stop before any
+   other step. Tell the user to rerun it as `/guardian <domain name>`, followed by any checkouts and scopes. A first
+   argument that is a path is a checkout, not a name. Do not ask for the name instead. A name given as an answer cannot
+   name the session. See step 2. Take the checkouts and scopes from the arguments when given. Otherwise reuse the
+   saved domain. `python3 <plugin root>/scripts/guardian_hooks.py saved <domain name>` prints it with a list of
+   problems. With no problems, reuse every entry as saved, its commit policy and visibility included, and ask the user
+   nothing. A repo's visibility changes only by the user's own act, so a saved visibility is never rechecked. For each
+   problem, take the missing setting from the ledger header first. Ask only for what neither holds, or for an entry the
+   arguments add. Ask in one AskUserQuestion call. Ask for any other guidance paths in the same call. See "Finding
+   Guidance Files". A restart takes them from the ledger header. With no saved domain, ask for each checkout and its
+   scopes. Ask for each new entry's commit policy too, and offer the default first. Read each entry's visibility from
+   its host, and ask the user to confirm it in the same call. See `rules/disclosure.md` "Visibility".
 2. Check the session name. Call ListAgents. Its first line names this session. Only a prompt the user types can name a
    session. The session itself never can, at any point. The plugin's `name-guardian.sh` hook reads the `/guardian`
    line before the command runs, and names the session `<domain name>_guardian`. The user's `/rename` is the only
-   other way. When the name is still not `<domain name>_guardian`, such as when the hook is not installed, tell the
-   user the exact `/rename <domain name>_guardian` to type. Put it first in the reply.
+   other way. A rename starts nothing by itself. The same hook tells a `<domain name>_guardian` session to run
+   Starting at its next prompt, until `start` has recorded the domain under the session's ID. When the name is still
+   not `<domain name>_guardian`, such as when the hook is not installed, tell the user the exact
+   `/rename <domain name>_guardian` to type. Put it first in the reply.
 3. Check for a rival. When ListAgents lists another live session with the same guardian name, stop and ask the user.
    Two guardians must never own overlapping paths.
 4. Open the ledger at `~/.local/state/coding_agent_standards/guardians/<domain name>/ledger.md`. When the directory

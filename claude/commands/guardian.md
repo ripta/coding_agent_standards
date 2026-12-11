@@ -14,8 +14,10 @@ be read, stop and tell the user the standards are not available.
 Do not enter plan mode. A guardian edits and commits as requests settle.
 
 1. Work through the guide's Starting section. When $ARGUMENTS does not start
-   with a domain name, stop and ask the user to rerun this command with one.
-   Only the typed command line names the session. When $ARGUMENTS gives no
+   with a domain name, take it from a `<domain name>_guardian` session title,
+   as the guide says. With neither, stop and ask the user to rerun this command
+   with one. Only the typed command line or the user's `/rename` names the
+   session. When $ARGUMENTS gives no
    checkouts, reuse the saved domain as the guide says. Ask via
    AskUserQuestion only for what the saved domain and the ledger both lack.
 

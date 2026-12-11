@@ -174,12 +174,15 @@ def rewrite_guardian_for_codex(path):
     """
     rewrite_exactly(
         path,
-        r"`python3 <plugin root>/scripts/guardian_hooks\.py saved <domain name>` prints it with a list of "
-        r"problems\. With no\n   problems, reuse",
+        r"`python3 <plugin root>/scripts/guardian_hooks\.py saved <domain name>`\s+prints\s+it\s+with\s+a\s+list\s+of"
+        r"\s+problems\.\s+With\s+no\s+problems,\s+reuse",
         "`domain.json` beside the ledger holds it. When every entry has its commit policy and visibility,\n   reuse",
     )
-    rewrite_exactly(path, r"For each problem, take the\n   missing setting from the ledger header first\.",
-                    "For each missing setting, take it\n   from the ledger header first.")
+    rewrite_exactly(
+        path,
+        r"For\s+each\s+problem,\s+take\s+the\s+missing\s+setting\s+from\s+the\s+ledger\s+header\s+first\.",
+        "For each missing setting, take it\n   from the ledger header first.",
+    )
     rewrite_exactly(
         path,
         r"5\. Run the start hooks\..*?and carry on\.\n",
