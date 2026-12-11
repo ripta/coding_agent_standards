@@ -16,10 +16,12 @@
 #   statusline-usage.lock               Lock directory held by a background usage
 #                                       fetch, like bedrock-usage-<id>.lock.
 #
-#   statusline-git-<md5>.txt            Git branch/status per working directory.
-#                                       Key is MD5 of the cwd path. Reused until
-#                                       the transcript changes, but kept at least
-#                                       30s and at most 120s. Refreshed in background.
+#   statusline-gitseg-<md5>.txt         Git branch/status per working directory:
+#                                       the full segment, then its short form, one
+#                                       per line. Key is MD5 of the cwd path. Reused
+#                                       until the transcript changes, but kept at
+#                                       least 30s and at most 120s. Refreshed in
+#                                       background.
 #
 #   statusline-git-<md5>.lock           Lock directory held by a background refresh,
 #                                       like bedrock-usage-<id>.lock.
@@ -77,8 +79,39 @@ DIM=$'\033[2m'
 BOLD=$'\033[1m'
 BLINK=$'\033[5m'
 
-# Separator between segments
+# Separator between segments, and the columns it takes with its two spaces
 SEP="${DIM}│${RESET}"
+SEP_WIDTH=3
+
+# Segment priorities for fitting the line to the terminal. When the line is wider than the budget, segments switch
+# to their short form from the lowest priority up, then drop from the lowest priority up. Segments keep their
+# left-to-right order either way. Equal priorities give way right to left.
+#
+# The model never drops. If it alone overflows, Claude Code truncates the line with an ellipsis.
+PRIO_MODEL=100
+PRIO_CONTEXT=90
+PRIO_AWS_PROFILE=85
+PRIO_KUBECONFIG=84
+PRIO_QUOTA_FIVE_HOUR=70
+PRIO_QUOTA_WEEKLY=65
+PRIO_EXTRA_USAGE=62
+PRIO_SCOPED_LIMIT=60
+PRIO_GIT=50
+PRIO_DIR=45
+PRIO_CACHE=35
+PRIO_DATETIME=20
+
+# Bedrock has no quota windows. Its usage totals rank like them: one day like the five-hour window, seven days like
+# the weekly one, and two days just below.
+PRIO_BEDROCK_1D=70
+PRIO_BEDROCK_7D=65
+PRIO_BEDROCK_2D=63
+
+# Claude Code sets COLUMNS to the terminal width when it runs this script. The status row loses columns to its
+# indent and to the right edge, where Claude Code draws an ellipsis when the line is cut. On 2.1.337 a cut line in a
+# 162-column terminal spans 157 columns, ellipsis included. That was read off a screenshot, so the margin keeps one
+# column spare.
+STATUSLINE_MARGIN=6
 
 # Prevent index.lock contention with Claude Code's own git operations
 # (see anthropics/claude-code#11005)
@@ -848,17 +881,18 @@ model=$(echo "$model" | sed 's/^claude-//' | sed 's/-[0-9]\{8,\}$//' | sed 's/ *
 
 # --- Git Segment ---
 
-# Compute the git segment for a directory and write it to the cache file. The
-# file's mtime is set to when the run started, so a transcript written while git
-# ran still reads as newer than the cache. A directory outside git caches as
-# empty, so it is not re-checked on every run.
+# Compute the git segment for a directory and write it to the cache file, the
+# full form on the first line and the short form, the branch alone, on the
+# second. The file's mtime is set to when the run started, so a transcript
+# written while git ran still reads as newer than the cache. A directory outside
+# git caches as empty, so it is not re-checked on every run.
 refresh_git_segment() {
     local dir="$1" out="$2"
     local start="${out}.$$.start"
     : > "$start"
 
     local branch_color=$FG_CYAN branch status staged modified ahead behind git_status
-    local git_segment=""
+    local git_segment="" git_short=""
     if git -C "$dir" rev-parse --git-dir > /dev/null 2>&1; then
         branch=$(git -C "$dir" branch --show-current 2>/dev/null)
         [ -z "$branch" ] && branch=$(git -C "$dir" rev-parse --short HEAD 2>/dev/null)
@@ -888,28 +922,30 @@ refresh_git_segment() {
 
         if [ -n "$git_status" ]; then
             branch_color=$FG_YELLOW
-            git_segment=" ${SEP} ${branch_color}${BOLD}$branch${RESET}${FG_YELLOW}${git_status}${RESET}"
+            git_segment="${branch_color}${BOLD}$branch${RESET}${FG_YELLOW}${git_status}${RESET}"
         else
-            git_segment=" ${SEP} ${branch_color}${BOLD}$branch${RESET}"
+            git_segment="${branch_color}${BOLD}$branch${RESET}"
         fi
+        git_short="${branch_color}${BOLD}$branch${RESET}"
     fi
 
-    printf '%s' "$git_segment" > "${out}.$$"
+    printf '%s\n%s\n' "$git_segment" "$git_short" > "${out}.$$"
     touch -r "$start" "${out}.$$"
     mv -f "${out}.$$" "$out"
     rm -f "$start"
 }
 
 git_segment=""
+git_short=""
 git_cache_key=$(hash_string "$cwd")
-git_cache_file="${cache_dir}/statusline-git-${git_cache_key}.txt"
+git_cache_file="${cache_dir}/statusline-gitseg-${git_cache_key}.txt"
 git_lock="${cache_dir}/statusline-git-${git_cache_key}.lock"
 
 # Reuse the cache while nothing in the conversation has changed. A stale cache
 # is still shown, and the refresh runs in the background for the next run.
 # [ -nt ] is a builtin, so the transcript check costs no extra process.
 if [ -f "$git_cache_file" ]; then
-    IFS= read -r git_segment < "$git_cache_file"
+    { IFS= read -r git_segment; IFS= read -r git_short; } < "$git_cache_file"
     gc_mtime=$(stat -c %Y "$git_cache_file" 2>/dev/null || stat -f %m "$git_cache_file" 2>/dev/null)
     gc_age=$(( $(date +%s) - gc_mtime ))
     if [ "$gc_age" -ge "$git_cache_max_age" ] ||
@@ -919,26 +955,28 @@ if [ -f "$git_cache_file" ]; then
 else
     # First run in this directory: block, since there is nothing to show yet
     refresh_git_segment "$cwd" "$git_cache_file"
-    IFS= read -r git_segment < "$git_cache_file"
+    { IFS= read -r git_segment; IFS= read -r git_short; } < "$git_cache_file"
 fi
 
 # --- Environment Segment ---
 # AWS_PROFILE and KUBECONFIG (basename), shown after the branch.
 
-env_segment=""
+aws_segment=""
 if [ -n "$AWS_PROFILE" ]; then
-    env_segment+=" ${SEP} ${FG_MAGENTA}${AWS_PROFILE}${RESET}"
+    aws_segment="${FG_MAGENTA}${AWS_PROFILE}${RESET}"
 fi
+kube_segment=""
 if [ -n "$KUBECONFIG" ]; then
     # KUBECONFIG may hold a colon-separated list; use the first entry.
     kube_file="${KUBECONFIG%%:*}"
     kube_name=$(basename "$kube_file" 2>/dev/null)
-    [ -n "$kube_name" ] && env_segment+=" ${SEP} ${FG_CYAN}${kube_name}${RESET}"
+    [ -n "$kube_name" ] && kube_segment="${FG_CYAN}${kube_name}${RESET}"
 fi
 
 # --- Context Bar Segment ---
 
 context_segment=""
+context_short=""
 pct=$(echo "$input" | jq '.context_window.used_percentage // empty' 2>/dev/null)
 
 # Recalculate pct relative to auto-compact window if configured
@@ -980,12 +1018,14 @@ if [ -n "$pct" ] && [ "$pct" != "null" ] && [ "$pct" -ge 0 ] 2>/dev/null; then
     for ((i=0; i<filled; i++)); do filled_bar+="█"; done
     for ((i=0; i<empty; i++)); do empty_bar+="░"; done
 
-    context_segment=" ${SEP} ${bar_blink}${fill_color}${filled_bar}${RESET}${DIM}${empty_bar}${RESET} ${pct}%"
+    context_segment="${bar_blink}${fill_color}${filled_bar}${RESET}${DIM}${empty_bar}${RESET} ${pct}%"
+    context_short="${bar_blink}${fill_color}${pct}%${RESET}"
 fi
 
 # Fallback if no context data
 if [ -z "$context_segment" ]; then
-    context_segment=" ${SEP} ${DIM}░░░░░░░░░░ --%${RESET}"
+    context_segment="${DIM}░░░░░░░░░░ --%${RESET}"
+    context_short="${DIM}--%${RESET}"
 fi
 
 # --- Prompt Cache Segment ---
@@ -993,6 +1033,7 @@ fi
 # The countdown only ticks while idle if settings set statusLine.refreshInterval.
 
 cache_segment=""
+cache_short=""
 pc_fields=$(echo "$input" | jq -r '
     .prompt_cache as $pc
     | if $pc == null then "absent"
@@ -1020,7 +1061,8 @@ if [ "$pc_warm" = "true" ] && [ -n "$pc_expires" ] && [ "$pc_remaining" -gt 0 ];
     pc_hit_str=""
     [ -n "$pc_hit" ] && pc_hit_str=" • $(awk "BEGIN {printf \"%.0f\", $pc_hit * 100}")% hit"
 
-    cache_segment=" ${SEP} ${pc_color}● ${pc_left} / ${pc_ttl}${pc_hit_str}${RESET}"
+    cache_segment="${pc_color}● ${pc_left} / ${pc_ttl}${pc_hit_str}${RESET}"
+    cache_short="${pc_color}● ${pc_left}${RESET}"
 else
     # Cold, or no cache seen yet. Show what the next turn would re-cache.
     # prompt_cache is absent until the session's first response. After a
@@ -1034,7 +1076,8 @@ else
     elif [ -n "$pc_recache" ]; then
         pc_recache_str=" $(( (pc_recache + 500) / 1000 ))ktok"
     fi
-    cache_segment=" ${SEP} ${DIM}○${pc_recache_str}${RESET}"
+    cache_segment="${DIM}○${pc_recache_str}${RESET}"
+    cache_short="${DIM}○${RESET}"
 fi
 
 # Model color based on context window pressure
@@ -1126,18 +1169,37 @@ fi
 
 # --- Usage Segment Assembly ---
 
-usage_segments=""
+# The usage segments, in display order. They are built in a loop, so they are
+# kept apart from the fixed segments until the line is assembled.
+usage_full=()
+usage_short=()
+usage_prio=()
+
+add_usage_segment() {
+    usage_prio+=("$1")
+    usage_full+=("$2")
+    usage_short+=("${3:-$2}")
+}
+
 if $is_bedrock && [ -n "$bedrock_usage_data" ] && echo "$bedrock_usage_data" | jq -e '.today' >/dev/null 2>&1; then
     # Build segments: "1d 31.1K $1.84", "1d 31.1K" if no prices, or "$1.84+"
     # when the cost is a lower bound
     while IFS='|' read -r lbl tok_total cost partial; do
         [ -n "$lbl" ] || continue
-        seg=" ${SEP} ${DIM}${lbl}${RESET} ${FG_CYAN}$(format_tokens "$tok_total")${RESET}"
+        seg="${DIM}${lbl}${RESET} ${FG_CYAN}$(format_tokens "$tok_total")${RESET}"
+        usage_seg_short=""
         if [ -n "$cost" ] && [ "$cost" != "null" ]; then
             [ "$partial" = "true" ] && cost+="+"
             seg+=" ${DIM}\$${cost}${RESET}"
+            usage_seg_short="${DIM}${lbl} \$${cost}${RESET}"
         fi
-        usage_segments+="$seg"
+
+        case "$lbl" in
+            1d) usage_seg_prio=$PRIO_BEDROCK_1D ;;
+            2d) usage_seg_prio=$PRIO_BEDROCK_2D ;;
+            *) usage_seg_prio=$PRIO_BEDROCK_7D ;;
+        esac
+        add_usage_segment "$usage_seg_prio" "$seg" "$usage_seg_short"
     done <<< "$(echo "$bedrock_usage_data" | jq -r '
         [["1d", .today], ["2d", .two_day], ["7d", .seven_day]][]
         | [.[0],
@@ -1182,8 +1244,12 @@ elif ! $is_bedrock; then
         [ "$style" = "date" ] && weekly_reset_epoch=$win_epoch
         win_reset=$(format_reset_epoch "$win_epoch" "$style")
 
-        usage_segments+=" ${SEP} $(build_usage_bar "$win_pct") $(usage_bar_color "$win_pct")${win_pct}%${RESET}"
-        usage_segments+=" ${DIM}${win_reset}${RESET}"
+        win_color=$(usage_bar_color "$win_pct")
+        usage_seg_prio=$PRIO_QUOTA_WEEKLY
+        [ "$style" = "time" ] && usage_seg_prio=$PRIO_QUOTA_FIVE_HOUR
+        add_usage_segment "$usage_seg_prio" \
+            "$(build_usage_bar "$win_pct") ${win_color}${win_pct}%${RESET} ${DIM}${win_reset}${RESET}" \
+            "${win_color}${win_pct}%${RESET} ${DIM}${win_reset}${RESET}"
     done <<< "$quota_windows"
 
     # Model-scoped weekly limits, such as Fable's, are only in the cache's undocumented `limits` list. Any entry that
@@ -1224,8 +1290,9 @@ elif ! $is_bedrock; then
                 fi
             fi
 
-            usage_segments+=" ${SEP} ${DIM}${label}${RESET} $(build_usage_bar "$lim_pct" "$lim_color")"
-            usage_segments+=" ${lim_color}${lim_pct}%${RESET}${lim_reset}"
+            add_usage_segment "$PRIO_SCOPED_LIMIT" \
+                "${DIM}${label}${RESET} $(build_usage_bar "$lim_pct" "$lim_color") ${lim_color}${lim_pct}%${RESET}${lim_reset}" \
+                "${DIM}${label}${RESET} ${lim_color}${lim_pct}%${RESET}"
         done <<< "$scoped_limits"
     fi
 
@@ -1241,20 +1308,149 @@ elif ! $is_bedrock; then
             extra_color=$(usage_bar_color "$extra_pct")
             extra_used=$(echo "$extra_used_raw" | awk '{printf "%.2f", $1/100}')
             extra_limit=$(echo "$usage_data" | jq -r '.extra_usage.monthly_limit // 0' | awk '{printf "%.2f", $1/100}')
-            usage_segments+=" ${SEP} ${extra_bar} ${extra_color}\$${extra_used}${DIM}/${RESET}\$${extra_limit}"
+            add_usage_segment "$PRIO_EXTRA_USAGE" \
+                "${extra_bar} ${extra_color}\$${extra_used}${DIM}/${RESET}\$${extra_limit}" \
+                "${extra_color}\$${extra_used}${RESET}"
         fi
     fi
 fi
 
 # --- Output Assembly ---
 
-current_datetime=$(date +"%Y-%m-%d %H:%M")
+# Every segment, in display order. A segment with no text is skipped, so a
+# segment whose data is missing frees its room for the others.
+seg_full=()
+seg_short=()
+seg_prio=()
 
-echo -n "${model_color}${BOLD}${model}${RESET}${cap_segment}"
-echo -n " ${SEP} ${FG_BLUE}${BOLD}${dir_name}${RESET}"
-echo -n "$git_segment"
-echo -n "$env_segment"
-echo -n "$context_segment"
-echo -n "$cache_segment"
-echo -n " ${SEP} ${DIM}${current_datetime}${RESET}"
-echo -n "$usage_segments"
+add_segment() {
+    [ -n "$2" ] || return 0
+    seg_prio+=("$1")
+    seg_full+=("$2")
+    seg_short+=("${3:-$2}")
+}
+
+add_segment "$PRIO_MODEL" "${model_color}${BOLD}${model}${RESET}${cap_segment}"
+add_segment "$PRIO_DIR" "${FG_BLUE}${BOLD}${dir_name}${RESET}"
+add_segment "$PRIO_GIT" "$git_segment" "$git_short"
+add_segment "$PRIO_AWS_PROFILE" "$aws_segment"
+add_segment "$PRIO_KUBECONFIG" "$kube_segment"
+add_segment "$PRIO_CONTEXT" "$context_segment" "$context_short"
+add_segment "$PRIO_CACHE" "$cache_segment" "$cache_short"
+current_datetime=$(date +"%Y-%m-%d %H:%M")
+add_segment "$PRIO_DATETIME" "${DIM}${current_datetime}${RESET}" "${DIM}${current_datetime#* }${RESET}"
+
+for ((i = 0; i < ${#usage_full[@]}; i++)); do
+    add_segment "${usage_prio[$i]}" "${usage_full[$i]}" "${usage_short[$i]}"
+done
+
+# Print each segment's display width, one per line: the full forms, then the
+# short forms. Color codes take no columns. Counting the bytes that do not
+# continue a UTF-8 sequence counts characters under any locale. Every glyph the
+# segments draw takes one column, so characters are columns.
+segment_widths() {
+    local esc=$'\033'
+    { printf '%s\n' "${seg_full[@]}"; printf '%s\n' "${seg_short[@]}"; } |
+        LC_ALL=C sed "s/${esc}\[[0-9;]*m//g" |
+        LC_ALL=C tr -d '\200-\277' |
+        LC_ALL=C awk '{ print length($0) }'
+}
+
+# The state of each segment: 0 shows the full form, 1 the short form, 2 hides it.
+seg_state=()
+for ((i = 0; i < ${#seg_full[@]}; i++)); do
+    seg_state[$i]=0
+done
+
+# Set line_w to the width of the line the current states would print.
+line_width() {
+    local i w=0 shown=0
+    for ((i = 0; i < ${#seg_full[@]}; i++)); do
+        case "${seg_state[$i]}" in
+            0) w=$(( w + full_width[i] )) ;;
+            1) w=$(( w + short_width[i] )) ;;
+            *) continue ;;
+        esac
+        shown=$(( shown + 1 ))
+    done
+    [ "$shown" -gt 1 ] && w=$(( w + (shown - 1) * SEP_WIDTH ))
+    line_w=$w
+}
+
+fits() {
+    line_width
+    [ "$line_w" -le "$budget" ]
+}
+
+# Shrink the line to the budget. Short forms come first, from the lowest
+# priority up, so a segment is abbreviated before anything is hidden. Hiding
+# follows the same order.
+#
+# Hiding a wide segment can leave room to spare. It goes back from the highest
+# priority down, in the same two steps: hidden segments return in short form,
+# then short forms grow back to full.
+fit_segments() {
+    local budget=$1 n=${#seg_full[@]} i k idx
+
+    full_width=()
+    short_width=()
+    k=0
+    while IFS= read -r w; do
+        if [ "$k" -lt "$n" ]; then
+            full_width[$k]=$w
+        else
+            short_width[$(( k - n ))]=$w
+        fi
+        k=$(( k + 1 ))
+    done <<< "$(segment_widths)"
+
+    fits && return 0
+
+    # Indices from the lowest priority up. Ties go rightmost first.
+    local order=()
+    while read -r _ idx; do
+        order+=("$idx")
+    done <<< "$(for ((i = 0; i < n; i++)); do echo "${seg_prio[$i]} $i"; done | sort -k1,1n -k2,2nr)"
+
+    for idx in "${order[@]}"; do
+        [ "${short_width[$idx]}" -lt "${full_width[$idx]}" ] || continue
+        seg_state[$idx]=1
+        fits && return 0
+    done
+
+    for idx in "${order[@]}"; do
+        [ "${seg_prio[$idx]}" -ge "$PRIO_MODEL" ] && continue
+        seg_state[$idx]=2
+        fits && break
+    done
+
+    local from
+    for from in 2 1; do
+        for ((k = n - 1; k >= 0; k--)); do
+            idx=${order[$k]}
+            [ "${seg_state[$idx]}" -eq "$from" ] || continue
+            seg_state[$idx]=$(( from - 1 ))
+            fits || seg_state[$idx]=$from
+        done
+    done
+}
+
+# Without a known width, show everything, as Claude Code cuts the line itself.
+# A terminal narrower than the margin still has a width, and gets the model alone.
+if [ "${#seg_full[@]}" -gt 0 ] && [[ "$COLUMNS" =~ ^[0-9]+$ ]] && [ "$COLUMNS" -gt 0 ]; then
+    fit_budget=$(( COLUMNS - STATUSLINE_MARGIN ))
+    [ "$fit_budget" -lt 0 ] && fit_budget=0
+    fit_segments "$fit_budget"
+fi
+
+line=""
+for ((i = 0; i < ${#seg_full[@]}; i++)); do
+    case "${seg_state[$i]}" in
+        0) seg=${seg_full[$i]} ;;
+        1) seg=${seg_short[$i]} ;;
+        *) continue ;;
+    esac
+    [ -n "$line" ] && line+=" ${SEP} "
+    line+=$seg
+done
+echo -n "$line"

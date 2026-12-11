@@ -1,10 +1,14 @@
-"""Tests for the usage segments of statusline.sh.
+"""Tests for statusline.sh: its usage segments, and how the line fits the terminal width.
 
 Each test runs the real script with a private TMPDIR, so its caches start empty. `curl` and `security` are
-stubs on PATH. No test reaches the network or the keychain.
+stubs on PATH. No test reaches the network or the keychain. The fixture leaves COLUMNS unset, so every line is
+printed in full unless a test sets a width.
 
-The tests cover where the quota comes from and which windows it shows. They cannot prove the shape the live
+The usage tests cover where the quota comes from and which windows it shows. They cannot prove the shape the live
 usage endpoint returns. That shape is undocumented, so the fixtures copy what an Ultra account sends.
+
+The width tests cannot prove where Claude Code cuts the line. The margin the script keeps was read off one
+screenshot.
 """
 
 from __future__ import annotations
@@ -348,3 +352,154 @@ def test_a_window_with_no_reset_shows_none(env: dict) -> None:
     _write_cache(env, usage)
 
     assert _windows(_usage_tail(env)) == [("17", ""), ("33", "dec-10")]
+
+
+# --- Fitting the line to the terminal ---
+
+# The margin statusline.sh keeps between COLUMNS and its line.
+MARGIN = 6
+
+
+def _fit_line(env: dict, columns: str | None, extra_env: dict | None = None) -> str:
+    """Run the script on a fixed session, at a terminal width, and return the line as plain text.
+
+    The session has every fixed segment but git, which is covered by its own cache. Both quota windows come from
+    stdin, with fixed resets.
+    """
+    project = Path(env["HOME"]) / "proj"
+    project.mkdir(exist_ok=True)
+    payload = {
+        "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
+        "workspace": {"current_dir": str(project)},
+        "context_window": {"used_percentage": 86, "context_window_size": 200000, "current_usage": {}},
+        "prompt_cache": {"warm": True, "expires_at": int(time.time()) + 3590, "ttl": "1h", "hit_ratio": 0.99},
+        "rate_limits": {
+            "five_hour": {"used_percentage": 24, "resets_at": 1_796_000_000},
+            "seven_day": {"used_percentage": 33, "resets_at": 1_796_400_000},
+        },
+    }
+
+    run_env = {**env, "AWS_PROFILE": "prod-core", **(extra_env or {})}
+    if columns is not None:
+        run_env["COLUMNS"] = columns
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=run_env,
+        timeout=30,
+        check=True,
+    )
+    return ANSI.sub("", result.stdout)
+
+
+FIVE_HOUR = _reset_text(1_796_000_000, "time")
+WEEKLY = _reset_text(1_796_400_000, "date")
+
+# The full line, with the clock as a pattern. Its plain width is 114 columns: 93 of segments and seven separators of
+# three. With every segment in its short form it is 70.
+FULL = re.compile(
+    rf"Opus │ proj │ prod-core │ ████░ 86% │ ● 59m / 1h • 99% hit │ \d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}} │ "
+    rf"█░░░░ 24% {FIVE_HOUR} │ █░░░░ 33% {WEEKLY}"
+)
+CLOCK = r"\d{2}:\d{2}"
+
+
+def _fit_at(env: dict, budget: int, extra_env: dict | None = None) -> str:
+    return _fit_line(env, str(budget + MARGIN), extra_env)
+
+
+@pytest.mark.parametrize("columns", [None, "", "0", "abc", "1000"])
+def test_an_unknown_or_ample_width_prints_every_segment_in_full(env: dict, columns: str | None) -> None:
+    """Without a usable width the script cannot fit anything. It must print the line it printed before fitting
+    existed, and leave the cut to Claude Code."""
+    assert FULL.fullmatch(_fit_line(env, columns))
+
+
+def test_a_line_that_fits_exactly_is_left_whole(env: dict) -> None:
+    assert FULL.fullmatch(_fit_at(env, 114))
+
+
+def test_the_lowest_priority_shortens_first(env: dict) -> None:
+    """One column short, the clock gives up its date. Nothing else changes."""
+    line = _fit_at(env, 113)
+
+    assert re.fullmatch(
+        rf"Opus │ proj │ prod-core │ ████░ 86% │ ● 59m / 1h • 99% hit │ {CLOCK} │ "
+        rf"█░░░░ 24% {FIVE_HOUR} │ █░░░░ 33% {WEEKLY}",
+        line,
+    )
+
+
+def test_every_short_form_is_tried_before_anything_hides(env: dict) -> None:
+    line = _fit_at(env, 70)
+
+    assert re.fullmatch(rf"Opus │ proj │ prod-core │ 86% │ ● 59m │ {CLOCK} │ 24% {FIVE_HOUR} │ 33% {WEEKLY}", line)
+
+
+@pytest.mark.parametrize(
+    ("budget", "expected"),
+    [
+        # The clock, then the cache, then the directory, then the weekly window.
+        (62, f"Opus │ proj │ prod-core │ 86% │ ● 59m │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"),
+        (54, f"Opus │ proj │ prod-core │ 86% │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"),
+        (47, f"Opus │ prod-core │ 86% │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"),
+        (34, f"Opus │ prod-core │ 86% │ 24% {FIVE_HOUR}"),
+        # Then the five-hour window, the AWS profile, and the context. The model stays.
+        (22, "Opus │ prod-core │ 86%"),
+        (10, "Opus │ 86%"),
+        (4, "Opus"),
+        (-3, "Opus"),
+    ],
+)
+def test_segments_hide_from_the_lowest_priority_in_order(env: dict, budget: int, expected: str) -> None:
+    assert _fit_at(env, budget) == expected
+
+
+@pytest.mark.parametrize(
+    ("budget", "expected"),
+    [
+        # Hiding the clock frees 8 columns. The context bar, the highest priority in short form, grows back into 6.
+        (69, f"Opus │ proj │ prod-core │ ████░ 86% │ ● 59m │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"),
+        # Hiding the weekly window frees 13. The directory returns before the context bar grows, since a hidden
+        # segment comes back before a short one grows.
+        (46, f"Opus │ proj │ prod-core │ 86% │ 24% {FIVE_HOUR}"),
+    ],
+)
+def test_spare_room_goes_back_from_the_highest_priority(env: dict, budget: int, expected: str) -> None:
+    assert _fit_at(env, budget) == expected
+
+
+def test_an_absent_segment_frees_its_room(env: dict) -> None:
+    """With no AWS profile, the weekly window that hid at this width fits again."""
+    assert _fit_at(env, 46, {"AWS_PROFILE": ""}) == f"Opus │ proj │ 86% │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"
+
+
+@pytest.mark.parametrize("columns", range(10, 130, 3))
+def test_the_line_never_exceeds_the_budget(env: dict, columns: int) -> None:
+    """The bars, the bullet, and the separator are multi-byte. A count of bytes would hide segments that fit, and a
+    count that missed the color codes would overflow."""
+    assert len(_fit_line(env, str(columns))) <= max(columns - MARGIN, len("Opus"))
+
+
+def test_the_git_segment_shortens_to_its_branch(env: dict) -> None:
+    """The git segment is cached as two lines, the full form and the branch alone. A cache read that took only the
+    first line would leave the segment no short form, and it would hide instead."""
+    project = Path(env["HOME"]) / "proj"
+    project.mkdir()
+    git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", "-b", "topic"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    (project / "f").write_text("x")
+    subprocess.run([*git, "add", "f"], check=True)
+
+    assert " │ topic +1 │ " in _fit_line(env, None)
+
+    # The second run reads the cache the first one wrote. The full line is 125 columns. The clock shortens by 11,
+    # the cache by 15, and then the branch by 3, so 98 columns is one short of keeping the branch status.
+    assert re.fullmatch(
+        rf"Opus │ proj │ topic │ prod-core │ ████░ 86% │ ● 59m │ {CLOCK} │ █░░░░ 24% {FIVE_HOUR} │ █░░░░ 33% {WEEKLY}",
+        _fit_at(env, 98),
+    )
