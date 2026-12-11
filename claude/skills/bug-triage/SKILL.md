@@ -8,7 +8,6 @@ description: |
   opening a proposal, or closing it as won't fix. Reconciles the bug index when
   a bug file is already closed. Works one bug per run.
 argument-hint: "[unattended [fix] <bug file> [build command]]"
-model: sonnet
 allowed-tools: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion, Agent, mcp__cg__cg_run, mcp__cg__cg_run_many, mcp__cg__cg_stats
 ---
 
@@ -155,6 +154,11 @@ alone.
    Judge each decision yourself. An `Estimate:` line already in the bug file is an earlier guess, not a verdict. When
    you can name one option as the complete fix, the decision is trivial, whatever the bug file says. Options are not
    equal when one fixes the behavior and another only rewrites the docs to match it.
+
+   A constraint in the bug file, such as "do not edit the vendored file", is an earlier note, not a decision. When it
+   rules out an option, list the option that drops it, and say what dropping it costs. A patch to carry, a new
+   vendoring step, and a cheaper fix already built are costs. They never make an otherwise less robust option the
+   complete one. See "A downside counts only at its own rank" in `${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`.
 3. **Record the estimate.** Add an `Estimate:` line next to the status, such as
    `**Estimate:** small; no open design decisions`. Name each non-trivial decision when there is one.
 
@@ -176,7 +180,9 @@ The user may always close a real bug as won't fix. The middle row has no room fo
 options. There, say in the question text that answering "won't fix" through Other closes the bug.
 
 When Fix now carries one option per approach, rank the approaches by "Choosing Options" in
-`${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`. The recommended approach comes first.
+`${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`. The recommended approach comes first. Before you mark it, answer
+the user's question for them: which approach is most correct and most robust? Mark that one. When your answer names an
+approach as the complete one, the decision was trivial. Go back to step 2 and resolve it there.
 
 - **Fix now.** If the user accepts:
   1. Write the regression test first, in the suite and shape the project uses. Run it and confirm it fails for the
