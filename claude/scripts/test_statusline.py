@@ -360,7 +360,9 @@ def test_a_window_with_no_reset_shows_none(env: dict) -> None:
 MARGIN = 6
 
 
-def _fit_line(env: dict, columns: str | None, extra_env: dict | None = None) -> str:
+def _fit_line(
+    env: dict, columns: str | None, extra_env: dict | None = None, rate_limits: dict | None = None
+) -> str:
     """Run the script on a fixed session, at a terminal width, and return the line as plain text.
 
     The session has every fixed segment but git, which is covered by its own cache. Both quota windows come from
@@ -373,7 +375,8 @@ def _fit_line(env: dict, columns: str | None, extra_env: dict | None = None) -> 
         "workspace": {"current_dir": str(project)},
         "context_window": {"used_percentage": 86, "context_window_size": 200000, "current_usage": {}},
         "prompt_cache": {"warm": True, "expires_at": int(time.time()) + 3590, "ttl": "1h", "hit_ratio": 0.99},
-        "rate_limits": {
+        "rate_limits": rate_limits
+        or {
             "five_hour": {"used_percentage": 24, "resets_at": 1_796_000_000},
             "seven_day": {"used_percentage": 33, "resets_at": 1_796_400_000},
         },
@@ -407,8 +410,8 @@ FULL = re.compile(
 CLOCK = r"\d{2}:\d{2}"
 
 
-def _fit_at(env: dict, budget: int, extra_env: dict | None = None) -> str:
-    return _fit_line(env, str(budget + MARGIN), extra_env)
+def _fit_at(env: dict, budget: int, extra_env: dict | None = None, rate_limits: dict | None = None) -> str:
+    return _fit_line(env, str(budget + MARGIN), extra_env, rate_limits)
 
 
 @pytest.mark.parametrize("columns", [None, "", "0", "abc", "1000"])
@@ -463,18 +466,31 @@ def test_segments_hide_from_the_lowest_priority_in_order(env: dict, budget: int,
     [
         # Hiding the clock frees 8 columns. The context bar, the highest priority in short form, grows back into 6.
         (69, f"Opus │ proj │ prod-core │ ████░ 86% │ ● 59m │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"),
-        # Hiding the weekly window frees 13. The directory returns before the context bar grows, since a hidden
-        # segment comes back before a short one grows.
-        (46, f"Opus │ proj │ prod-core │ 86% │ 24% {FIVE_HOUR}"),
+        # Hiding the weekly window frees 13. Both bars grow back into 12.
+        (46, f"Opus │ prod-core │ ████░ 86% │ █░░░░ 24% {FIVE_HOUR}"),
     ],
 )
-def test_spare_room_goes_back_from_the_highest_priority(env: dict, budget: int, expected: str) -> None:
+def test_spare_room_grows_short_forms_from_the_highest_priority(env: dict, budget: int, expected: str) -> None:
     assert _fit_at(env, budget) == expected
+
+
+def test_no_segment_shows_while_a_higher_one_is_hidden(env: dict) -> None:
+    """The weekly window hides at this width, leaving 12 spare columns. The directory would fit in 7 of them, but it
+    ranks below the weekly window, so it stays hidden."""
+    assert "proj" not in _fit_at(env, 46)
 
 
 def test_an_absent_segment_frees_its_room(env: dict) -> None:
     """With no AWS profile, the weekly window that hid at this width fits again."""
     assert _fit_at(env, 46, {"AWS_PROFILE": ""}) == f"Opus │ proj │ 86% │ 24% {FIVE_HOUR} │ 33% {WEEKLY}"
+
+
+def test_the_weekly_window_takes_the_room_of_a_missing_five_hour_one(env: dict) -> None:
+    """Bedrock and some Ultra plans have no five-hour window. The weekly window then takes its place in the line
+    that fits only one quota. Its short form is one column wider, so this line is 35 columns."""
+    weekly_only = {"seven_day": {"used_percentage": 33, "resets_at": 1_796_400_000}}
+
+    assert _fit_at(env, 35, rate_limits=weekly_only) == f"Opus │ prod-core │ 86% │ 33% {WEEKLY}"
 
 
 @pytest.mark.parametrize("columns", range(10, 130, 3))

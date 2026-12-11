@@ -1384,11 +1384,11 @@ fits() {
 
 # Shrink the line to the budget. Short forms come first, from the lowest
 # priority up, so a segment is abbreviated before anything is hidden. Hiding
-# follows the same order.
+# follows the same order, and a hidden segment never returns, so no segment
+# shows while one ranked above it is hidden.
 #
-# Hiding a wide segment can leave room to spare. It goes back from the highest
-# priority down, in the same two steps: hidden segments return in short form,
-# then short forms grow back to full.
+# Hiding a wide segment can leave room to spare. Short forms grow back to full
+# in it, from the highest priority down.
 fit_segments() {
     local budget=$1 n=${#seg_full[@]} i k idx
 
@@ -1424,14 +1424,11 @@ fit_segments() {
         fits && break
     done
 
-    local from
-    for from in 2 1; do
-        for ((k = n - 1; k >= 0; k--)); do
-            idx=${order[$k]}
-            [ "${seg_state[$idx]}" -eq "$from" ] || continue
-            seg_state[$idx]=$(( from - 1 ))
-            fits || seg_state[$idx]=$from
-        done
+    for ((k = n - 1; k >= 0; k--)); do
+        idx=${order[$k]}
+        [ "${seg_state[$idx]}" -eq 1 ] || continue
+        seg_state[$idx]=0
+        fits || seg_state[$idx]=1
     done
 }
 
