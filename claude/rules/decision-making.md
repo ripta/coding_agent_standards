@@ -182,6 +182,11 @@ When building the option list:
   reason other than effort, such as a real downside of the complete option or a constraint that rules it out now. State
   that reason in the option's description. A downside is a cost to correctness, robustness, or maintainability. A small
   benefit is not a downside. Neither is a failure that seems unlikely. Both weigh benefit against effort
+- **A downside counts only at its own rank.** A maintainability downside moves an option down only when the options tie
+  on correctness and robustness. A robustness downside moves it down only when they tie on correctness. A patch to
+  carry against a vendored dependency is maintainability, so it never outranks a robustness gain. Work already built is
+  sunk cost. It is no criterion at all, and a reason to keep a built option must come from the ranking. A scope label
+  only makes an addition visible. It never lowers an option's rank
 - **Label what each shortcut leaves undone.** Any option short of the complete fix states the bug, edge case, or
   follow-up cleanup it leaves behind. A forgone investment counts too
 - **List the recommended option first.** It is the complete option unless the previous rule gave a reason not to. When
