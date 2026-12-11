@@ -121,24 +121,6 @@ def test_drop_ignores_autosquash_config(repo):
     assert _subjects(repo, base) == ["edit a.txt", "edit b.txt", "fixup! edit a.txt", snips.SUBJECT]
 
 
-def test_drop_keeps_each_commit_dated_by_its_author(repo, monkeypatch):
-    """Catches a drop that stamps every replayed commit's committer date with now."""
-    old = "1700000000 +0100"
-    monkeypatch.setenv("GIT_AUTHOR_DATE", old)
-    monkeypatch.setenv("GIT_COMMITTER_DATE", old)
-    base = _commit(repo, "a.txt", "a0\n")
-    _commit(repo, "a.txt", "a1\n")
-    _snip(repo)
-    _snip(repo)
-    _commit(repo, "b.txt", "b\n")
-    monkeypatch.delenv("GIT_AUTHOR_DATE")
-    monkeypatch.delenv("GIT_COMMITTER_DATE")
-
-    snips.drop(base, "redundant")
-    dates = _git(repo, "log", "--format=%ad %cd", "--date=raw", f"{base}..HEAD").splitlines()
-    assert dates == [f"{old} {old}"] * 3
-
-
 def test_drop_with_nothing_to_drop_leaves_head_alone(repo):
     """Catches a drop that rewrites commits it did not need to touch."""
     base = _commit(repo, "a.txt", "a0\n")

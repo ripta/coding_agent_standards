@@ -1026,8 +1026,8 @@ and call the status tool for that row as section 2 says. The coordinator does
 each step:
 
 1. In the row's worktree, rebase the row branch onto the main checkout's current
-   `HEAD`, with `--committer-date-is-author-date`. Keep the old base and tip.
-   Update the row's `base` and specs commits in the state file
+   `HEAD`. Keep the old base and tip. Update the row's `base` and specs commits in
+   the state file
 2. When the rebase brings in a manifest or lockfile change, run the install again
    in the worktree. A failed install is an integration failure
 3. Write `DONE` for the row's milestones. When the specs are in the code repo,

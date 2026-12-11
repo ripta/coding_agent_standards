@@ -21,7 +21,6 @@ import land_batch
 import pr_watch
 
 REPO = "acme/widget"
-OLD_DATE = "1700000000 +0100"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -139,13 +138,8 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
                 git(checkout / "sub", "push", "-q", "origin", "HEAD:main")
             git(checkout, "add", "sub")
             extra["sub_tip"] = tip
-        # The work is dated in the past, so a pick that stamps the committer date with now shows.
-        monkeypatch.setenv("GIT_AUTHOR_DATE", OLD_DATE)
-        monkeypatch.setenv("GIT_COMMITTER_DATE", OLD_DATE)
         first = commit(checkout, "a.txt", "one\ntwo\n", "add two")
         second = commit(checkout, "b.txt", "bee\n", "add bee")
-        monkeypatch.delenv("GIT_AUTHOR_DATE")
-        monkeypatch.delenv("GIT_COMMITTER_DATE")
 
         plan = {"base": base, "tip": second, "batches": [
             {"name": "one", "commits": [first], "after": []},
@@ -203,11 +197,6 @@ def open_one(world: dict[str, Any], batch: str = "one", *extra: str) -> tuple[in
     files = world["files"]
     return call("open", "--run", str(world["run"]), "--batch", batch, "--title-file", str(files / "title"),
                 "--body-file", str(files / "body.md"), *extra)
-
-
-def dates(cwd: Path, revs: str) -> list[str]:
-    """Author and committer dates of each commit in `revs`, as raw timestamps."""
-    return git(cwd, "log", "--format=%ad %cd", "--date=raw", revs).splitlines()
 
 
 def run_state(world: dict[str, Any]) -> dict[str, Any]:
@@ -304,7 +293,6 @@ def test_open_lands_the_batch_on_the_fork_and_opens_the_pr_against_the_base_repo
     assert git(world["upstream"], "for-each-ref", f"refs/heads/{branch}") == ""
     assert git(world["fork"], "rev-parse", f"{pushed}^") == git(world["upstream"], "rev-parse", "main")
     assert git(world["fork"], "log", "-1", "--format=%s", pushed) == "add two"
-    assert dates(world["fork"], f"{pushed}^!") == [f"{OLD_DATE} {OLD_DATE}"]
 
     create = next(c for c in world["gh"].calls if c[:2] == ["pr", "create"])
     assert create[create.index("--head") + 1] == "someone:" + branch
@@ -339,10 +327,6 @@ def test_open_resumes_after_the_coordinator_resolves_a_conflict(world):
     code, result = open_one(world)
     assert code == 0 and result["event"] == "opened"
     assert sum(c[:2] == ["pr", "create"] for c in world["gh"].calls) == 1
-
-    # The coordinator's `cherry-pick --continue` stamped the committer date with now.
-    pushed = git(world["fork"], "rev-parse", "refs/heads/agent/work/one")
-    assert dates(world["fork"], f"{pushed}^!") == [f"{OLD_DATE} {OLD_DATE}"]
 
 
 def test_open_reruns_checks_after_a_fix_and_never_pushes_a_failing_head(world, monkeypatch):

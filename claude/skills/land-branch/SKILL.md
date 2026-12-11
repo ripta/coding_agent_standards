@@ -102,10 +102,10 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
     would put the worktree inside it. It is never pushed. When the repo has submodules, run
     `git submodule update --init --recursive` in the worktree, per "Submodules and Other Repos" in
     `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`. A failure there is not a stop yet. Item 13 reads it. Record
-    `git rev-parse <mainline-remote>/<mainline>` as `onto`. Then run `git rebase --committer-date-is-author-date <onto>`
-    in that worktree. Git skips each commit the mainline already has, and drops each one that becomes empty because it
-    landed with edits. It keeps commits that were empty to begin with, such as snip markers. On a conflict, never
-    resolve a file wholesale with `--ours` or `--theirs`:
+    `git rev-parse <mainline-remote>/<mainline>` as `onto`. Then run `git rebase <onto>` in that
+    worktree. Git skips each commit the mainline already has, and drops each one that becomes empty because it landed
+    with edits. It keeps commits that were empty to begin with, such as snip markers. On a conflict, never resolve a
+    file wholesale with `--ours` or `--theirs`:
     - First check whether the mainline already has the commit in edited form: `git log <onto> -F --grep=<subject>`,
       or cherry-pick it onto `<onto>` in a throwaway detached worktree. An empty pick means its content already
       landed. When it has, show the conflicting hunk beside the mainline's version, and stop. Ask the user whether to
@@ -262,11 +262,11 @@ For each ready serial batch:
 1. Write its PR title and body to files in the scratchpad. The title comes from the plan. Write the body from that
    batch's own diff, by following `${CLAUDE_SKILL_DIR}/../../commands/pr-description.md`. Name the batches it lands
    after. Pass `<mainline-remote>/<mainline>` as its base
-2. Run `land_batch.py open --run <run> --batch <name> --title-file <file> --body-file <file>`. Set the cg wait above the
-   local checks' usual duration. It fetches the remotes and creates the batch branch from `<mainline-remote>/<mainline>`
-   in its own worktree. Then it cherry-picks the batch's commits, sets each one's committer date to its author date,
-   runs the local checks, pushes to `<push-remote>`, opens the PR against the mainline, and writes the PR's
-   `merge-fix-loop` `.loop.json`. `land_batch.py status --run <run>` lists the ready batches
+2. Run `land_batch.py open --run <run> --batch <name> --title-file <file> --body-file <file>`. Set the cg wait above
+   the local checks' usual duration. It fetches the remotes and creates the batch branch from
+   `<mainline-remote>/<mainline>` in its own worktree. Then it cherry-picks the batch's commits, runs the local checks,
+   pushes to `<push-remote>`, opens the PR against the mainline, and writes the PR's `merge-fix-loop` `.loop.json`.
+   `land_batch.py status --run <run>` lists the ready batches
 
 Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr M --state FILE --timeout T`, one
 `--pr` per open PR, and the run's watch state file. Re-arm it after every step below. Act on each event as
@@ -354,8 +354,8 @@ The rules here add to `merge-fix-loop`. They apply only to a run that stacked.
   `gh pr edit N --base <mainline>`. GitHub may have retargeted it already, so the edit is safe to repeat. A retarget
   changes no SHA, so no `checks-done` fires again. Run `pr_watch.py snapshot` on the child to read its checks
 - **Reuse or rebase.** Reuse the child's passing checks, unless one of these holds. Then rebase the child onto the
-  mainline in its worktree with `git rebase --committer-date-is-author-date <mainline-remote>/<mainline>`, run the local
-  checks, and push with a pinned lease as `merge-fix-loop` "The PR conflicts with its base" says:
+  mainline in its worktree with `git rebase <mainline-remote>/<mainline>`, run the local checks, and push with a pinned
+  lease as `merge-fix-loop` "The PR conflicts with its base" says:
   - a required check is missing, `ACTION_REQUIRED`, or failing on the head
   - the mainline requires up-to-date branches, so the child is `BEHIND`
   - a parent fix has not reached the child
@@ -368,10 +368,9 @@ The rules here add to `merge-fix-loop`. They apply only to a run that stacked.
   never a worse one. Never close and reopen a PR to start a build. The watcher treats closed as final
 - **A parent was pushed to.** Every push to a parent batch must reach each open child. That covers a fix, and a rebase
   of the parent onto the mainline that resolved a conflict. Before the parent's push, note its old head. Then rebase
-  each child onto the new parent with
-  `git rebase --committer-date-is-author-date --onto <push-remote>/<parent> <old parent head>`, run the local checks,
-  and push with a pinned lease. Never merge the parent into the child. The child must not merge until that is done and
-  its required checks pass on the new head. A conflict that needs a judgement goes to the user, as
+  each child onto the new parent with `git rebase --onto <push-remote>/<parent> <old parent head>`, run the local
+  checks, and push with a pinned lease. Never merge the parent into the child. The child must not merge until that is
+  done and its required checks pass on the new head. A conflict that needs a judgement goes to the user, as
   `cherry-pick-conflict` says
 - **A parent closed without merging.** Mark its stacked children stopped. Never retarget them, since they carry the
   parent's unmerged commits. Report it to the user

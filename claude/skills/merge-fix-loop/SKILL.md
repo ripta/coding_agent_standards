@@ -299,9 +299,9 @@ review body with `pr_watch.py comment`.
 ### The PR conflicts with its base
 
 In the worktree, note the branch's remote head with `git rev-parse <push-remote>/<branch>`. Run
-`git fetch <mainline-remote>`, then `git rebase --committer-date-is-author-date <mainline-remote>/<base>`. Resolve the
-conflicts commit by commit. When a resolution needs a judgement about what either side meant, show the user both sides
-before continuing the rebase. Run the local checks. Push with
+`git fetch <mainline-remote>`, then `git rebase <mainline-remote>/<base>`. Resolve the conflicts commit by commit. When
+a resolution needs a judgement about what either side meant, show the user both sides before continuing the rebase. Run
+the local checks. Push with
 `git push --force-with-lease=<branch>:<sha> <push-remote> refs/heads/<branch>:refs/heads/<branch>`, using the head you
 noted.
 
