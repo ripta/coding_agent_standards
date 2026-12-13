@@ -12,8 +12,9 @@ before the skill produces anything.
   is obvious that no question belongs in it.
 - Follow it with an "ask once" step. Every question the skill needs goes in that one call. Skip the ones detection or
   the user's request already answered.
-- A later approval checkpoint is fine. Presenting a draft or a plan and waiting for a yes is a review gate, not a second
-  question round.
+- A later approval checkpoint is fine. A review gate is still a question, and it follows the question rules in
+  `rules/decision-making.md`. Show a long draft or plan in the reply first, then ask for the approval. When the plan can
+  be computed before the ask-once step, fold the approval into that step instead, as `land-branch` does.
 - Never scatter questions across steps. A skill that asks in step 2, works, then asks again in step 4 has spent the
   user's attention twice for one task.
 - When a value is a true prerequisite for detection itself, get it alone and first, then detect, then ask everything

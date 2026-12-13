@@ -111,7 +111,8 @@ Write the preference file when the answers set a value it lacked.
 
 ### Step 4: Outline, then wait for approval
 
-Write the outline in chat. It is the review gate. Wait for the user to approve or change it before writing the deck.
+Write the outline in the reply, then ask the user to approve or change it. This is the review gate. Do not write the
+deck before the user approves.
 
 - The spine, in one sentence
 - The format, and for an HTML deck its theme. A theme made from a pointer or a description shows its name, its colors,
@@ -260,8 +261,8 @@ More than one plausible set of sources is an ambiguity for Step 3. Finding nothi
 
 ## Rules
 
-- Detect everything in Step 1 before asking. Ask once, in Step 3. The outline in Step 4 is a review gate, not a second
-  question round. Do not write the deck until the outline is approved
+- Detect everything in Step 1 before asking. Ask once, in Step 3. The outline in Step 4 is the review gate, and its
+  approval is a question like any other. Do not write the deck until the outline is approved
 - Build the deck only from the sources. Do not research the topic. When the sources are too thin, stop and name the
   skill that fills the gap
 - Every number, date, and name on a slide traces to a source line in the inventory. Do not round it, restate it, or

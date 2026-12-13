@@ -28,8 +28,8 @@ call.
 The skill's arguments are proposal identifiers such as `PROJ-033`, or none. If one is malformed, ask for it with
 AskUserQuestion, on its own, before anything else. With none, Step 2 recommends candidates and asks which to schedule.
 
-Several proposals make one batch. Steps 3 to 8 then cover the whole batch at once, with one question call and one
-approval.
+Several proposals make one batch. Steps 3 to 8 then cover the whole batch at once, with one question call. Its answers
+are the approval.
 
 ## Workflow
 
@@ -132,10 +132,15 @@ Report what you found in a few lines before asking anything. Name each plain dep
 line, each cross-unit contract that lacks a skew analysis, and each dependency in another project with the entry it
 resolves through.
 
+Then compute the layout, per "The layout" below, and show it in the same reply. Show the rows as they would be written:
+each range, depends-on cell, and note. Show the Decision Log line each proposal gets, and any existing row that needs a
+note. Where a Step 3 answer changes a row, show each version, such as the depends-on cell with and without a row gate.
+
 ### Step 3: Ask once, up front
 
 Make a single AskUserQuestion call. Every question the scheduling needs goes in that one call. Skip any question the
-request or Step 2 already answered.
+request or Step 2 already answered. The layout shown in Step 2 is what the answers approve, so this call is the
+skill's only approval.
 
 - **Confirm and position.** "Schedule `PROJ-NNN: <title>`, and where?" Always ask. Accepting a proposal is not
   scheduling it, and `plans.md` requires an explicit request. Offer "At the end of the queue", one option for each
@@ -157,15 +162,20 @@ request or Step 2 already answered.
 
 Four questions is the cap. In a batch, each question covers every proposal, with one option per entry.
 
-### Step 4: Compute the layout and confirm
+### Step 4: Settle the layout
+
+Apply the Step 3 answers to the layout Step 2 showed, then go on to Step 5. Do not ask for approval again. The answers
+already gave it.
+
+One case needs a second question. An answer typed in "Other", such as a position or a split no option offered, can
+produce a layout the user has not seen. Show that layout, and ask the user to approve it before writing.
+
+#### The layout
 
 Compute each new row: its milestone range, its depends-on cell, and its note. A note carries the reason for a
 dependency or a split. Every row of a proposal that has more than one row needs a note saying why. When this run
 gives a proposal its second row, an existing row may lack a note. Never edit it. Name it in the plan, and ask the user
 to add the note.
-
-Show the user the full plan: the rows, where each goes, and the lines added to the proposal. This is the one approval
-gate. Do not write until the user approves.
 
 ### Step 5: Write the queue rows
 
@@ -210,8 +220,8 @@ Summarize:
 - Spec-only. No code reads, no Agent sub-tasks for codebase exploration, and no planning beyond what the proposal
   contains.
 - Never invent milestones or checks. If the proposal lacks them, route the user to `proposal-reviewer`.
-- Detect before asking, then ask once. The pick in Step 2, when no ID was given, comes before that. The layout
-  confirmation in Step 4 is the only later checkpoint. Write nothing before the user approves it.
+- Detect before asking, then ask once. The pick in Step 2, when no ID was given, comes before that. The Step 3 answers
+  approve the layout Step 2 showed. Write nothing before them. Ask again only for a layout an "Other" answer produced.
 - Recommend, never pick. Schedule only what the user named or picked.
 - Never move, split, or edit an existing queue row or `## Other proposals` entry. Never renumber a milestone.
 - Treat any non-`accepted` proposal status as a hard stop for that proposal. Do not change it to make scheduling

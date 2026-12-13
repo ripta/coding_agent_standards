@@ -297,7 +297,8 @@ Gather first, then ask once. Detection is cheaper than the user's attention.
 - Skip any question the request or your own detection already answered. Report what you found in a line or two instead
 - When a task needs more than four questions, ask the four that unblock the most work. Derive the rest, or state them as
   explicit assumptions the user can correct
-- One approval checkpoint after the work is drafted is fine. That is a review gate, not a second question round
+- One approval checkpoint after the work is drafted is fine. A review gate is still a question, and it follows "How to
+  Ask". Show long content, such as a plan or a draft, in the reply first. Then ask for the approval
 
 The exception is a design review whose later questions depend on earlier answers. It cannot ask everything up front.
 It asks in rounds instead: each round batches up to four questions that do not depend on each other into one call. A

@@ -363,3 +363,30 @@ To re-enable, add this to `hooks.PreToolUse` in `hooks.json`:
   ]
 }
 ```
+
+## Not Built: Blocking Questions Asked in Prose
+
+A `Stop` hook could read the turn from the transcript. When the turn ends in a question and made no
+AskUserQuestion call, it would block, and tell the model to ask again with the tool. It was weighed
+after a `schedule-proposal` run asked its approval in prose, twice, with the question rules in
+context. A hook is the only fix that catches a rule the model ignores while the rule sits in
+front of it.
+
+It is not built, for now, because the trigger cannot tell a misasked question from a legitimate
+prose one. These turns end in a question and are correct:
+
+- A reply while the user talks something through, or answers the user's own question.
+  `rules/decision-making.md` says such a reply is prose.
+- An open-ended question with no real options, which the question rules leave to prose.
+- A request for the user to act, such as running `! gcloud auth login`.
+- A rhetorical question, which asks the user nothing.
+
+Blocking those turns costs robustness, not only effort. A narrower trigger, such as approval
+wording or an active skill, is a heuristic with misses of its own. Subagents fire `SubagentStop`,
+not `Stop`, so they would escape it either way.
+
+The fix taken instead removed the wording that exempted review gates from the question rules. It
+is in `rules/decision-making.md` "Frontload Questions" and `skills/README.md` "Question flow".
+Revisit the hook if a skill's gate is asked in prose again after that change. The block mechanism,
+a `Stop` hook returning `decision: block` with a reason, is unverified here. Check it before
+building.
