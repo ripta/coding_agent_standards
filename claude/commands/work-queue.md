@@ -936,9 +936,10 @@ the branch as the reason. Never rebuild a milestone a leftover branch holds.
 
 A tip that is an ancestor of `HEAD` proves nothing alone. A row that blocked
 before its first commit has one. So does a row whose commits are all on `HEAD`
-by other means. The row was fast-forwarded only when every commit in its state
-file record is an ancestor of `HEAD`. Check each with
-`git merge-base --is-ancestor`.
+by other means. The row was fast-forwarded only when its state file record
+holds at least one commit, and every one is an ancestor of `HEAD`. Check each
+with `git merge-base --is-ancestor`. An empty record proves nothing, so that row
+is a leftover.
 
 Integration step 1 replaces the record with the rebased commits, so the record
 matches what the fast-forward brought in. Without a record, find each
