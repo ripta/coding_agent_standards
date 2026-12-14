@@ -321,23 +321,61 @@ at nothing. The state file is
 It survives context compaction and a resumed session on the same machine. The
 session report names the same commits by subject.
 
-The state file is a JSON object with a `version`. Version 2 holds the base
-commits and the specs commits, as above. It also holds a record for each row
-with a branch, which is each parallel row. The record has the row's `branch`,
-`worktree`, `base` commit, run status, and specs commits. It also lists each
-milestone commit the row has made, with its subject. A file with no
-`version` is the serial format, with the base commits and specs commits and no
-row records. Read it as that, so a run started before this change resumes. A
+The state file also lists every commit the run makes on each repo's checked-out
+branch, in that branch's order, with its SHA and subject. That covers milestone,
+bug-fix, bug-file, patch, report, row-finish, and `DONE` commits alike. Append
+each one right after the commit. A parallel row's commits join the list at
+integration, as section 7 says. The session report cannot stand in for this
+list, since it never names the commit that carries it.
+
+The state file is a JSON object with a `version`. Version 3 holds the base
+commits, the specs commits, and the commit lists, as above. It also holds a
+record for each row with a branch, which is each parallel row. The record has
+the row's `branch`, `worktree`, `base` commit, run status, and specs commits. It
+also lists each commit the row has made on its branch, with its subject. A
 command that does not recognize the `version` stops and asks the user.
+
+Version 2 is the same without the commit lists. A file with no `version` is the
+serial format, with the base commits and specs commits and no row records. Read
+either as what it is, so a run started before this change resumes. Never add
+commit lists to such a file partway through a run. A list that starts late would
+match a rewritten history one commit short, and name a run commit as the base.
 
 When the state file is missing, find each commit from its subject in the report.
 Find each row's branch and worktree from the report too. Ask the user about a
 subject that matches no commit or several.
 
-Before each review, check that the
-base commit is still an ancestor of `HEAD` with `git merge-base --is-ancestor`.
-When it is not, the history was rewritten. Stop and ask the user for the new
-base. Delete the state file when the run is done.
+Before each review, check that every commit in each repo's list is still an
+ancestor of that repo's `HEAD`, with `git merge-base --is-ancestor`. A version 2
+or serial file has no lists, so check its base commit instead. When a check
+fails, the history was rewritten, often by another session sharing the branch.
+Recover in that repo without asking when the run's commits all survived:
+
+1. Let N be the length of the repo's list. Read the newest N + 1 commits with
+   `git log --first-parent --format='%H %s' -n <N + 1> HEAD`.
+2. Compare the newest N subjects with the list, newest first, position by
+   position. The subjects come from the state file, never from the report.
+3. On an exact match, the commit at each position replaces the recorded commit at
+   that position. In the code repo, the commit below them is the new run base.
+   Rewrite every SHA the state file stores for that repo: the list, the run base,
+   each row's base, and the specs commits. A stored SHA that was a run commit
+   takes that commit's new SHA. One that was the old run base takes the new run
+   base. Pass the new short SHAs at the next `work_queue_status` call.
+4. Compare content with
+   `git range-diff <old oldest commit>^..<old newest commit> <new oldest commit>^..HEAD`.
+   Add one line to the session report: the history was rewritten, the new base
+   by subject, and each run commit whose content changed. When the old commits
+   no longer resolve, the line says so. A content change under the same subject
+   is a note, not a stop, since an ordinary rebase onto changed context makes
+   one too.
+5. On any mismatch, stop and ask the user for the new base. Name each position
+   whose subject differs. A foreign commit among the run's commits, a squash,
+   and a dropped commit all land here.
+
+A version 2 or serial file has no list to match, so a rewrite under one stops
+and asks the user for the new base, as before. A parallel row's `base` lives on
+its own branch, which a rewrite of the checked-out branch does not touch. Keep
+it as it is. Delete the state file when the run is done.
 
 Track every milestone's run status: QUEUED, IN PROGRESS, DONE, DROPPED, HELD,
 or BLOCKED. A milestone the proposal marks `DROPPED` is never work to run. A
@@ -580,9 +618,10 @@ For each milestone picked:
    style. Record its SHA in the state file's list of the row's specs commits. When they live in the code repo, the
    proposal goes in the same commit.
 
-   For a parallel row, also write the milestone commit and its subject into
-   the row's record in the state file. Do the same for each patch commit
-   below. Section 7 "Leftover branches" tells a fast-forwarded row from a
+   Append each commit and its subject to the state file's commit list, as the
+   start of this section says. For a parallel row, write them into the row's
+   record instead, for every commit it makes on its branch, patch commits below
+   included. Section 7 "Leftover branches" tells a fast-forwarded row from a
    leftover by that record.
 
    Then commit each patch, one at a time, in the order the implementer gave. A patch that depends on another comes after
@@ -897,10 +936,13 @@ the branch as the reason. Never rebuild a milestone a leftover branch holds.
 
 A tip that is an ancestor of `HEAD` proves nothing alone. A row that blocked
 before its first commit has one. So does a row whose commits are all on `HEAD`
-by other means. The row was fast-forwarded only when every milestone commit in
-its state file record is an ancestor of `HEAD`. Check each with
-`git merge-base --is-ancestor`. Without a record, find each milestone's commit on `HEAD` by the
-subject the session report names.
+by other means. The row was fast-forwarded only when every commit in its state
+file record is an ancestor of `HEAD`. Check each with
+`git merge-base --is-ancestor`.
+
+Integration step 1 replaces the record with the rebased commits, so the record
+matches what the fast-forward brought in. Without a record, find each
+milestone's commit on `HEAD` by the subject the session report names.
 
 When that holds and the specs are in a separate repo, the run may have stopped
 before `DONE` was written. For each milestone not yet `DONE`, write `DONE`. Then
@@ -1025,9 +1067,14 @@ at a time. Set that row's `current` to step `integrating` while it integrates,
 and call the status tool for that row as section 2 says. The coordinator does
 each step:
 
-1. In the row's worktree, rebase the row branch onto the main checkout's current
-   `HEAD`. Keep the old base and tip. Update the row's `base` and specs commits in
-   the state file
+1. In the row's worktree, rebase only the row's own commits onto the main
+   checkout's current `HEAD`, with
+   `git rebase --onto <main HEAD> <row base> <row branch>`. A plain rebase onto
+   `HEAD` would also replay older run commits below the row's base when another
+   session rewrote the checked-out branch. Keep the old base and tip. Update the
+   row's `base` and specs commits in the state file. Replace the commits in the
+   row's record with the rebased ones, from
+   `git log --reverse --format='%H %s' <new base>..<row branch>`
 2. When the rebase brings in a manifest or lockfile change, run the install again
    in the worktree. A failed install is an integration failure
 3. Write `DONE` for the row's milestones. When the specs are in the code repo,
@@ -1047,8 +1094,9 @@ each step:
    row unintegrated, and stash nothing. That counts as a block under section 5,
    for the row's dependents and the final report. After the fast-forward, check
    whether it brought in a manifest or lockfile change. When it did, run the
-   install in the main checkout before the next check there. When the specs are
-   separate, write `DONE` in the specs repo and commit it by path
+   install in the main checkout before the next check there. Append the row's
+   recorded commits to the run's commit list for the code repo, in order. When
+   the specs are separate, write `DONE` in the specs repo and commit it by path
 6. Finish the row as section 3 step 3 says, in the main checkout. The row moves to
    the end of `history.md` now, so `history.md` records integration order. Then
    remove the worktree and branch as "Branch and worktree" says
