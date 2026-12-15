@@ -292,12 +292,16 @@ class BaselineBuildTests(unittest.TestCase):
         converted, _ = self.builder["convert_skill"](source.read_text(), "work-queue", command=True)
         self.assertNotIn("status tool for that row", converted)
         self.assertIsNone(re.search(r"\bstatus tool\b", converted))
+        self.assertNotIn("work_queue_status", converted)
 
     def test_status_tool_wording_is_rejected_but_status_tools_is_not(self):
         """Catches a build that lets the Claude status tool through, or rejects Codex's own role text."""
         unsupported = self.builder["UNSUPPORTED"]
         self.assertIsNotNone(unsupported.search("call the status tool for that row"))
         self.assertIsNone(unsupported.search("exposed spawn, message, wait, and status tools"))
+
+        for name in ("work_queue_status", "bug_sweep_status", "land_branch_status"):
+            self.assertIsNotNone(unsupported.search(f"at the next `{name}` call"), name)
 
     def test_every_script_a_shipped_doc_names_is_in_the_bundle(self):
         """Catches a bundled doc telling a run to call a script the bundle leaves out."""

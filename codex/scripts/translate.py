@@ -561,6 +561,8 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
+        ("""   base. Pass the new short SHAs at the next `work_queue_status` call.""",
+         """   base."""),
         ("""Set that row's `current` to step `integrating` while it integrates,
 and call the status tool for that row as section 2 says. The coordinator does
 each step:""",
