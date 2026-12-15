@@ -962,3 +962,32 @@ def test_a_machine_without_sqlite3_draws_and_records_nothing(env: dict, tmp_path
     Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(HISTORY_USAGE))
     assert _percents(_usage_tail({**env, "PATH": str(bare)})) == ["16", "4"]
     assert not _history_db(env).exists()
+
+
+def test_a_background_refresh_records_too(env: dict) -> None:
+    """Once a cache exists, every fetch runs in the background job, which gets no stdout or stderr. A recording step
+    that only worked in the foreground would leave history empty after the first sample. The row is the job's only
+    completion signal, so the test waits for it, up to 10s."""
+    import sqlite3
+
+    _write_cache(env, TWO_WINDOW_USAGE)
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    old = time.time() - 600
+    for name in ("statusline-usage-cache.json", "statusline-usage-attempt"):
+        os.utime(cache_dir / name, (old, old))
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(HISTORY_USAGE))
+
+    assert _percents(_usage_tail(env)) == ["17", "33"]
+
+    deadline = time.monotonic() + 10
+    rows: list[tuple] = []
+    while time.monotonic() < deadline:
+        if _history_db(env).exists():
+            try:
+                rows = _query(env, "SELECT five_hour_pct FROM samples")
+            except sqlite3.OperationalError:
+                rows = []
+            if rows:
+                break
+        time.sleep(0.05)
+    assert rows == [(15.1,)]
