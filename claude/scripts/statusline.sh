@@ -41,8 +41,9 @@
 #                                       TTL: 5 min. Refreshed in background after expiry.
 #
 #   bedrock-usage-<md5>.lock            Lock directory held by a background refresh.
-#                                       Removed when the refresh ends; one older
-#                                       than 60s is taken over.
+#                                       Holds the refresh's PID, and is removed when
+#                                       the refresh ends. Taken over once that PID
+#                                       exits, or after 600s. See run_in_background.
 #
 
 # --- Options ---
@@ -299,8 +300,13 @@ hash_string() {
 
 # Run a command in the background, unless a run holding the same lock is still
 # going. The lock is a directory because mkdir is atomic, so concurrent
-# sessions cannot both take it. A lock older than 60s belongs to a run that
-# died, and is taken over. Returns 1 when another run holds the lock.
+# sessions cannot both take it. Returns 1 when another run holds the lock.
+#
+# The lock holds the job's PID. A lock whose job has exited is taken over at
+# once. A live job keeps its lock, so a job stuck on a hung dependency is not
+# joined by a new stuck job every fetch interval. Past 600s the lock is taken
+# over even from a live PID, which may by then belong to an unrelated process.
+# A lock with no PID yet is being set up, unless it is older than 60s.
 #
 # The job gets no stdin, stdout, or stderr. A job that inherited stdout would
 # hold it open, and a reader waits for it to close. That covers both a $(...)
@@ -310,15 +316,42 @@ run_in_background() {
     local lock="$1"
     shift
     if ! mkdir "$lock" 2>/dev/null; then
-        local lk_mtime
+        local lk_mtime lk_age lk_pid
         lk_mtime=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)
-        [ $(( $(date +%s) - ${lk_mtime:-0} )) -le 60 ] && return 1
+        lk_age=$(( $(date +%s) - ${lk_mtime:-0} ))
+        lk_pid=$(cat "$lock/pid" 2>/dev/null)
+        if [ -n "$lk_pid" ]; then
+            kill -0 "$lk_pid" 2>/dev/null && [ "$lk_age" -le 600 ] && return 1
+        else
+            [ "$lk_age" -le 60 ] && return 1
+        fi
         rm -rf "$lock"
         mkdir "$lock" 2>/dev/null || return 1
     fi
-    ( "$@"; rmdir "$lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    # A job that ends at once has already removed the lock, so this write can fail
+    ( "$@"; rm -rf "$lock" ) </dev/null >/dev/null 2>&1 &
+    { echo "$!" > "$lock/pid"; } 2>/dev/null
     disown 2>/dev/null
     return 0
+}
+
+# Run a command, killing it after a number of seconds. Prints the command's
+# output, and returns its status, or 137 when it was killed. macOS has no
+# timeout(1).
+#
+# The watchdog's own output goes nowhere, so a $(...) around the caller returns
+# as soon as the command does instead of waiting out the sleep.
+run_with_timeout() {
+    local secs="$1"
+    shift
+    "$@" &
+    local pid=$!
+    ( sleep "$secs"; kill -9 "$pid" ) </dev/null >/dev/null 2>&1 &
+    local watchdog=$!
+    wait "$pid"
+    local status=$?
+    kill "$watchdog" 2>/dev/null
+    return "$status"
 }
 
 get_oauth_token() {
@@ -329,7 +362,8 @@ get_oauth_token() {
 
     if command -v security >/dev/null 2>&1; then
         local blob
-        blob=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null)
+        # A keychain service that stops answering hangs this read forever, so it is capped
+        blob=$(run_with_timeout 3 security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null)
         if [ -n "$blob" ]; then
             local token
             token=$(echo "$blob" | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)

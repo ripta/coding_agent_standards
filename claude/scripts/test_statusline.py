@@ -570,3 +570,115 @@ def test_bedrock_name_caches_are_replaced_not_rewritten(env: dict, cache_name: s
 
     assert cache.read_text() == f"{fresh_value}\n"
     assert link.read_text() == "old value\n"
+
+
+def _run_plain(env: dict, timeout: float = 30) -> subprocess.CompletedProcess:
+    payload = {"model": {"id": "claude-opus-5-5", "display_name": "Opus"}, "workspace": {"current_dir": env["HOME"]}}
+    return subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=timeout,
+        check=True,
+    )
+
+
+def test_a_hung_keychain_read_is_killed(env: dict, tmp_path: Path) -> None:
+    """A keychain service that stops answering hangs `security` forever. Without a cap, the first fetch never returns
+    and every later fetch adds one more stuck read. The read must give up within seconds, and its process must be
+    gone. This cannot prove the cap's exact length, only that it is far below the stub's hang."""
+    pid_file = tmp_path / "security.pid"
+    _stub(Path(env["PATH"].split(":")[0]), "security", f'echo $$ > "{pid_file}"\nexec sleep 60\n')
+    run_env = {k: v for k, v in env.items() if k != "CLAUDE_CODE_OAUTH_TOKEN"}
+
+    start = time.monotonic()
+    _run_plain(run_env, timeout=20)
+    assert time.monotonic() - start < 10
+
+    pid = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def _stale_usage_with_lock(env: dict, holder_pid: int, lock_age: float) -> Path:
+    """A stale usage cache and attempt stamp, so the run wants a refresh, and a lock that names a holder."""
+    _write_cache(env, TWO_WINDOW_USAGE)
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    old = time.time() - 600
+    for name in ("statusline-usage-cache.json", "statusline-usage-attempt"):
+        os.utime(cache_dir / name, (old, old))
+
+    lock = cache_dir / "statusline-usage.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(f"{holder_pid}\n")
+    aged = time.time() - lock_age
+    os.utime(lock, (aged, aged))
+    return lock
+
+
+def _lock_holder(lock: Path) -> str | None:
+    try:
+        return (lock / "pid").read_text().strip()
+    except FileNotFoundError:
+        return None
+
+
+def _hold_fetches(env: dict, tmp_path: Path) -> Path:
+    """Make every usage fetch wait until the returned file exists. A takeover starts a fetch, which removes its lock
+    when it ends. Holding it lets a test read the new holder first."""
+    release = tmp_path / "release-fetch"
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "curl",
+        f'while [ ! -e "{release}" ]; do sleep 0.05; done\ncat "$FAKE_USAGE_FILE" 2>/dev/null\n',
+    )
+    return release
+
+
+def _assert_taken_over(lock: Path, old_pid: int) -> None:
+    holder = _lock_holder(lock)
+    assert holder is not None and holder != str(old_pid)
+    os.kill(int(holder), 0)
+
+
+def test_a_lock_whose_holder_is_alive_is_kept(env: dict) -> None:
+    """A refresh stuck past 60s is still running. Taking its lock starts a second refresh, which gets stuck the same
+    way, so a hung dependency piles up one process per fetch interval. A live holder keeps its lock."""
+    holder = subprocess.Popen(["sleep", "60"])
+    try:
+        lock = _stale_usage_with_lock(env, holder.pid, lock_age=120)
+        _run_plain(env)
+        assert _lock_holder(lock) == str(holder.pid)
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def test_a_lock_whose_holder_exited_is_taken_over_at_once(env: dict, tmp_path: Path) -> None:
+    """A holder that died without removing its lock would otherwise block every refresh until the lock ages out."""
+    release = _hold_fetches(env, tmp_path)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    lock = _stale_usage_with_lock(env, dead.pid, lock_age=5)
+    try:
+        _run_plain(env)
+        _assert_taken_over(lock, dead.pid)
+    finally:
+        release.touch()
+
+
+def test_a_lock_held_past_the_cap_is_taken_over(env: dict, tmp_path: Path) -> None:
+    """The holder's PID can be reused by an unrelated long-lived process, which would keep the lock forever. A lock
+    older than the cap is taken over even when its PID is alive."""
+    release = _hold_fetches(env, tmp_path)
+    holder = subprocess.Popen(["sleep", "60"])
+    try:
+        lock = _stale_usage_with_lock(env, holder.pid, lock_age=700)
+        _run_plain(env)
+        _assert_taken_over(lock, holder.pid)
+    finally:
+        release.touch()
+        holder.kill()
+        holder.wait()
