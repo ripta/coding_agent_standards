@@ -555,6 +555,24 @@ def test_the_submodules_command_checks_a_range_before_any_batch_exists(make_worl
     assert code == 0 and result == {"event": "submodules-on-remote", "gitlinks": {"sub": world["sub_tip"]}}
 
 
+def test_the_pointer_check_does_not_take_a_local_tag_for_the_remote(make_world):
+    """Catches a pointer passing because a tag the user made locally holds its commit.
+
+    A tag the remote advertises at the same object does pass, as release tags off any branch do.
+    """
+    world = make_world(submodule="unpushed")
+    run = run_state(world)
+    args = ("submodules", "--worktree", str(world["checkout"]), "--base", run["onto"], "--tip", run["batch_tip"])
+    git(world["sub_clone"], "tag", "local-only")
+
+    code, result = call(*args)
+    assert code == 3 and result["stop"] == "submodule-commit-not-on-remote", result
+
+    git(world["sub_clone"], "push", "-q", "origin", "refs/tags/local-only")
+    code, result = call(*args)
+    assert code == 0 and result["event"] == "submodules-on-remote", result
+
+
 @pytest.mark.parametrize("ignore", ["diff.ignoreSubmodules", ".gitmodules"])
 def test_the_pointer_check_sees_a_bump_that_the_config_asks_diff_to_ignore(make_world, ignore):
     """Catches `ignore = all` hiding the bumped pointer, so an unpushed commit passes the guard.

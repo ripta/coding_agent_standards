@@ -333,7 +333,11 @@ def changed_gitlinks(worktree: Path, start: str, head: str) -> dict[str, str]:
 
 
 def missing_on_remote(worktree: Path, links: dict[str, str]) -> list[dict[str, Any]]:
-    """List the bumped pointers whose commit no branch or tag of the submodule's remote holds."""
+    """List the bumped pointers whose commit no branch or tag of the submodule's remote holds.
+
+    The clone's own tags may include ones the user made, so a tag counts only when the remote
+    advertises it at the same object.
+    """
     missing = []
     for path, commit in sorted(links.items()):
         sub = worktree / path
@@ -343,9 +347,13 @@ def missing_on_remote(worktree: Path, links: dict[str, str]) -> list[dict[str, A
             url = out(["remote", "get-url", "origin"], sub)
             git(["fetch", "--quiet", "origin"], sub)
             if git(["cat-file", "-e", f"{commit}^{{commit}}"], sub, check=False).returncode == 0:
-                held = out(["for-each-ref", "--contains", commit, "--format=%(refname)",
-                            "refs/remotes/origin", "refs/tags"], sub)
-                on_remote = bool(held)
+                on_remote = bool(out(["for-each-ref", "--contains", commit, "refs/remotes/origin"], sub))
+                tags = [] if on_remote else local_tags([], sub, commit)
+                if tags:
+                    held, error = advertised_tags([], sub, "origin")
+                    if error is not None:
+                        raise CommandFailed(f"git ls-remote --tags origin in {path}: {error}")
+                    on_remote = any(tag in held for tag in tags)
         if not on_remote:
             missing.append({"path": path, "commit": commit, "url": url})
     return missing
@@ -428,24 +436,42 @@ def clone_label(clone: Path, modules: Path, worktree: Path) -> str:
     return clone.relative_to(modules).as_posix()
 
 
-def remote_tags(clone: Path, worktree: Path) -> tuple[set[tuple[str, str]], list[dict[str, str]]]:
-    """Return the tags each remote of `clone` advertises, and the remotes that could not be read.
+def advertised_tags(where: list[str], cwd: Path, remote: str) -> tuple[set[tuple[str, str]], str | None]:
+    """Return the tags `remote` advertises, or git's error when it cannot be read.
 
     A tag is a pair of its ref name and the object it names, unpeeled. A local tag matches only
-    when both agree, so a tag moved or made locally never matches.
+    when both agree, so a tag moved or made locally never matches. `where` names the repository,
+    such as `--git-dir <clone>`, or nothing for the one at `cwd`.
     """
+    result = git([*where, "ls-remote", "--tags", remote], cwd, check=False)
+    error = error_of(result)
+    if error is not None:
+        return set(), error
+    held = set()
+    for line in result.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        if not ref.endswith("^{}"):
+            held.add((ref, sha))
+    return held, None
+
+
+def local_tags(where: list[str], cwd: Path, *contains: str) -> list[tuple[str, str]]:
+    """List the repository's tags as pairs of ref name and object, only those holding `contains`."""
+    lines = out([*where, "for-each-ref", *(["--contains", *contains] if contains else []),
+                 "--format=%(refname) %(objectname)", "refs/tags"], cwd).splitlines()
+    return [(ref, sha) for ref, _, sha in (line.partition(" ") for line in lines)]
+
+
+def remote_tags(clone: Path, worktree: Path) -> tuple[set[tuple[str, str]], list[dict[str, str]]]:
+    """Return the tags any remote of `clone` advertises, and the remotes that could not be read."""
+    where = ["--git-dir", str(clone)]
     held: set[tuple[str, str]] = set()
     unread = []
-    for remote in out(["--git-dir", str(clone), "remote"], worktree).splitlines():
-        result = git(["--git-dir", str(clone), "ls-remote", "--tags", remote], worktree, check=False)
-        error = error_of(result)
+    for remote in out([*where, "remote"], worktree).splitlines():
+        tags, error = advertised_tags(where, worktree, remote)
+        held |= tags
         if error is not None:
             unread.append({"remote": remote, "error": error})
-            continue
-        for line in result.stdout.splitlines():
-            sha, _, ref = line.partition("\t")
-            if not ref.endswith("^{}"):
-                held.add((ref, sha))
     return held, unread
 
 
@@ -485,9 +511,7 @@ def local_work(worktree: Path, git_dir: Path) -> list[dict[str, Any]]:
         unread: list[dict[str, str]] = []
         if commits:
             held, unread = remote_tags(clone, worktree)
-            tags = out(["--git-dir", str(clone), "for-each-ref", "--format=%(refname) %(objectname)", "refs/tags"],
-                       worktree).splitlines()
-            pushed = [sha for ref, _, sha in (line.partition(" ") for line in tags) if (ref, sha) in held]
+            pushed = [sha for ref, sha in local_tags(["--git-dir", str(clone)], worktree) if (ref, sha) in held]
             if pushed:
                 commits = unpushed_commits(clone, worktree, pushed)
 
