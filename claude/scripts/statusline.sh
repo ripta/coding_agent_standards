@@ -5,15 +5,18 @@
 #
 # Cache files (stored in ${TMPDIR:-/tmp}/claude/):
 #
-#   statusline-usage-cache.json         Paid-account OAuth usage data (5hr/7day/extra quotas)
-#                                       TTL: 120s
+#   statusline-usage-cache-<uuid>.json  Paid-account OAuth usage data (5hr/7day/extra quotas)
+#                                       TTL: 120s. Keyed by the account UUID, like
+#                                       the two files below. A session whose account
+#                                       cannot be trusted drops the -<uuid> part.
+#                                       See usage_account_id().
 #
-#   statusline-usage-attempt            Empty stamp touched on every usage fetch
+#   statusline-usage-attempt-<uuid>     Empty stamp touched on every usage fetch
 #                                       attempt, success or not. No fetch runs
 #                                       within 120s of it, which backs off after
 #                                       failures and dedupes concurrent sessions.
 #
-#   statusline-usage.lock               Lock directory held by a background usage
+#   statusline-usage-<uuid>.lock        Lock directory held by a background usage
 #                                       fetch, like bedrock-usage-<id>.lock.
 #
 #   statusline-gitseg-<md5>.txt         Git branch/status per working directory:
@@ -375,6 +378,21 @@ get_oauth_token() {
     fi
 
     echo ""
+}
+
+# Print the account UUID the usage quota belongs to, or nothing when it cannot be trusted.
+#
+# The ID comes from ~/.claude.json, which names the account behind the keychain token. A token from
+# CLAUDE_CODE_OAUTH_TOKEN may belong to another account, and a custom CLAUDE_CONFIG_DIR may keep its own account file,
+# so neither borrows the ID. An ID that is not a plain UUID never reaches a file name.
+usage_account_id() {
+    [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$CLAUDE_CONFIG_DIR" ] || return 0
+    local id
+    id=$(jq -r '.oauthAccount.accountUuid // empty' "$HOME/.claude.json" 2>/dev/null)
+    case "$id" in
+        "" | *[!0-9a-fA-F-]*) return 0 ;;
+    esac
+    echo "$id"
 }
 
 # Prints nothing for an empty or null input. GNU date would read an empty string as today's midnight.
@@ -1171,6 +1189,15 @@ if $is_bedrock; then
         bedrock_usage_data=$(get_bedrock_usage "${bedrock_models[@]}")
     fi
 else
+    # Every session on the machine shares these files, so they are keyed by account. Unkeyed, a switch to another
+    # account would draw the old account's quota, and the old account's attempt stamp would hold off the fetch.
+    usage_account=$(usage_account_id)
+    if [ -n "$usage_account" ]; then
+        cache_file="${cache_dir}/statusline-usage-cache-${usage_account}.json"
+        attempt_file="${cache_dir}/statusline-usage-attempt-${usage_account}"
+        usage_lock="${cache_dir}/statusline-usage-${usage_account}.lock"
+    fi
+
     needs_refresh=true
     if [ -f "$cache_file" ]; then
         cache_mtime=$(stat -c %Y "$cache_file" 2>/dev/null || stat -f %m "$cache_file" 2>/dev/null)

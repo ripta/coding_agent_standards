@@ -682,3 +682,92 @@ def test_a_lock_held_past_the_cap_is_taken_over(env: dict, tmp_path: Path) -> No
         release.touch()
         holder.kill()
         holder.wait()
+
+
+# Synthetic account IDs. No real account appears in a fixture.
+ACCOUNT_A = "aaaaaaaa-0000-4000-8000-000000000001"
+ACCOUNT_B = "bbbbbbbb-0000-4000-8000-000000000002"
+
+
+def _sign_in(env: dict, account: str) -> None:
+    """Write the account Claude Code would record in ~/.claude.json for a signed-in session."""
+    (Path(env["HOME"]) / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": account}}))
+
+
+def _keychain_session(env: dict) -> dict:
+    """A session whose token comes from the keychain, as an interactive login's does, not from the environment."""
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "security",
+        'echo \'{"claudeAiOauth": {"accessToken": "keychain-token"}}\'\n',
+    )
+    return {k: v for k, v in env.items() if k != "CLAUDE_CODE_OAUTH_TOKEN"}
+
+
+def _write_account_cache(env: dict, account: str, usage: dict) -> None:
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    cache_dir.mkdir(exist_ok=True)
+    (cache_dir / f"statusline-usage-cache-{account}.json").write_text(json.dumps(usage))
+    (cache_dir / f"statusline-usage-attempt-{account}").touch()
+
+
+def _five_hour(percent: float) -> dict:
+    return {
+        "five_hour": {"utilization": percent, "resets_at": "2026-12-07T05:00:00+00:00"},
+        "seven_day": None,
+        "extra_usage": {"is_enabled": False},
+    }
+
+
+def test_a_switched_account_draws_its_own_quota(env: dict) -> None:
+    """The usage cache is shared by every session on the machine. Unkeyed, a switch to another account draws the old
+    account's quota until the next fetch, up to 120s later. This cannot prove that ~/.claude.json names the account
+    behind the keychain token, only that the line follows the account the file names."""
+    session = _keychain_session(env)
+    _write_cache(env, _five_hour(91))
+    _write_account_cache(env, ACCOUNT_A, _five_hour(11))
+    _write_account_cache(env, ACCOUNT_B, _five_hour(22))
+
+    _sign_in(env, ACCOUNT_A)
+    assert _percents(_usage_tail(session)) == ["11"]
+
+    _sign_in(env, ACCOUNT_B)
+    assert _percents(_usage_tail(session)) == ["22"]
+
+
+def test_another_accounts_recent_attempt_does_not_block_a_fetch(env: dict) -> None:
+    """With one attempt stamp for every account, the other account's fetch suppresses this one's for up to 120s, and a
+    newly switched session draws no quota at all."""
+    session = _keychain_session(env)
+    _write_account_cache(env, ACCOUNT_A, _five_hour(11))
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(_five_hour(22)))
+    (Path(env["TMPDIR"]) / "claude" / "statusline-usage-attempt").touch()
+
+    _sign_in(env, ACCOUNT_B)
+    assert _percents(_usage_tail(session)) == ["22"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["environment token", "no account in the file", "malformed account", "custom config dir"],
+)
+def test_an_untrusted_account_uses_the_unkeyed_cache(env: dict, case: str) -> None:
+    """A token from CLAUDE_CODE_OAUTH_TOKEN may belong to a different account than ~/.claude.json names, and a custom
+    CLAUDE_CONFIG_DIR may hold a different account file. Borrowing the file's account would draw, and later record,
+    the wrong account's quota. A malformed ID must not reach a file name."""
+    session = env
+    if case == "environment token":
+        _sign_in(env, ACCOUNT_A)
+    elif case == "no account in the file":
+        session = _keychain_session(env)
+        (Path(env["HOME"]) / ".claude.json").write_text("{}")
+    elif case == "malformed account":
+        session = _keychain_session(env)
+        _sign_in(env, "../../escape")
+    else:
+        session = {**_keychain_session(env), "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / "other-config")}
+        _sign_in(env, ACCOUNT_A)
+
+    _write_cache(env, _five_hour(91))
+    _write_account_cache(env, ACCOUNT_A, _five_hour(11))
+    assert _percents(_usage_tail(session)) == ["91"]
