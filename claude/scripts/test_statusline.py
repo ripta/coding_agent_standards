@@ -771,3 +771,194 @@ def test_an_untrusted_account_uses_the_unkeyed_cache(env: dict, case: str) -> No
     _write_cache(env, _five_hour(91))
     _write_account_cache(env, ACCOUNT_A, _five_hour(11))
     assert _percents(_usage_tail(session)) == ["91"]
+
+
+ORG_A = "cccccccc-0000-4000-8000-000000000003"
+
+# The fields a history row extracts, with the shapes the live endpoint sends. The values are synthetic.
+HISTORY_USAGE = {
+    "five_hour": {"utilization": 16.0, "utilization_precise": 15.1, "resets_at": "2026-12-14T23:39:59.979473+00:00"},
+    "seven_day": None,
+    "extra_usage": {"is_enabled": True, "monthly_limit": 20000, "used_credits": 3360.0, "currency": "USD"},
+    "limits": [
+        {
+            "kind": "session",
+            "percent": 16,
+            "percent_precise": 15.1,
+            "resets_at": "2026-12-14T23:39:59.979473+00:00",
+            "scope": None,
+            "is_active": True,
+        },
+        {
+            "kind": "weekly_scoped",
+            "percent": 5,
+            "percent_precise": 4.1,
+            "resets_at": "2026-12-19T07:59:59.979661+00:00",
+            "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+            "is_active": False,
+        },
+    ],
+    "pace": None,
+}
+
+
+def _epoch(iso: str) -> int:
+    return int(datetime.fromisoformat(iso).timestamp())
+
+
+def _history_db(env: dict) -> Path:
+    return Path(env["HOME"]) / ".local/state/coding_agent_standards/statusline/quota-history.db"
+
+
+def _query(env: dict, sql: str, params: tuple = ()) -> list[tuple]:
+    import sqlite3
+
+    with sqlite3.connect(_history_db(env)) as db:
+        return db.execute(sql, params).fetchall()
+
+
+def _first_fetch(env: dict, usage: dict, extra_env: dict | None = None) -> None:
+    """Run with no cache, so the script fetches in the foreground and records before it draws."""
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(usage))
+    _run_plain({**env, **(extra_env or {})})
+
+
+def test_a_fetch_records_a_sample_and_its_limits(env: dict) -> None:
+    """History is the only record of past quota. A field extracted from the wrong path, or a limit dropped, is lost
+    for good once its raw response is pruned. Expected values are copied from the fixture by hand. This cannot prove
+    the live endpoint keeps sending these paths."""
+    session = _keychain_session(env)
+    (Path(env["HOME"]) / ".claude.json").write_text(
+        json.dumps({"oauthAccount": {"accountUuid": ACCOUNT_A, "organizationUuid": ORG_A}})
+    )
+    before = int(time.time())
+    _first_fetch(session, HISTORY_USAGE)
+
+    rows = _query(
+        env,
+        "SELECT id, fetched_at, account_uuid, org_uuid, five_hour_pct, five_hour_resets_at, seven_day_pct, "
+        "seven_day_resets_at, extra_enabled, extra_used, extra_limit, extra_currency, raw FROM samples",
+    )
+    assert len(rows) == 1
+    sample_id, fetched_at, *fields, raw = rows[0]
+    assert before <= fetched_at <= int(time.time())
+    assert fields == [ACCOUNT_A, ORG_A, 15.1, 1797291599, None, None, 1, 3360.0, 20000.0, "USD"]
+    assert json.loads(raw) == HISTORY_USAGE
+
+    assert _query(env, "SELECT sample_id, kind, model, percent, resets_at, is_active FROM limits ORDER BY kind") == [
+        (sample_id, "session", None, 15.1, 1797291599, 1),
+        (sample_id, "weekly_scoped", "Fable", 4.1, 1797667199, 0),
+    ]
+    assert _query(env, "PRAGMA user_version") == [(1,)]
+
+
+def test_the_fixture_resets_match_their_epochs() -> None:
+    """The epochs above are written out by hand. This ties them to the fixture's timestamps."""
+    assert _epoch("2026-12-14T23:39:59.979473+00:00") == 1797291599
+    assert _epoch("2026-12-19T07:59:59.979661+00:00") == 1797667199
+
+
+def test_an_untrusted_account_records_null(env: dict) -> None:
+    """A row credited to the wrong account would corrupt its history. An untrusted account records none."""
+    _sign_in(env, ACCOUNT_A)
+    _first_fetch(env, HISTORY_USAGE)
+    assert _query(env, "SELECT account_uuid, org_uuid FROM samples") == [(None, None)]
+
+
+def test_an_error_body_records_nothing(env: dict) -> None:
+    _first_fetch(env, {"error": {"type": "rate_limit_error"}})
+    assert not _history_db(env).exists()
+
+
+def test_concurrent_fetches_all_record(env: dict, tmp_path: Path) -> None:
+    """Sessions fetch independently and share one database. A lost insert under contention is a silent gap. Each
+    process gets its own cache directory, so every one fetches at once."""
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(HISTORY_USAGE))
+    payload = json.dumps({"model": {"id": "claude-opus-5-5"}, "workspace": {"current_dir": env["HOME"]}})
+    procs = []
+    for i in range(8):
+        own_tmp = tmp_path / f"tmp{i}"
+        own_tmp.mkdir()
+        procs.append(
+            subprocess.Popen(
+                ["bash", str(SCRIPT)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                env={**env, "TMPDIR": str(own_tmp)},
+                text=True,
+            )
+        )
+    for proc in procs:
+        proc.communicate(payload, timeout=30)
+        assert proc.returncode == 0
+
+    assert _query(env, "SELECT count(*), count(DISTINCT id) FROM samples") == [(8, 8)]
+    assert _query(env, "SELECT count(*) FROM limits") == [(16,)]
+
+
+def _seed_history(env: dict, raw_age_days: float, last_prune_age_hours: float | None) -> None:
+    import sqlite3
+
+    _first_fetch(env, HISTORY_USAGE)
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    for path in cache_dir.iterdir():
+        path.unlink()
+
+    with sqlite3.connect(_history_db(env)) as db:
+        db.execute("UPDATE samples SET fetched_at = ?", (int(time.time() - raw_age_days * 86400),))
+        db.execute("DELETE FROM meta")
+        if last_prune_age_hours is not None:
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES ('last_prune', ?)",
+                (str(int(time.time() - last_prune_age_hours * 3600)),),
+            )
+
+
+@pytest.mark.parametrize(
+    "raw_age_days, last_prune_age_hours, kept",
+    [(91, None, False), (91, 25, False), (89, None, True), (91, 1, True)],
+)
+def test_raw_responses_are_pruned_after_90_days_once_a_day(
+    env: dict, raw_age_days: float, last_prune_age_hours: float | None, kept: bool
+) -> None:
+    """Raw responses are kept for 90 days and their fields forever. A prune that cleared the wrong rows would lose
+    recent evidence, and one that never ran would grow the database without bound. The second fetch prunes."""
+    _seed_history(env, raw_age_days, last_prune_age_hours)
+    _first_fetch(env, HISTORY_USAGE)
+
+    old = _query(env, "SELECT raw IS NOT NULL, five_hour_pct FROM samples ORDER BY id LIMIT 1")
+    assert old == [(int(kept), 15.1)]
+    assert _query(env, "SELECT count(*) FROM samples WHERE raw IS NOT NULL AND id > 1") == [(1,)]
+
+
+def test_a_newer_schema_is_left_alone(env: dict) -> None:
+    """A database a newer writer migrated may not match this writer's columns. Writing to it could corrupt rows that
+    writer owns."""
+    import sqlite3
+
+    _history_db(env).parent.mkdir(parents=True)
+    with sqlite3.connect(_history_db(env)) as db:
+        db.execute("PRAGMA user_version = 2")
+
+    _first_fetch(env, HISTORY_USAGE)
+    assert _query(env, "SELECT name FROM sqlite_master") == []
+    assert _query(env, "PRAGMA user_version") == [(2,)]
+
+
+def test_a_machine_without_sqlite3_draws_and_records_nothing(env: dict, tmp_path: Path) -> None:
+    """A minimal Linux box may lack the sqlite3 CLI. The line must draw as before. PATH is rebuilt from every tool on
+    it except sqlite3."""
+    bare = tmp_path / "bare-bin"
+    bare.mkdir()
+    for directory in env["PATH"].split(":"):
+        if not os.path.isdir(directory):
+            continue
+        for entry in os.listdir(directory):
+            source = Path(directory) / entry
+            target = bare / entry
+            if entry != "sqlite3" and not target.exists() and os.access(source, os.X_OK) and source.is_file():
+                target.symlink_to(source)
+
+    Path(env["FAKE_USAGE_FILE"]).write_text(json.dumps(HISTORY_USAGE))
+    assert _percents(_usage_tail({**env, "PATH": str(bare)})) == ["16", "4"]
+    assert not _history_db(env).exists()

@@ -10,8 +10,8 @@ ARG PANDOC_VERSION=3.8.2.1
 
 ENV UV_TOOL_BIN_DIR=/usr/local/bin
 
-# The hooks parse their input with jq.
-RUN apt-get update && apt-get install -y --no-install-recommends jq
+# The hooks parse their input with jq. The statusline records quota history with the sqlite3 CLI.
+RUN apt-get update && apt-get install -y --no-install-recommends jq sqlite3
 
 # test-python-floor runs under 3.9. Installing it here saves a download on every build.
 RUN uv python install 3.9

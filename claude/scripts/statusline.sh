@@ -3,6 +3,14 @@
 # Claude Code statusline
 # https://cdn.discordapp.com/attachments/688614514505285632/688615423012634664/unknown.sh
 #
+# Quota history (stored in ~/.local/state/coding_agent_standards/statusline/):
+#
+#   quota-history.db                    SQLite. One sample per successful usage fetch,
+#                                       and one row per limit it lists. Kept forever,
+#                                       with the raw response cleared after 90 days.
+#                                       Written by record_usage() only. Read it with
+#                                       quota_history.py.
+#
 # Cache files (stored in ${TMPDIR:-/tmp}/claude/):
 #
 #   statusline-usage-cache-<uuid>.json  Paid-account OAuth usage data (5hr/7day/extra quotas)
@@ -129,6 +137,9 @@ cache_file="${cache_dir}/statusline-usage-cache.json"
 attempt_file="${cache_dir}/statusline-usage-attempt"
 usage_lock="${cache_dir}/statusline-usage.lock"
 cache_max_age=120
+# Quota history, kept for analysis. See record_usage().
+history_dir="$HOME/.local/state/coding_agent_standards/statusline"
+history_db="${history_dir}/quota-history.db"
 # Keep the git segment at least min_age, so a busy turn does not rerun git on
 # every update. Refresh it after max_age even if the transcript is unchanged, to
 # catch edits made outside Claude.
@@ -380,19 +391,26 @@ get_oauth_token() {
     echo ""
 }
 
-# Print the account UUID the usage quota belongs to, or nothing when it cannot be trusted.
+# Print the account UUID the usage quota belongs to, then its organization UUID, on one line. Print nothing when the
+# account cannot be trusted. The organization is empty when the file lacks it.
 #
-# The ID comes from ~/.claude.json, which names the account behind the keychain token. A token from
+# The IDs come from ~/.claude.json, which names the account behind the keychain token. A token from
 # CLAUDE_CODE_OAUTH_TOKEN may belong to another account, and a custom CLAUDE_CONFIG_DIR may keep its own account file,
-# so neither borrows the ID. An ID that is not a plain UUID never reaches a file name.
+# so neither borrows the IDs. An ID that is not a plain UUID never reaches a file name or a query.
 usage_account_id() {
     [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$CLAUDE_CONFIG_DIR" ] || return 0
-    local id
-    id=$(jq -r '.oauthAccount.accountUuid // empty' "$HOME/.claude.json" 2>/dev/null)
+    local id org
+    # The separator is not whitespace, so an empty account stays empty instead of taking the organization's ID
+    IFS='|' read -r id org <<< "$(jq -r \
+        '[.oauthAccount.accountUuid // "", .oauthAccount.organizationUuid // ""] | map(tostring) | join("|")' \
+        "$HOME/.claude.json" 2>/dev/null)"
     case "$id" in
         "" | *[!0-9a-fA-F-]*) return 0 ;;
     esac
-    echo "$id"
+    case "$org" in
+        *[!0-9a-fA-F-]*) org="" ;;
+    esac
+    echo "$id $org"
 }
 
 # Prints nothing for an empty or null input. GNU date would read an empty string as today's midnight.
@@ -1153,6 +1171,100 @@ fi
 
 # --- Usage Data Fetch + Cache ---
 
+# Record a fetched usage response in the quota history database: one sample row, and one row per entry of its
+# `limits` list. Only the statusline writes the database. quota_history.py reads it.
+#
+# Schema version 1 is the only one this script writes. A database at a later version belongs to a newer writer, so it
+# is left alone. Every statement runs in one IMMEDIATE transaction, so concurrent sessions serialize, and the sample's
+# ID is the table's largest. The raw response is cleared after 90 days, checked at most once a day.
+#
+# A missing sqlite3 CLI records nothing. Every output goes nowhere, so recording never touches the line.
+record_usage() {
+    local response_file="$1"
+    command -v sqlite3 >/dev/null 2>&1 || return 0
+    mkdir -p "$history_dir" 2>/dev/null || return 0
+
+    local version
+    version=$(sqlite3 -cmd ".timeout 5000" "$history_db" "PRAGMA user_version;" 2>/dev/null) || return 0
+    [ "$version" = "0" ] || [ "$version" = "1" ] || return 0
+
+    local now raw account org
+    now=$(date +%s)
+    raw="'${response_file//\'/\'\'}'"
+    account=NULL
+    org=NULL
+    [ -n "$usage_account" ] && account="'$usage_account'"
+    [ -n "$usage_org" ] && org="'$usage_org'"
+
+    sqlite3 -cmd ".timeout 5000" "$history_db" >/dev/null 2>&1 <<SQL
+PRAGMA journal_mode = WAL;
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS samples (
+    id INTEGER PRIMARY KEY,
+    fetched_at INTEGER NOT NULL,
+    account_uuid TEXT,
+    org_uuid TEXT,
+    five_hour_pct REAL,
+    five_hour_resets_at INTEGER,
+    seven_day_pct REAL,
+    seven_day_resets_at INTEGER,
+    extra_enabled INTEGER,
+    extra_used REAL,
+    extra_limit REAL,
+    extra_currency TEXT,
+    raw TEXT
+);
+CREATE INDEX IF NOT EXISTS samples_by_account_time ON samples (account_uuid, fetched_at);
+CREATE TABLE IF NOT EXISTS limits (
+    sample_id INTEGER NOT NULL REFERENCES samples (id),
+    kind TEXT,
+    model TEXT,
+    percent REAL,
+    resets_at INTEGER,
+    is_active INTEGER
+);
+CREATE INDEX IF NOT EXISTS limits_by_sample ON limits (sample_id);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+PRAGMA user_version = 1;
+
+INSERT INTO samples (
+    fetched_at, account_uuid, org_uuid,
+    five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at,
+    extra_enabled, extra_used, extra_limit, extra_currency, raw
+)
+SELECT $now, $account, $org,
+    coalesce(json_extract(r, '$.five_hour.utilization_precise'), json_extract(r, '$.five_hour.utilization')),
+    CAST(strftime('%s', json_extract(r, '$.five_hour.resets_at')) AS INTEGER),
+    coalesce(json_extract(r, '$.seven_day.utilization_precise'), json_extract(r, '$.seven_day.utilization')),
+    CAST(strftime('%s', json_extract(r, '$.seven_day.resets_at')) AS INTEGER),
+    json_extract(r, '$.extra_usage.is_enabled'),
+    json_extract(r, '$.extra_usage.used_credits'),
+    json_extract(r, '$.extra_usage.monthly_limit'),
+    json_extract(r, '$.extra_usage.currency'),
+    r
+FROM (SELECT CAST(readfile($raw) AS TEXT) AS r) WHERE json_valid(r);
+
+INSERT INTO limits (sample_id, kind, model, percent, resets_at, is_active)
+SELECT (SELECT max(id) FROM samples),
+    json_extract(l.value, '$.kind'),
+    json_extract(l.value, '$.scope.model.display_name'),
+    coalesce(json_extract(l.value, '$.percent_precise'), json_extract(l.value, '$.percent')),
+    CAST(strftime('%s', json_extract(l.value, '$.resets_at')) AS INTEGER),
+    json_extract(l.value, '$.is_active')
+FROM (SELECT CAST(readfile($raw) AS TEXT) AS r) AS f, json_each(f.r, '$.limits') AS l
+WHERE json_valid(f.r) AND json_type(f.r, '$.limits') = 'array' AND l.type = 'object';
+
+UPDATE samples SET raw = NULL
+WHERE raw IS NOT NULL AND fetched_at < $now - 90 * 86400
+    AND coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_prune'), 0) < $now - 86400;
+INSERT INTO meta (key, value)
+SELECT 'last_prune', $now
+WHERE coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_prune'), 0) < $now - 86400
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+COMMIT;
+SQL
+}
+
 # Fetch the OAuth usage quota into the cache file. Reading the keychain and the
 # request can take up to 5s, so this runs in the background once a cache exists.
 fetch_usage() {
@@ -1173,6 +1285,7 @@ fetch_usage() {
     if [ -n "$response" ] &&
         echo "$response" | jq -e 'type == "object" and (has("five_hour") or has("seven_day"))' >/dev/null 2>&1; then
         echo "$response" > "${cache_file}.$$"
+        record_usage "${cache_file}.$$"
         mv -f "${cache_file}.$$" "$cache_file"
     fi
 }
@@ -1191,7 +1304,7 @@ if $is_bedrock; then
 else
     # Every session on the machine shares these files, so they are keyed by account. Unkeyed, a switch to another
     # account would draw the old account's quota, and the old account's attempt stamp would hold off the fetch.
-    usage_account=$(usage_account_id)
+    read -r usage_account usage_org <<< "$(usage_account_id)"
     if [ -n "$usage_account" ]; then
         cache_file="${cache_dir}/statusline-usage-cache-${usage_account}.json"
         attempt_file="${cache_dir}/statusline-usage-attempt-${usage_account}"

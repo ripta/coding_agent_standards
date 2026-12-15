@@ -105,7 +105,10 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   or `bug-sweep` run's progress above the prompt, and in a `/queue`, `/landing`, or `/sweep` pane
 - **Settings** (`settings/`) -- permission whitelist templates to copy into a project's `.claude/settings.local.json`,
   one per language ecosystem
-- **Scripts** (`scripts/`) -- standalone scripts not tied to a hook: the statusline; `memory.py`, which reports on
+- **Scripts** (`scripts/`) -- standalone scripts not tied to a hook. The statusline records each usage quota it
+  fetches in `~/.local/state/coding_agent_standards/statusline/quota-history.db`. `quota_history.py` reads that history
+  back: the quota at a past time, each 5-hour window's peak and burn rate, or a CSV export. The others are
+  `memory.py`, which reports on
   memory directories and rule-file churn for `memory-sweep`; `proposals.py`, which checks
   proposals and the queue, reports progress, and lists revisit hooks for the commands and skills; and `detect_era.py`,
   which reads a project's era from its markers and inventories what a migration to era 3 moves; `wiki.py`, which builds
