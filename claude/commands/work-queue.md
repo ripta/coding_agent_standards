@@ -43,9 +43,10 @@ run. It overrides these rules for this run only:
   milestone, and each round of review fixes, in the code repo and in the specs
   repo. This covers the session reports when they live in either repo, as
   section 4 describes.
-- The rule to confirm before moving on to a new milestone, in `plans.md` and
-  `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`. Do not pause between
-  milestones or between rows.
+- The limit, in `plans.md` and
+  `${CLAUDE_PLUGIN_ROOT}/rules/work-discipline.md`, that a run builds only the
+  milestones the user approved. Approving the plan approves every row's
+  milestones. Do not pause between milestones or between rows.
 - The rule to ask before deciding an ambiguity. Make the best guess the
   proposals and design documents support, and record it in the session
   report. This includes the rule in `/work-on` step 6 to ask the user to

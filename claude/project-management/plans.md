@@ -256,7 +256,8 @@ analysis instead:
 
 ## Working a Milestone
 
-- Confirm with the user before moving on to a new milestone
+- Once the user approves building a set of milestones, build them in order without stopping between them. Stop only
+  for a design question or a failing check. See `rules/work-discipline.md`
 - Queue rows and milestones are project management artifacts. Do not reference proposal or milestone IDs in code or
   comments
 - If the proposal defers a decision to a milestone, that milestone names the deferred questions it settles. See

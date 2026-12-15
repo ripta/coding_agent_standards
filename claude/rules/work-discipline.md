@@ -14,7 +14,8 @@
 ## During Implementation
 
 - Do not ignore compilation or build failures
-- Confirm with the user before moving on to a new milestone or task
+- Once the user approves building a set of milestones, build them in order without stopping between them. Stop only
+  for a design question or a failing check
 - Read and maintain the proposal's milestone status and As built block before and after every milestone
 
 ## Test Failures
