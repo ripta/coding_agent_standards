@@ -733,6 +733,66 @@ def test_finish_keeps_a_worktree_whose_submodule_holds_a_commit_only_a_local_ref
     assert_kept_for_local_work(world, worktree, "sub", "commits")
 
 
+def tag_a_commit_upstream(world: dict[str, Any], clone: Path, annotated: bool) -> str:
+    """Push a tag to the submodule's remote on a commit no remote branch reaches, and fetch it into `clone`."""
+    sub_work = world["sub_remote"].parent / "sub-work"
+    git(sub_work, "checkout", "-q", "--detach", "main")
+    tagged = commit(sub_work, "release.txt", "release\n", "release only")
+    git(sub_work, "tag", *(["-a", "-m", "release"] if annotated else []), "release")
+    git(sub_work, "push", "-q", "origin", "refs/tags/release")
+    git(clone, "fetch", "-q", "--tags", "origin")
+    return tagged
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+def test_finish_removes_a_worktree_whose_submodule_holds_only_a_tag_its_remote_has(make_world, annotated):
+    """Catches the guard counting a tag fetched from the remote as unpushed work.
+
+    Release tags often sit on commits no branch of the remote reaches. The remote still holds the
+    commit through the tag, so removing the clone loses nothing.
+    """
+    world = make_world(submodule="pushed")
+    worktree = merged_worktree(world)
+    tag_a_commit_upstream(world, worktree / "sub", annotated)
+    assert git(worktree / "sub", "branch", "-r", "--contains", "release") == ""
+
+    code, result = finish_one(world)
+    assert code == 0, result
+    assert not worktree.exists()
+
+
+def test_finish_keeps_a_worktree_whose_submodule_moved_a_tag_its_remote_has(make_world):
+    """Catches a guard that trusts a tag by its name, and deletes the commit a moved local tag holds."""
+    world = make_world(submodule="pushed")
+    worktree = merged_worktree(world)
+    clone = worktree / "sub"
+    tag_a_commit_upstream(world, clone, annotated=False)
+    pointer = git(clone, "rev-parse", "HEAD")
+    commit(clone, "lib.txt", "local\n", "local only")
+    git(clone, "tag", "-f", "release")
+    git(clone, "checkout", "-q", "--detach", pointer)
+
+    assert_kept_for_local_work(world, worktree, "sub", "commits")
+
+
+def test_finish_keeps_a_worktree_whose_submodule_tag_it_cannot_check_against_the_remote(make_world):
+    """Catches a guard that passes a tag when the remote cannot answer, and deletes a commit only it holds.
+
+    The stop names the remote that could not be read, so the user knows why a fetched tag counts.
+    """
+    world = make_world(submodule="pushed")
+    worktree = merged_worktree(world)
+    clone = worktree / "sub"
+    tag_a_commit_upstream(world, clone, annotated=False)
+    git(clone, "remote", "set-url", "origin", str(world["sub_remote"].parent / "gone.git"))
+
+    assert_kept_for_local_work(world, worktree, "sub", "commits")
+    _, result = finish_one(world)
+    [found] = result["work"]
+    assert [u["remote"] for u in found["unverified_remotes"]] == ["origin"]
+    assert "could not be read" in result["message"]
+
+
 def test_finish_keeps_a_worktree_whose_deinitialized_submodule_still_holds_a_stash(make_world):
     """Catches a guard that walks only the submodules git lists, and misses a clone left behind.
 

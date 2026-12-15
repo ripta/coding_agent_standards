@@ -133,9 +133,11 @@ not follow such a link.
     them only in the repo they run in
   - Second, every submodule clone in the worktree's git directory has an empty `git stash list`. Also,
     `git log --exclude=refs/stash --all --not --remotes` prints nothing there. That lists each commit that a branch, a
-    tag, a note, another local ref, or HEAD reaches and no remote-tracking branch does. The walk includes nested
-    submodules and any clone a `git submodule deinit` left behind. The status cannot see a stash or a commit that only a
-    clone holds
+    tag, a note, another local ref, or HEAD reaches and no remote-tracking branch does. A commit that a tag reaches is
+    still on the remote when `git ls-remote --tags` shows the remote holding that tag at the same object. Fetched
+    release tags often sit on such commits. When the remote cannot be read, the tag counts as local. The walk includes
+    nested submodules and any clone a `git submodule deinit` left behind. The status cannot see a stash or a commit that
+    only a clone holds
   - When either check fails, stop and name each stash and commit that the removal would delete. A commit that only a
     reflog still names is not caught, as with any worktree removal
 - Landing stops when a bumped submodule commit is not reachable on that submodule's remote. It also stops when the

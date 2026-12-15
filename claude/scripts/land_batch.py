@@ -55,9 +55,12 @@ the user's `status.showUntrackedFiles`, `diff.ignoreSubmodules`, and `submodule.
 cannot hide a change. `worktree-not-clean` lists what stopped it. Then every submodule clone in the
 worktree's git directory, nested ones too, must have an empty `git stash list` and no commit that
 `git log --exclude=refs/stash --all --not --remotes` prints. That is every commit that a branch, a
-tag, a note, any other local ref, or HEAD reaches and no remote-tracking branch does.
-`worktree-holds-local-work` lists each clone with its stashes and commits. A commit that only a
-reflog still names is not caught, as with a plain removal.
+tag, a note, any other local ref, or HEAD reaches and no remote-tracking branch does. A tag the
+clone's remote also advertises, under the same name and object, counts as pushed, so fetched
+release tags do not stop it. `worktree-holds-local-work` lists each clone with its stashes and
+commits. It also lists, as `unverified_remotes`, each remote that `git ls-remote` could not read,
+whose tags then still count. A commit that only a reflog still names is not caught, as with a
+plain removal.
 
 A checks file is a JSON object that maps a batch name to a list of checks, each
 `{"cwd": "<directory inside the worktree>", "command": "<command>"}`. `cwd` defaults to `.`. `open`
@@ -256,8 +259,8 @@ def ready(run: dict[str, Any]) -> list[str]:
 # -- commands ----------------------------------------------------------------------------------
 
 
-def git(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+def git(args: list[str], cwd: Path, check: bool = True, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, input=stdin)
     if check and result.returncode != 0:
         raise CommandFailed(f"git {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
     return result
@@ -425,24 +428,75 @@ def clone_label(clone: Path, modules: Path, worktree: Path) -> str:
     return clone.relative_to(modules).as_posix()
 
 
+def remote_tags(clone: Path, worktree: Path) -> tuple[set[tuple[str, str]], list[dict[str, str]]]:
+    """Return the tags each remote of `clone` advertises, and the remotes that could not be read.
+
+    A tag is a pair of its ref name and the object it names, unpeeled. A local tag matches only
+    when both agree, so a tag moved or made locally never matches.
+    """
+    held: set[tuple[str, str]] = set()
+    unread = []
+    for remote in out(["--git-dir", str(clone), "remote"], worktree).splitlines():
+        result = git(["--git-dir", str(clone), "ls-remote", "--tags", remote], worktree, check=False)
+        error = error_of(result)
+        if error is not None:
+            unread.append({"remote": remote, "error": error})
+            continue
+        for line in result.stdout.splitlines():
+            sha, _, ref = line.partition("\t")
+            if not ref.endswith("^{}"):
+                held.add((ref, sha))
+    return held, unread
+
+
+def unpushed_commits(clone: Path, worktree: Path, pushed: list[str]) -> list[str]:
+    """List the commits a local ref or HEAD reaches, and neither the remotes nor `pushed` do.
+
+    `pushed` goes on stdin as `^<sha>` lines. A command line of every tag a large repository holds
+    can pass the argument limit. The `--not` before `--stdin` does not reach those lines.
+    """
+    result = git(["--git-dir", str(clone), "log", "--exclude=refs/stash", "--all", "--not", "--remotes", "--stdin",
+                  "--format=%h %s"], worktree, stdin="".join(f"^{sha}\n" for sha in pushed))
+    return result.stdout.splitlines()
+
+
 def local_work(worktree: Path, git_dir: Path) -> list[dict[str, Any]]:
     """List the stashes and unpushed commits that only the worktree's submodule clones hold.
 
     The walk covers every clone in the git directory, not the submodules git lists. A deinitialized
     submodule leaves its clone behind, and removing the worktree deletes it. An unpushed commit is
-    one that any local ref or HEAD reaches and no remote-tracking branch does. That covers
-    branches, tags, notes, and every other ref outside `refs/remotes`. The stash ref is left out
-    because `stash list` already reports each stash. Counting its commits too would list every
-    stash twice, once as a stash and once as two commits.
+    one that any local ref or HEAD reaches and no remote holds. That covers branches, tags, notes,
+    and every other ref outside `refs/remotes`. The stash ref is left out because `stash list`
+    already reports each stash. Counting its commits too would list every stash twice, once as a
+    stash and once as two commits.
+
+    A remote holds a commit that a remote-tracking branch reaches, or that a tag reaches which the
+    remote advertises under the same name and object. Fetched release tags often sit on commits no
+    branch reaches. Asking the remote costs a round trip, so it runs only for a clone that would
+    otherwise report commits. A remote that cannot be read leaves its tags counted, and the clone's
+    entry names it in `unverified_remotes`.
     """
     modules = git_dir / "modules"
     work = []
     for clone in submodule_clones(modules):
         stashes = out(["--git-dir", str(clone), "stash", "list"], worktree).splitlines()
-        commits = out(["--git-dir", str(clone), "log", "--exclude=refs/stash", "--all", "--not", "--remotes",
-                       "--format=%h %s"], worktree).splitlines()
+        commits = unpushed_commits(clone, worktree, [])
+
+        unread: list[dict[str, str]] = []
+        if commits:
+            held, unread = remote_tags(clone, worktree)
+            tags = out(["--git-dir", str(clone), "for-each-ref", "--format=%(refname) %(objectname)", "refs/tags"],
+                       worktree).splitlines()
+            pushed = [sha for ref, _, sha in (line.partition(" ") for line in tags) if (ref, sha) in held]
+            if pushed:
+                commits = unpushed_commits(clone, worktree, pushed)
+
         if stashes or commits:
-            work.append({"submodule": clone_label(clone, modules, worktree), "stashes": stashes, "commits": commits})
+            entry: dict[str, Any] = {"submodule": clone_label(clone, modules, worktree), "stashes": stashes,
+                                     "commits": commits}
+            if commits and unread:
+                entry["unverified_remotes"] = unread
+            work.append(entry)
     return work
 
 
@@ -485,7 +539,10 @@ def remove_worktree(root: Path, worktree: Path) -> None:
     work = local_work(worktree, git_dir)
     if work:
         where = "; ".join(f"{w['submodule']} holds {len(w['stashes'])} stash(es) and {len(w['commits'])} commit(s) "
-                          "no remote has" for w in work)
+                          "no remote has"
+                          + "".join(f", and remote {u['remote']} could not be read to check its tags"
+                                    for u in w.get("unverified_remotes", []))
+                          for w in work)
         raise Stop("worktree-holds-local-work", worktree=str(worktree), work=work,
                    message=f"removing the worktree would delete work only its submodules hold: {where}. "
                            "Push the commits and apply or drop the stashes, then re-run the command")

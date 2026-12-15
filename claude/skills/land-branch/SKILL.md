@@ -313,8 +313,10 @@ Act on each `stop` by its name:
 - `worktree-not-clean` comes from `finish`, which refuses to remove a worktree that holds uncommitted work in it or in a
   submodule. Show the user the listed paths, and ask what to do with them. Re-run `finish` once they are settled
 - `worktree-holds-local-work` comes from `finish`, which refuses to remove a worktree whose submodule clones hold a
-  stash or a commit that no remote has. A branch, a tag, a note, or any other local ref can hold the commit.
-  `git status` is clean, so only this stop shows it. Its `work` lists each clone with its `stashes` and `commits`. Show
+  stash or a commit that no remote has. A branch, a tag, a note, or any other local ref can hold the commit. A tag the
+  remote holds at the same object does not count. `git status` is clean, so only this stop shows it. Its `work` lists
+  each clone with its `stashes` and `commits`. A clone's `unverified_remotes` names each remote that could not be read,
+  so its tags still count. Retry once the remote is reachable. Show
   the user each one, and ask what to do with it. Pushing the commits and applying or dropping the stashes are the
   user's calls. Re-run `finish` once they are settled
 - `checks-failed` names required checks that failed. Fix them as above. `merge` runs again on the next `checks-done`
