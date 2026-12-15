@@ -21,6 +21,7 @@ allow:
   - prefix: [node, claude/skills/architecture-exploration/workflow.test.mjs]
   - prefix: [pandoc]
   - prefix: [pnpm]
+  - prefix: [podman, run]
   - prefix: [python3]
   - prefix: [rumdl]
   - prefix: [security, list-keychains]
