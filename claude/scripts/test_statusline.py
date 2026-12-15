@@ -519,3 +519,54 @@ def test_the_git_segment_shortens_to_its_branch(env: dict) -> None:
         rf"Opus │ proj │ topic │ prod-core │ ████░ 86% │ ● 59m │ {CLOCK} │ █░░░░ 24% {FIVE_HOUR} │ █░░░░ 33% {WEEKLY}",
         _fit_at(env, 98),
     )
+
+
+BEDROCK_ARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456"
+
+
+@pytest.mark.parametrize(
+    "cache_name, fresh_value",
+    [
+        ("bedrock-profile-abc123def456.txt", "New Profile"),
+        ("bedrock-model-abc123def456.txt", "anthropic.claude-new-model"),
+    ],
+)
+def test_bedrock_name_caches_are_replaced_not_rewritten(env: dict, cache_name: str, fresh_value: str) -> None:
+    """Another session may read a Bedrock name cache while this one refreshes it. Writing the file in place
+    truncates it first, and the truncation makes its mtime fresh, so that reader takes an empty name as a cache
+    hit. A refresh must instead rename a finished file over the cache.
+
+    A second hard link to the stale cache tells the two apart without racing: a rename leaves the link holding the
+    old name, and an in-place write changes it. The test cannot prove the reader's timing, only how the file is
+    replaced."""
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "aws",
+        'case "$*" in\n'
+        '    *inferenceProfileName*) echo "New Profile" ;;\n'
+        '    *modelArn*) echo "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-new-model" ;;\n'
+        "    *) exit 1 ;;\n"
+        "esac\n",
+    )
+
+    cache_dir = Path(env["TMPDIR"]) / "claude"
+    cache_dir.mkdir()
+    cache = cache_dir / cache_name
+    cache.write_text("old value\n")
+    stale = time.time() - 7200
+    os.utime(cache, (stale, stale))
+    link = cache_dir / "link-to-stale-cache"
+    os.link(cache, link)
+
+    subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps({"model": {"id": BEDROCK_ARN}, "workspace": {"current_dir": env["HOME"]}}),
+        capture_output=True,
+        text=True,
+        env={**env, "AWS_REGION": "us-east-1"},
+        timeout=30,
+        check=True,
+    )
+
+    assert cache.read_text() == f"{fresh_value}\n"
+    assert link.read_text() == "old value\n"

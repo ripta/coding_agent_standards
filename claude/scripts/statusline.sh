@@ -28,6 +28,8 @@
 #
 #   bedrock-profile-<id>.txt            Bedrock inference profile → display name
 #                                       TTL: 1 hour. Used by resolve_bedrock_arn().
+#                                       Replaced by rename, like every cache here,
+#                                       so a reader never sees it half-written.
 #
 #   bedrock-model-<id>.txt              Bedrock inference profile → foundation model ID
 #                                       TTL: 1 hour. Used for price table lookup.
@@ -433,7 +435,10 @@ resolve_bedrock_arn() {
                 --query 'inferenceProfileName' \
                 --output text 2>/dev/null)
             if [ -n "$profile_name" ] && [ "$profile_name" != "None" ]; then
-                echo "$profile_name" > "$profile_cache"
+                # Rename a finished file over the cache. An in-place write would show a concurrent reader an empty
+                # file with a fresh mtime, which it takes as a cache hit.
+                echo "$profile_name" > "${profile_cache}.$$"
+                mv -f "${profile_cache}.$$" "$profile_cache"
                 echo "$profile_name"
                 return 0
             fi
@@ -563,7 +568,9 @@ get_bedrock_foundation_model() {
             local fm_id
             fm_id=$(echo "$foundation_model" | cut -d/ -f2)
             if [ -n "$fm_id" ]; then
-                echo "$fm_id" > "$model_cache"
+                # Replaced by rename, like the profile cache
+                echo "$fm_id" > "${model_cache}.$$"
+                mv -f "${model_cache}.$$" "$model_cache"
                 echo "$fm_id"
                 return 0
             fi
