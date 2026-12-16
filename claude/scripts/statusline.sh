@@ -681,6 +681,13 @@ bedrock_dimension_of() {
     esac
 }
 
+# The account an ARN names, or nothing. Foundation-model ARNs and bare IDs name none.
+bedrock_arn_account_of() {
+    case "$1" in
+        arn:aws:bedrock:*) echo "$1" | cut -d: -f5 ;;
+    esac
+}
+
 bedrock_foundation_of() {
     case "$1" in
         arn:aws:bedrock:*) get_bedrock_foundation_model "$1" ;;
@@ -780,6 +787,10 @@ SQL
 # A later fetch of the same hour replaces its row, so an hour CloudWatch was still filling in ends up complete. Only
 # the statusline writes the database. quota_history.py reads it.
 #
+# A row is credited to the caller's account, since that is whose CloudWatch the numbers came from. arn_account keeps
+# the account the model's ARN names. When the two differ, the numbers may not describe the session's usage: AWS does
+# not document which account receives the metrics when one account invokes another's profile.
+#
 # The series table remembers, per model, the hour it has been fetched through, and whether a fetch ever reached the
 # retention limit. A fetch extends that mark only when it started at or before it. A short fetch after a long gap
 # leaves the mark alone, so the next backfilling fetch still covers the gap.
@@ -809,6 +820,7 @@ CREATE TABLE IF NOT EXISTS hours (
     model_id TEXT NOT NULL,
     hour_start INTEGER NOT NULL,
     foundation_model TEXT,
+    arn_account TEXT,
     input_tokens INTEGER NOT NULL,
     output_tokens INTEGER NOT NULL,
     cache_read_tokens INTEGER NOT NULL,
@@ -832,13 +844,13 @@ CREATE TABLE IF NOT EXISTS series (
 PRAGMA user_version = 1;
 
 INSERT INTO hours (
-    aws_account, region, model_id, hour_start, foundation_model,
+    aws_account, region, model_id, hour_start, foundation_model, arn_account,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
     input_price, output_price, cache_read_price, cache_write_price, price_is_floor, recorded_at
 )
 SELECT '$account',
     json_extract(h.value, '$.region'), json_extract(h.value, '$.model_id'), json_extract(h.value, '$.hour_start'),
-    json_extract(h.value, '$.foundation_model'),
+    json_extract(h.value, '$.foundation_model'), json_extract(h.value, '$.arn_account'),
     json_extract(h.value, '$.input_tokens'), json_extract(h.value, '$.output_tokens'),
     json_extract(h.value, '$.cache_read_tokens'), json_extract(h.value, '$.cache_write_tokens'),
     json_extract(h.value, '$.input_price'), json_extract(h.value, '$.output_price'),
@@ -848,6 +860,7 @@ FROM (SELECT CAST(readfile($raw) AS TEXT) AS r) AS f, json_each(f.r, '$.hours') 
 WHERE json_valid(f.r)
 ON CONFLICT (aws_account, region, model_id, hour_start) DO UPDATE SET
     foundation_model = excluded.foundation_model,
+    arn_account = excluded.arn_account,
     input_tokens = excluded.input_tokens,
     output_tokens = excluded.output_tokens,
     cache_read_tokens = excluded.cache_read_tokens,
@@ -918,7 +931,7 @@ fetch_bedrock_usage() {
             prices="$BEDROCK_INPUT_PRICE_PER_MTOK $BEDROCK_OUTPUT_PRICE_PER_MTOK"
         fi
         models_tsv+="${i}"$'\t'"${m}"$'\t'"$(bedrock_region_of "$m")"$'\t'"$(bedrock_dimension_of "$m")"
-        models_tsv+=$'\t'"${fm}"$'\t'"${prices}"$'\t'"${floor}"$'\n'
+        models_tsv+=$'\t'"${fm}"$'\t'"${prices}"$'\t'"${floor}"$'\t'"$(bedrock_arn_account_of "$m")"$'\n'
         i=$(( i + 1 ))
     done
 
@@ -928,7 +941,8 @@ fetch_bedrock_usage() {
          | {idx: .[0], id: .[1], region: .[2], dimension: .[3],
             foundation_model: (if .[4] == "" then null else .[4] end),
             price: (if .[5] == "" then null else (.[5] | split(" ") | map(tonumber)) end),
-            price_is_floor: (.[6] == "true")}]') || return 1
+            price_is_floor: (.[6] == "true"),
+            arn_account: (if (.[7] // "") == "" then null else .[7] end)}]') || return 1
 
     # The history needs the account the calls read. Without one, or without sqlite3, nothing is recorded and the
     # fetch keeps its usual range.
@@ -994,6 +1008,7 @@ fetch_bedrock_usage() {
                         as $t ({}; .[$t[1]][$t[0]] = $t[2])
                     | to_entries[]
                     | {region: $m.region, model_id: $m.dimension, foundation_model: $m.foundation_model,
+                       arn_account: $m.arn_account,
                        hour_start: (.key | tonumber),
                        input_tokens: (.value.in // 0 | floor), output_tokens: (.value.out // 0 | floor),
                        cache_read_tokens: (.value.cr // 0 | floor), cache_write_tokens: (.value.cw // 0 | floor),

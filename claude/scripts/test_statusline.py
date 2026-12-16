@@ -1251,3 +1251,31 @@ def test_a_newer_bedrock_schema_is_left_alone(env: dict, tmp_path: Path) -> None
 
     assert _bedrock_query(env, "SELECT name FROM sqlite_master") == []
     assert _bedrock_query(env, "PRAGMA user_version") == [(2,)]
+
+
+@pytest.mark.parametrize("caller", [BEDROCK_ACCOUNT, "210987654321"])
+def test_a_row_keeps_the_account_its_arn_names(env: dict, tmp_path: Path, caller: str) -> None:
+    """CloudWatch is read with the caller's credentials, so the row is the caller's. When the ARN names another
+    account, the numbers may not be the session's usage. Dropping the ARN's account would leave no way to tell."""
+    session = _bedrock_env(env, tmp_path, account=caller)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+
+    _run_bedrock(session)
+
+    assert _bedrock_query(env, "SELECT aws_account, arn_account FROM hours") == [(caller, BEDROCK_ACCOUNT)]
+
+
+def test_a_foundation_model_arn_names_no_account(env: dict, tmp_path: Path) -> None:
+    session = _bedrock_env(env, tmp_path)
+    arn = "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5"
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+
+    subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps({"model": {"id": arn}, "workspace": {"current_dir": env["HOME"]}}),
+        capture_output=True, text=True, env=session, timeout=30, check=True,
+    )
+
+    assert _bedrock_query(env, "SELECT aws_account, model_id, arn_account FROM hours") == [
+        (BEDROCK_ACCOUNT, "anthropic.claude-opus-5-5", None)
+    ]

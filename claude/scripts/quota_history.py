@@ -17,7 +17,9 @@ for the whole AWS account.
 `daily` covers both kinds of account in one table, one row per local day per account, with a type column. A
 subscription row shows the extra-usage credits spent that day and the peak 5-hour and 7-day utilization sampled. A
 Bedrock row shows its token counts and estimated cost, priced at the rates in effect when each hour was recorded. A
-spend that ends in `+` is a lower bound: some tokens had no price, or only the cheapest tier's. `--by-model` splits
+spend that ends in `+` is a lower bound: some tokens had no price, or only the cheapest tier's. A Bedrock row whose
+note names an `arn account` counted hours for a model whose ARN named a different account than the one CloudWatch was
+read from, so those numbers may not be the session's usage. `--by-model` splits
 each Bedrock row by model. `--type` limits the table to one kind. A database that does not exist yet is skipped,
 unless `--type` asks for it.
 
@@ -229,6 +231,7 @@ def daily_row(day: str, kind: str, account: str | None) -> dict[str, Any]:
         "five_hour_peak_pct": None,
         "seven_day_peak_pct": None,
         "samples": None,
+        "arn_accounts": None,
     }
 
 
@@ -278,7 +281,10 @@ def subscription_daily(db: sqlite3.Connection, account: str | None) -> list[dict
 
 
 def bedrock_daily(db: sqlite3.Connection, account: str | None, by_model: bool) -> list[dict[str, Any]]:
-    """One row per AWS account per local day, or per model too. Each hour is priced at the rates stored with it."""
+    """One row per AWS account per local day, or per model too. Each hour is priced at the rates stored with it.
+
+    `arn_accounts` lists every other account a counted hour's model ARN named. Those hours came from the caller's
+    CloudWatch, which may not hold the session's usage."""
     where, params = "1 = 1", ()
     if account == "none":
         return []
@@ -286,8 +292,8 @@ def bedrock_daily(db: sqlite3.Connection, account: str | None, by_model: bool) -
         where, params = "aws_account = ?", (account,)
 
     rows: dict[tuple, dict[str, Any]] = {}
-    for (acct, region, model_id, foundation, hour, tin, tout, tcr, tcw, pin, pout, pcr, pcw, floor) in db.execute(
-        "SELECT aws_account, region, model_id, foundation_model, hour_start, input_tokens, output_tokens, "
+    for (acct, region, model_id, foundation, arn_acct, hour, tin, tout, tcr, tcw, pin, pout, pcr, pcw, floor) in db.execute(
+        "SELECT aws_account, region, model_id, foundation_model, arn_account, hour_start, input_tokens, output_tokens, "
         "cache_read_tokens, cache_write_tokens, input_price, output_price, cache_read_price, cache_write_price, "
         f"price_is_floor FROM hours WHERE {where} ORDER BY hour_start",
         params,
@@ -297,9 +303,13 @@ def bedrock_daily(db: sqlite3.Connection, account: str | None, by_model: bool) -
         row = rows.get(key)
         if row is None:
             row = rows[key] = daily_row(day, "bedrock", acct)
-            row.update(currency="USD", input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0)
+            row.update(currency="USD", input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0,
+                       arn_accounts=[])
             if by_model:
                 row.update(region=region, model_id=model_id, foundation_model=foundation)
+
+        if arn_acct is not None and arn_acct != acct and arn_acct not in row["arn_accounts"]:
+            row["arn_accounts"] = sorted([*row["arn_accounts"], arn_acct])
 
         row["input_tokens"] += tin
         row["output_tokens"] += tout
@@ -365,7 +375,7 @@ def print_daily(rows: list[dict[str, Any]], by_model: bool) -> None:
     header = ["date", "type", "account"]
     if by_model:
         header.append("model")
-    header += ["spend", "input", "output", "cache_read", "cache_write", "5h_peak%", "7d_peak%"]
+    header += ["spend", "input", "output", "cache_read", "cache_write", "5h_peak%", "7d_peak%", "note"]
 
     table = [header]
     for row in rows:
@@ -380,14 +390,17 @@ def print_daily(rows: list[dict[str, Any]], by_model: bool) -> None:
             number(row["cache_write_tokens"]),
             pct(row["five_hour_peak_pct"]),
             pct(row["seven_day_peak_pct"]),
+            ", ".join(f"arn account {a}" for a in row["arn_accounts"] or []),
         ]
         table.append(line)
 
     text_columns = 4 if by_model else 3
+    note = len(header) - 1
     widths = [max(len(line[i]) for line in table) for i in range(len(header))]
     for line in table:
         cells = [
-            cell.ljust(widths[i]) if i < text_columns else cell.rjust(widths[i]) for i, cell in enumerate(line)
+            cell.ljust(widths[i]) if i < text_columns or i == note else cell.rjust(widths[i])
+            for i, cell in enumerate(line)
         ]
         print("  ".join(cells).rstrip())
 

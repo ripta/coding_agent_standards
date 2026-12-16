@@ -244,15 +244,16 @@ def bedrock_db(tmp_path: Path) -> Path:
 
 
 def _hour(path: Path, hour: int, tokens: tuple[int, int, int, int], prices: tuple | None = (4.0, 20.0, 0.2, 5.0),
-          model: str = "abc123def456", floor: bool = False, account: str = AWS_ACCOUNT) -> None:
+          model: str = "abc123def456", floor: bool = False, account: str = AWS_ACCOUNT,
+          arn_account: str | None = AWS_ACCOUNT) -> None:
     prices = prices or (None, None, None, None)
     with sqlite3.connect(path) as conn:
         conn.execute(
-            "INSERT INTO hours (aws_account, region, model_id, hour_start, foundation_model, input_tokens, "
-            "output_tokens, cache_read_tokens, cache_write_tokens, input_price, output_price, cache_read_price, "
-            "cache_write_price, price_is_floor, recorded_at) VALUES (?, 'us-east-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-            "?, 0)",
-            (account, model, hour, f"fm-{model}", *tokens, *prices, int(floor)),
+            "INSERT INTO hours (aws_account, region, model_id, hour_start, foundation_model, arn_account, "
+            "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, input_price, output_price, "
+            "cache_read_price, cache_write_price, price_is_floor, recorded_at) "
+            "VALUES (?, 'us-east-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            (account, model, hour, f"fm-{model}", arn_account, *tokens, *prices, int(floor)),
         )
 
 
@@ -318,7 +319,7 @@ def test_daily_shows_both_kinds_of_account_in_one_table(db: Path, bedrock_db: Pa
     assert code == 0
     lines = out.splitlines()
     assert lines[0].split() == ["date", "type", "account", "spend", "input", "output", "cache_read", "cache_write",
-                                "5h_peak%", "7d_peak%"]
+                                "5h_peak%", "7d_peak%", "note"]
     assert "5.00+ USD" in lines[1] and "subscription" in lines[1]
     assert "6.00 USD" in lines[2] and "1,000,000" in lines[2]
 
@@ -381,3 +382,23 @@ def test_daily_refuses_a_newer_bedrock_schema(db: Path, bedrock_db: Path) -> Non
     code, _, err = _daily(db, bedrock_db)
     assert code == 1
     assert "schema version 2" in err
+
+
+def test_daily_notes_hours_whose_arn_named_another_account(db: Path, bedrock_db: Path, utc: None) -> None:
+    """Those hours came from the caller's CloudWatch, which may not hold the session's usage. A day that mixes them
+    with matched hours must still say so, or its total reads as trustworthy. An ARN with no account is no mismatch."""
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0), model="mine")
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0), model="theirs", arn_account="210987654321")
+    _hour(bedrock_db, T0 + DAY, (1_000_000, 0, 0, 0), model="bare", arn_account=None)
+
+    rows = _daily_json(db, bedrock_db, "--type", "bedrock")
+    assert [(r["date"], r["arn_accounts"]) for r in rows] == [("2026-12-14", ["210987654321"]), ("2026-12-15", [])]
+    assert [r["arn_accounts"] for r in _daily_json(db, bedrock_db, "--type", "bedrock", "--by-model")] == [
+        [], ["210987654321"], []
+    ]
+
+    code, out, _ = _daily(db, bedrock_db, "--type", "bedrock")
+    assert code == 0
+    lines = out.splitlines()
+    assert lines[1].endswith("arn account 210987654321")
+    assert "arn account" not in lines[2]
