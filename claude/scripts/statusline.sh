@@ -11,6 +11,12 @@
 #                                       Written by record_usage() only. Read it with
 #                                       quota_history.py.
 #
+#   bedrock-history.db                  SQLite. Token counts per AWS account, region,
+#                                       model, and hour, from CloudWatch, with the
+#                                       prices in effect when recorded. Kept forever.
+#                                       Written by record_bedrock_hours() only. Read
+#                                       it with quota_history.py.
+#
 # Cache files (stored in ${TMPDIR:-/tmp}/claude/):
 #
 #   statusline-usage-cache-<uuid>.json  Paid-account OAuth usage data (5hr/7day/extra quotas)
@@ -140,6 +146,10 @@ cache_max_age=120
 # Quota history, kept for analysis. See record_usage().
 history_dir="$HOME/.local/state/coding_agent_standards/statusline"
 history_db="${history_dir}/quota-history.db"
+# Bedrock hourly history, kept for analysis. See record_bedrock_hours(). CloudWatch keeps hourly data for 455 days, so
+# a backfill reaches no further.
+bedrock_history_db="${history_dir}/bedrock-history.db"
+bedrock_backfill_seconds=$(( 455 * 86400 ))
 # Keep the git segment at least min_age, so a busy turn does not rerun git on
 # every update. Refresh it after max_age even if the transcript is unchanged, to
 # catch edits made outside Claude.
@@ -721,6 +731,146 @@ bedrock_model_set() {
     done | sort -u
 }
 
+epoch_to_utc_iso() {
+    date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null
+}
+
+# Print the AWS account the CloudWatch calls read, or nothing when it cannot be told. CloudWatch metrics belong to the
+# caller's account, so that is the account a history row is credited to.
+bedrock_caller_account() {
+    local account
+    account=$(run_with_timeout 10 aws sts get-caller-identity --query Account --output text 2>/dev/null)
+    [[ "$account" =~ ^[0-9]{12}$ ]] && echo "$account"
+}
+
+# Print the hour a backfilling fetch should start from, as epoch seconds. That is the earliest hour any of the models
+# has not been fetched through, and never before CloudWatch's hourly retention. A model never fetched that far back
+# starts at the retention limit. Prints nothing when the database belongs to a newer writer, since nothing would be
+# recorded.
+bedrock_history_start() {
+    local account="$1" models_json="$2" now="$3"
+    local floor=$(( (now - bedrock_backfill_seconds) / 3600 * 3600 ))
+    if [ ! -f "$bedrock_history_db" ]; then
+        echo "$floor"
+        return 0
+    fi
+
+    local version
+    version=$(sqlite3 -cmd ".timeout 5000" "$bedrock_history_db" "PRAGMA user_version;" 2>/dev/null) || return 0
+    [ "$version" = "0" ] || [ "$version" = "1" ] || return 0
+
+    local keys from
+    keys=$(echo "$models_json" | jq -r --arg q "'" '
+        def lit: $q + gsub($q; $q + $q) + $q;
+        map("(" + (.region | lit) + ", " + (.dimension | lit) + ")") | join(", ")')
+    [ -n "$keys" ] || return 0
+
+    from=$(sqlite3 -cmd ".timeout 5000" "$bedrock_history_db" 2>/dev/null <<SQL
+WITH k (region, model_id) AS (VALUES $keys)
+SELECT max($floor, min(coalesce((
+    SELECT s.fetched_through FROM series s
+    WHERE s.aws_account = '$account' AND s.region = k.region AND s.model_id = k.model_id AND s.backfilled = 1
+), $floor))) FROM k;
+SQL
+)
+    echo "${from:-$floor}"
+}
+
+# Record a fetch's hourly token counts in the Bedrock history database, one row per account, region, model, and hour.
+# A later fetch of the same hour replaces its row, so an hour CloudWatch was still filling in ends up complete. Only
+# the statusline writes the database. quota_history.py reads it.
+#
+# The series table remembers, per model, the hour it has been fetched through, and whether a fetch ever reached the
+# retention limit. A fetch extends that mark only when it started at or before it. A short fetch after a long gap
+# leaves the mark alone, so the next backfilling fetch still covers the gap.
+#
+# Schema version 1 is the only one this script writes, and a later version is left alone, like record_usage(). A
+# missing sqlite3 CLI records nothing.
+record_bedrock_hours() {
+    local account="$1" rows_file="$2" fetch_start="$3" through="$4" backfilled="$5"
+    command -v sqlite3 >/dev/null 2>&1 || return 0
+    mkdir -p "$history_dir" 2>/dev/null || return 0
+
+    local version
+    version=$(sqlite3 -cmd ".timeout 5000" "$bedrock_history_db" "PRAGMA user_version;" 2>/dev/null) || return 0
+    [ "$version" = "0" ] || [ "$version" = "1" ] || return 0
+
+    local now raw
+    now=$(date +%s)
+    raw="'${rows_file//\'/\'\'}'"
+
+    # An INSERT from a SELECT needs a WHERE before ON CONFLICT, or SQLite reads the ON as a join condition
+    sqlite3 -cmd ".timeout 5000" "$bedrock_history_db" >/dev/null 2>&1 <<SQL
+PRAGMA journal_mode = WAL;
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS hours (
+    aws_account TEXT NOT NULL,
+    region TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    hour_start INTEGER NOT NULL,
+    foundation_model TEXT,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cache_read_tokens INTEGER NOT NULL,
+    cache_write_tokens INTEGER NOT NULL,
+    input_price REAL,
+    output_price REAL,
+    cache_read_price REAL,
+    cache_write_price REAL,
+    price_is_floor INTEGER NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    PRIMARY KEY (aws_account, region, model_id, hour_start)
+);
+CREATE TABLE IF NOT EXISTS series (
+    aws_account TEXT NOT NULL,
+    region TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    fetched_through INTEGER NOT NULL,
+    backfilled INTEGER NOT NULL,
+    PRIMARY KEY (aws_account, region, model_id)
+);
+PRAGMA user_version = 1;
+
+INSERT INTO hours (
+    aws_account, region, model_id, hour_start, foundation_model,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+    input_price, output_price, cache_read_price, cache_write_price, price_is_floor, recorded_at
+)
+SELECT '$account',
+    json_extract(h.value, '$.region'), json_extract(h.value, '$.model_id'), json_extract(h.value, '$.hour_start'),
+    json_extract(h.value, '$.foundation_model'),
+    json_extract(h.value, '$.input_tokens'), json_extract(h.value, '$.output_tokens'),
+    json_extract(h.value, '$.cache_read_tokens'), json_extract(h.value, '$.cache_write_tokens'),
+    json_extract(h.value, '$.input_price'), json_extract(h.value, '$.output_price'),
+    json_extract(h.value, '$.cache_read_price'), json_extract(h.value, '$.cache_write_price'),
+    json_extract(h.value, '$.price_is_floor'), $now
+FROM (SELECT CAST(readfile($raw) AS TEXT) AS r) AS f, json_each(f.r, '$.hours') AS h
+WHERE json_valid(f.r)
+ON CONFLICT (aws_account, region, model_id, hour_start) DO UPDATE SET
+    foundation_model = excluded.foundation_model,
+    input_tokens = excluded.input_tokens,
+    output_tokens = excluded.output_tokens,
+    cache_read_tokens = excluded.cache_read_tokens,
+    cache_write_tokens = excluded.cache_write_tokens,
+    input_price = excluded.input_price,
+    output_price = excluded.output_price,
+    cache_read_price = excluded.cache_read_price,
+    cache_write_price = excluded.cache_write_price,
+    price_is_floor = excluded.price_is_floor,
+    recorded_at = excluded.recorded_at;
+
+INSERT INTO series (aws_account, region, model_id, fetched_through, backfilled)
+SELECT '$account', json_extract(s.value, '$.region'), json_extract(s.value, '$.model_id'), $through, $backfilled
+FROM (SELECT CAST(readfile($raw) AS TEXT) AS r) AS f, json_each(f.r, '$.series') AS s
+WHERE json_valid(f.r)
+ON CONFLICT (aws_account, region, model_id) DO UPDATE SET
+    fetched_through = CASE WHEN excluded.backfilled = 1 OR $fetch_start <= series.fetched_through
+        THEN max(series.fetched_through, excluded.fetched_through) ELSE series.fetched_through END,
+    backfilled = max(series.backfilled, excluded.backfilled);
+COMMIT;
+SQL
+}
+
 # Fetch hourly token counts for a set of Bedrock models. Sum them, and their
 # costs, into today / 2-day / 7-day windows, and write the result to the cache.
 #
@@ -728,9 +878,13 @@ bedrock_model_set() {
 # is only a lower bound: a model with tokens in it has no price, or its price is
 # the cheapest tier. A failed CloudWatch call writes nothing, so a cache never
 # holds totals missing a region.
+#
+# Every fetch also records its hours in the Bedrock history. With backfill true, it
+# starts early enough to cover every hour the history has not fetched yet. The
+# foreground fetch passes false, so a first run never waits on a long backfill.
 fetch_bedrock_usage() {
-    local composite_cache="$1"
-    shift
+    local composite_cache="$1" backfill="$2"
+    shift 2
 
     local today yesterday seven_days_ago
     today=$(get_date_offset 0)
@@ -747,9 +901,10 @@ fetch_bedrock_usage() {
     local tz_offset
     tz_offset=$(get_local_tz_offset_seconds)
 
-    local range_start range_end
+    local range_start range_end start_iso
     range_start=$(get_date_offset -7)
     range_end=$(get_date_offset 2)
+    start_iso="${range_start}T00:00:00Z"
 
     local models_tsv="" i=0 m fm key prices floor
     for m in "$@"; do
@@ -775,7 +930,25 @@ fetch_bedrock_usage() {
             price: (if .[5] == "" then null else (.[5] | split(" ") | map(tonumber)) end),
             price_is_floor: (.[6] == "true")}]') || return 1
 
-    # One CloudWatch call per region, since a call reads a single region
+    # The history needs the account the calls read. Without one, or without sqlite3, nothing is recorded and the
+    # fetch keeps its usual range.
+    local account="" now fetch_start from backfilled=0
+    now=$(date +%s)
+    fetch_start=$(iso_to_epoch "$start_iso")
+    if [ -n "$fetch_start" ] && command -v sqlite3 >/dev/null 2>&1; then
+        account=$(bedrock_caller_account)
+    fi
+    if [ -n "$account" ] && [ "$backfill" = true ]; then
+        from=$(bedrock_history_start "$account" "$models_json" "$now")
+        if [ -n "$from" ] && [ "$from" -lt "$fetch_start" ]; then
+            fetch_start=$from
+            start_iso=$(epoch_to_utc_iso "$from")
+        fi
+    fi
+    [ -n "$account" ] && [ "$fetch_start" -le $(( now - bedrock_backfill_seconds )) ] && backfilled=1
+
+    # One CloudWatch call per region, since a call reads a single region. The CLI
+    # pages a long range on its own, so one query's series can span several results.
     local regions region queries response results="[]"
     regions=$(echo "$models_json" | jq -r '[.[].region] | unique[]')
     while IFS= read -r region; do
@@ -795,13 +968,43 @@ fetch_bedrock_usage() {
         # (jq's fromdateiso8601 requires trailing Z, not ±HH:MM).
         response=$(TZ=UTC aws cloudwatch get-metric-data \
             --region "$region" \
-            --start-time "${range_start}T00:00:00Z" \
+            --start-time "$start_iso" \
             --end-time "${range_end}T00:00:00Z" \
             --metric-data-queries "$queries" \
             --output json 2>/dev/null)
         echo "$response" | jq -e '.MetricDataResults' >/dev/null 2>&1 || return 1
         results=$(jq -c -n --argjson a "$results" --argjson b "$response" '$a + $b.MetricDataResults')
     done <<< "$regions"
+
+    if [ -n "$account" ]; then
+        local rows_file="${composite_cache}.hours.$$"
+        if jq -c -n --argjson results "$results" --argjson models "$models_json" '
+            def series($id):
+                ($results | map(select(.Id == $id)))
+                | {Timestamps: (map(.Timestamps) | add // []), Values: (map(.Values) | add // [])};
+
+            {
+                series: ([$models[] | {region, model_id: .dimension}] | unique),
+                hours: [$models[] | . as $m
+                    | reduce (["in", "out", "cr", "cw"][] as $k
+                              | series("m\($m.idx)_\($k)") as $s
+                              | range($s.Timestamps | length) as $i
+                              | [$k, ($s.Timestamps[$i] | sub("\\+00:00$"; "Z") | fromdateiso8601 | tostring),
+                                 $s.Values[$i]])
+                        as $t ({}; .[$t[1]][$t[0]] = $t[2])
+                    | to_entries[]
+                    | {region: $m.region, model_id: $m.dimension, foundation_model: $m.foundation_model,
+                       hour_start: (.key | tonumber),
+                       input_tokens: (.value.in // 0 | floor), output_tokens: (.value.out // 0 | floor),
+                       cache_read_tokens: (.value.cr // 0 | floor), cache_write_tokens: (.value.cw // 0 | floor),
+                       input_price: ($m.price // [])[0], output_price: ($m.price // [])[1],
+                       cache_read_price: ($m.price // [])[2], cache_write_price: ($m.price // [])[3],
+                       price_is_floor: (if $m.price_is_floor then 1 else 0 end)}]
+            }' > "$rows_file" 2>/dev/null; then
+            record_bedrock_hours "$account" "$rows_file" "$fetch_start" $(( now / 3600 * 3600 )) "$backfilled"
+        fi
+        rm -f "$rows_file"
+    fi
 
     local result
     result=$(jq -n --argjson results "$results" --argjson models "$models_json" \
@@ -816,7 +1019,8 @@ fetch_bedrock_usage() {
             | strftime("%Y-%m-%d");
 
         def series($id):
-            ($results | map(select(.Id == $id)) | .[0] // {Timestamps: [], Values: []});
+            ($results | map(select(.Id == $id)))
+            | {Timestamps: (map(.Timestamps) | add // []), Values: (map(.Values) | add // [])};
 
         # Build a local-date -> summed-value map for a series.
         # Multiple hourly buckets may share the same local date, so we add.
@@ -899,7 +1103,7 @@ get_bedrock_usage() {
         # Cache is stale. Return it now and refresh in the background, so
         # the next run shows the new data.
         if command -v aws >/dev/null 2>&1; then
-            run_in_background "$lock_file" fetch_bedrock_usage "$composite_cache" "$@"
+            run_in_background "$lock_file" fetch_bedrock_usage "$composite_cache" true "$@"
         fi
         cat "$composite_cache"
         return 0
@@ -910,7 +1114,7 @@ get_bedrock_usage() {
         return 1
     fi
 
-    fetch_bedrock_usage "$composite_cache" "$@"
+    fetch_bedrock_usage "$composite_cache" false "$@"
 
     if [ -f "$composite_cache" ]; then
         cat "$composite_cache"

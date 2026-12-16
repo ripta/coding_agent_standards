@@ -183,3 +183,201 @@ def test_an_unreadable_time_is_an_error(db: Path) -> None:
     code, _, err = _run(db, "at", "yesterday")
     assert code == 1
     assert "ISO 8601" in err
+
+
+# --- daily ---
+
+BEDROCK_ARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456"
+AWS_ACCOUNT = "123456789012"
+DAY = 86400
+
+
+@pytest.fixture
+def utc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Days are local days. Pinning the zone makes them UTC days, so expected dates can be written by hand."""
+    import time
+
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.fixture
+def bedrock_db(tmp_path: Path) -> Path:
+    """A Bedrock history the statusline created, emptied of its first fetch's rows."""
+    home = tmp_path / "bedrock-home"
+    bin_dir = home / "bin"
+    bin_dir.mkdir(parents=True)
+    (home / "tmp").mkdir()
+    cloudwatch = home / "cloudwatch.json"
+    cloudwatch.write_text(json.dumps({"MetricDataResults": [
+        {"Id": "m0_in", "Timestamps": ["2026-12-14T00:00:00+00:00"], "Values": [1.0]}]}))
+    aws = bin_dir / "aws"
+    aws.write_text(
+        "#!/bin/bash\n"
+        'case "$*" in\n'
+        f"    *get-caller-identity*) echo {AWS_ACCOUNT} ;;\n"
+        '    *modelArn*) echo "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5" ;;\n'
+        f'    *get-metric-data*) cat "{cloudwatch}" ;;\n'
+        "    *) exit 1 ;;\n"
+        "esac\n"
+    )
+    aws.chmod(aws.stat().st_mode | stat.S_IXUSR)
+
+    subprocess.run(
+        ["bash", str(STATUSLINE)],
+        input=json.dumps({"model": {"id": BEDROCK_ARN}, "workspace": {"current_dir": str(home)}}),
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "TMPDIR": str(home / "tmp"),
+             "AWS_REGION": "us-east-1", "TZ": "UTC"},
+        timeout=30,
+        check=True,
+    )
+
+    path = home / ".local/state/coding_agent_standards/statusline/bedrock-history.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM hours")
+    return path
+
+
+def _hour(path: Path, hour: int, tokens: tuple[int, int, int, int], prices: tuple | None = (4.0, 20.0, 0.2, 5.0),
+          model: str = "abc123def456", floor: bool = False, account: str = AWS_ACCOUNT) -> None:
+    prices = prices or (None, None, None, None)
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO hours (aws_account, region, model_id, hour_start, foundation_model, input_tokens, "
+            "output_tokens, cache_read_tokens, cache_write_tokens, input_price, output_price, cache_read_price, "
+            "cache_write_price, price_is_floor, recorded_at) VALUES (?, 'us-east-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, 0)",
+            (account, model, hour, f"fm-{model}", *tokens, *prices, int(floor)),
+        )
+
+
+def _sample(path: Path, fetched_at: int, five: float | None, seven: float | None, used: float | None,
+            account: str | None = ACCOUNT_A) -> None:
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO samples (fetched_at, account_uuid, five_hour_pct, seven_day_pct, extra_used, extra_currency) "
+            "VALUES (?, ?, ?, ?, ?, 'USD')",
+            (fetched_at, account, five, seven, used),
+        )
+
+
+def _daily(quota: Path, bedrock: Path, *args: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    import contextlib
+
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = quota_history.main(["--db", str(quota), "--bedrock-db", str(bedrock), "daily", *args])
+    return code, out.getvalue(), err.getvalue()
+
+
+def _daily_json(quota: Path, bedrock: Path, *args: str) -> list[dict]:
+    code, out, err = _daily(quota, bedrock, *args, "--json")
+    assert code == 0, err
+    return json.loads(out)
+
+
+def _brief(row: dict) -> tuple:
+    return (row["date"], row["type"], row["account"], row["spend"], row["spend_partial"])
+
+
+def test_daily_shows_both_kinds_of_account_in_one_table(db: Path, bedrock_db: Path, utc: None) -> None:
+    """The one place both kinds of spend meet. A day credited to the wrong date or kind, or a cost priced off the
+    wrong column, misstates what was spent.
+
+    Subscription: credits are cumulative minor units. Day 1 goes 1000 -> 1500, so it spends $5.00, marked partial
+    because spend before the first sample is unknown. Day 2 drops to 200, a monthly reset, so it spends $2.00.
+
+    Bedrock is priced at $4 / $20 / $0.20 / $5 per Mtok. Day 1 is 1M input and 100K output, for $6.00. Day 2 is 1M
+    cache reads and 200K cache writes, for $1.20."""
+    _sample(db, T0 + 600, 10.0, 40.0, 1000.0)
+    _sample(db, T0 + 3600, 35.0, 42.0, 1500.0)
+    _sample(db, T0 + DAY + 60, 5.0, 44.5, 200.0)
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0))
+    _hour(bedrock_db, T0 + 3600, (0, 100_000, 0, 0))
+    _hour(bedrock_db, T0 + DAY, (0, 0, 1_000_000, 200_000))
+
+    rows = _daily_json(db, bedrock_db)
+
+    assert [_brief(r) for r in rows] == [
+        ("2026-12-14", "subscription", ACCOUNT_A, 5.0, True),
+        ("2026-12-14", "bedrock", AWS_ACCOUNT, 6.0, False),
+        ("2026-12-15", "subscription", ACCOUNT_A, 2.0, False),
+        ("2026-12-15", "bedrock", AWS_ACCOUNT, 1.2, False),
+    ]
+    assert (rows[0]["five_hour_peak_pct"], rows[0]["seven_day_peak_pct"], rows[0]["samples"]) == (35.0, 42.0, 2)
+    assert rows[0]["input_tokens"] is None
+    assert (rows[1]["input_tokens"], rows[1]["output_tokens"], rows[1]["five_hour_peak_pct"]) == (1_000_000, 100_000,
+                                                                                                    None)
+
+    code, out, _ = _daily(db, bedrock_db)
+    assert code == 0
+    lines = out.splitlines()
+    assert lines[0].split() == ["date", "type", "account", "spend", "input", "output", "cache_read", "cache_write",
+                                "5h_peak%", "7d_peak%"]
+    assert "5.00+ USD" in lines[1] and "subscription" in lines[1]
+    assert "6.00 USD" in lines[2] and "1,000,000" in lines[2]
+
+
+def test_daily_keeps_accounts_apart(db: Path, bedrock_db: Path, utc: None) -> None:
+    """A spend that mixed two accounts' cumulative credits would subtract one account's total from the other's."""
+    _sample(db, T0, None, None, 1000.0, account=ACCOUNT_A)
+    _sample(db, T0 + 60, None, None, 9000.0, account=ACCOUNT_B)
+    _sample(db, T0 + 120, None, None, 1100.0, account=ACCOUNT_A)
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0), account="999999999999")
+
+    rows = _daily_json(db, bedrock_db)
+    assert sorted((r["account"], r["spend"]) for r in rows) == [("999999999999", 4.0), (ACCOUNT_A, 1.0),
+                                                                  (ACCOUNT_B, 0.0)]
+    assert [r["account"] for r in _daily_json(db, bedrock_db, "--account", ACCOUNT_B)] == [ACCOUNT_B]
+
+
+def test_daily_by_model_splits_bedrock_days(db: Path, bedrock_db: Path, utc: None) -> None:
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0), model="one")
+    _hour(bedrock_db, T0, (2_000_000, 0, 0, 0), model="two")
+
+    assert [r["input_tokens"] for r in _daily_json(db, bedrock_db, "--type", "bedrock")] == [3_000_000]
+    rows = _daily_json(db, bedrock_db, "--type", "bedrock", "--by-model")
+    assert [(r["model_id"], r["foundation_model"], r["spend"]) for r in rows] == [("one", "fm-one", 4.0),
+                                                                                  ("two", "fm-two", 8.0)]
+
+
+def test_daily_marks_a_cost_that_is_only_a_lower_bound(db: Path, bedrock_db: Path, utc: None) -> None:
+    """An unpriced model's tokens, or a price that is only the cheapest tier, make the day's cost a floor. Showing
+    it as exact would understate the spend."""
+    _hour(bedrock_db, T0, (1_000_000, 0, 0, 0))
+    _hour(bedrock_db, T0, (5, 0, 0, 0), model="unpriced", prices=None)
+    _hour(bedrock_db, T0 + DAY, (1_000_000, 0, 0, 0), floor=True)
+    _hour(bedrock_db, T0 + 2 * DAY, (5, 0, 0, 0), model="unpriced", prices=None)
+
+    rows = _daily_json(db, bedrock_db, "--type", "bedrock")
+    assert [(r["spend"], r["spend_partial"]) for r in rows] == [(4.0, True), (4.0, True), (None, True)]
+
+
+def test_daily_skips_a_missing_database_unless_asked_for_it(db: Path, tmp_path: Path, utc: None) -> None:
+    """A machine that never ran a Bedrock session has no Bedrock history. That must not hide its subscription."""
+    _sample(db, T0, 1.0, 2.0, None)
+    missing = tmp_path / "missing.db"
+
+    assert [r["type"] for r in _daily_json(db, missing)] == ["subscription"]
+
+    code, _, err = _daily(db, missing, "--type", "bedrock")
+    assert code == 1
+    assert "no Bedrock history" in err
+
+    code, _, err = _daily(missing, tmp_path / "also-missing.db")
+    assert code == 1
+    assert "no usage history" in err
+
+
+def test_daily_refuses_a_newer_bedrock_schema(db: Path, bedrock_db: Path) -> None:
+    """Skipping it would leave the Bedrock account out of every total without saying so."""
+    with sqlite3.connect(bedrock_db) as conn:
+        conn.execute("PRAGMA user_version = 2")
+    code, _, err = _daily(db, bedrock_db)
+    assert code == 1
+    assert "schema version 2" in err

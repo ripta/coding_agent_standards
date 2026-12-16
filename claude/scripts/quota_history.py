@@ -1,12 +1,27 @@
 #!/usr/bin/env python3
-"""Read the quota history the statusline records.
+"""Read the usage history the statusline records.
 
-    python3 quota_history.py at TIME [--account UUID] [--json] [--db PATH]
-    python3 quota_history.py windows [--account UUID] [--json] [--db PATH]
-    python3 quota_history.py export --csv [--account UUID] [--db PATH]
+    python3 quota_history.py daily [--type subscription|bedrock] [--account ID] [--by-model] [--json]
+    python3 quota_history.py at TIME [--account UUID] [--json]
+    python3 quota_history.py windows [--account UUID] [--json]
+    python3 quota_history.py export --csv [--account UUID]
 
-`statusline.sh` writes one sample per successful usage fetch to
-`~/.local/state/coding_agent_standards/statusline/quota-history.db`. This script only reads it.
+Every command also takes `--db PATH` for the quota history and `--bedrock-db PATH` for the Bedrock history, before
+the command name.
+
+`statusline.sh` writes two databases under `~/.local/state/coding_agent_standards/statusline/`, and this script only
+reads them. `quota-history.db` holds one sample per successful fetch of a subscription's usage quota.
+`bedrock-history.db` holds Bedrock token counts per AWS account, region, model, and hour, as CloudWatch reports them
+for the whole AWS account.
+
+`daily` covers both kinds of account in one table, one row per local day per account, with a type column. A
+subscription row shows the extra-usage credits spent that day and the peak 5-hour and 7-day utilization sampled. A
+Bedrock row shows its token counts and estimated cost, priced at the rates in effect when each hour was recorded. A
+spend that ends in `+` is a lower bound: some tokens had no price, or only the cheapest tier's. `--by-model` splits
+each Bedrock row by model. `--type` limits the table to one kind. A database that does not exist yet is skipped,
+unless `--type` asks for it.
+
+The other commands read only the quota history.
 
 `at` prints the latest sample at or before TIME. TIME is ISO 8601, such as `2026-12-14T14:00` or
 `2026-12-14 14:00:00+00:00`. A time with no offset is local time.
@@ -18,7 +33,8 @@ between fetches.
 
 `export --csv` writes every sample row to stdout, without the raw response, with times as ISO 8601 in UTC.
 
-A database that holds more than one account needs `--account`, so a window never mixes two accounts' quota. Pass
+For `at`, `windows`, and `export`, a quota history that holds more than one account needs `--account`, so a window
+never mixes two accounts' quota. `daily` keeps accounts apart on its own, so there `--account` only filters. Pass
 `--account none` for the rows of sessions whose account was unknown. Errors go to stderr with exit status 1.
 """
 
@@ -33,8 +49,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DB = Path.home() / ".local/state/coding_agent_standards/statusline/quota-history.db"
+HISTORY_DIR = Path.home() / ".local/state/coding_agent_standards/statusline"
+DEFAULT_DB = HISTORY_DIR / "quota-history.db"
+DEFAULT_BEDROCK_DB = HISTORY_DIR / "bedrock-history.db"
 SCHEMA_VERSION = 1
+BEDROCK_SCHEMA_VERSION = 1
+TYPES = ("subscription", "bedrock")
 WINDOW_SECONDS = 5 * 3600
 
 SAMPLE_COLUMNS = [
@@ -58,14 +78,17 @@ class UsageError(Exception):
     pass
 
 
-def connect(path: Path) -> sqlite3.Connection:
+def connect(path: Path, kind: str = "subscription") -> sqlite3.Connection:
     if not path.exists():
+        if kind == "bedrock":
+            raise UsageError(f"no Bedrock history at {path}. The statusline creates it on its first Bedrock usage fetch")
         raise UsageError(f"no quota history at {path}. The statusline creates it on its first usage fetch")
 
+    expected = BEDROCK_SCHEMA_VERSION if kind == "bedrock" else SCHEMA_VERSION
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version != SCHEMA_VERSION:
-        raise UsageError(f"{path} is at schema version {version}, and this script reads version {SCHEMA_VERSION}")
+    if version != expected:
+        raise UsageError(f"{path} is at schema version {version}, and this script reads version {expected}")
     return db
 
 
@@ -183,6 +206,192 @@ def export_csv(db: sqlite3.Connection, account: str | None, out: Any) -> None:
         )
 
 
+def local_day(epoch: int) -> str:
+    return datetime.fromtimestamp(epoch).date().isoformat()
+
+
+def daily_row(day: str, kind: str, account: str | None) -> dict[str, Any]:
+    """A daily row with every column, so both kinds of account share one shape. A column the kind lacks stays None."""
+    return {
+        "date": day,
+        "type": kind,
+        "account": account,
+        "region": None,
+        "model_id": None,
+        "foundation_model": None,
+        "spend": None,
+        "currency": None,
+        "spend_partial": False,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
+        "five_hour_peak_pct": None,
+        "seven_day_peak_pct": None,
+        "samples": None,
+    }
+
+
+def subscription_daily(db: sqlite3.Connection, account: str | None) -> list[dict[str, Any]]:
+    """One row per account per local day of quota samples.
+
+    `extra_used` is cumulative and resets each month. A day's spend sums the increases between one account's
+    consecutive samples, credited to the later sample's day. A drop is a reset, so the new value is what was spent
+    since it. Credits are minor units, shown in major units like the statusline does.
+
+    A reset shows only as a drop. When spend after a reset passes the value before it by the next sample, no drop
+    shows, and that day's spend reads low."""
+    where, params = "1 = 1", ()
+    if account == "none":
+        where = "account_uuid IS NULL"
+    elif account is not None:
+        where, params = "account_uuid = ?", (account,)
+
+    rows: dict[tuple[str | None, str], dict[str, Any]] = {}
+    last_used: dict[str | None, float] = {}
+    for acct, fetched, five, seven, used, currency in db.execute(
+        "SELECT account_uuid, fetched_at, five_hour_pct, seven_day_pct, extra_used, extra_currency FROM samples "
+        f"WHERE {where} ORDER BY fetched_at, id",
+        params,
+    ):
+        day = local_day(fetched)
+        row = rows.setdefault((acct, day), daily_row(day, "subscription", acct))
+        row["samples"] = (row["samples"] or 0) + 1
+        for column, pct in (("five_hour_peak_pct", five), ("seven_day_peak_pct", seven)):
+            if pct is not None and (row[column] is None or pct > row[column]):
+                row[column] = pct
+        if currency is not None:
+            row["currency"] = currency
+
+        if used is None:
+            continue
+        if acct in last_used:
+            delta = used - last_used[acct]
+            row["spend"] = (row["spend"] or 0) + (delta if delta >= 0 else used) / 100
+        else:
+            # What was spent before the account's first sample is unknown, so its day's spend is a lower bound
+            row["spend"] = row["spend"] or 0.0
+            row["spend_partial"] = True
+        last_used[acct] = used
+
+    return list(rows.values())
+
+
+def bedrock_daily(db: sqlite3.Connection, account: str | None, by_model: bool) -> list[dict[str, Any]]:
+    """One row per AWS account per local day, or per model too. Each hour is priced at the rates stored with it."""
+    where, params = "1 = 1", ()
+    if account == "none":
+        return []
+    if account is not None:
+        where, params = "aws_account = ?", (account,)
+
+    rows: dict[tuple, dict[str, Any]] = {}
+    for (acct, region, model_id, foundation, hour, tin, tout, tcr, tcw, pin, pout, pcr, pcw, floor) in db.execute(
+        "SELECT aws_account, region, model_id, foundation_model, hour_start, input_tokens, output_tokens, "
+        "cache_read_tokens, cache_write_tokens, input_price, output_price, cache_read_price, cache_write_price, "
+        f"price_is_floor FROM hours WHERE {where} ORDER BY hour_start",
+        params,
+    ):
+        day = local_day(hour)
+        key = (acct, day, region, model_id) if by_model else (acct, day)
+        row = rows.get(key)
+        if row is None:
+            row = rows[key] = daily_row(day, "bedrock", acct)
+            row.update(currency="USD", input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0)
+            if by_model:
+                row.update(region=region, model_id=model_id, foundation_model=foundation)
+
+        row["input_tokens"] += tin
+        row["output_tokens"] += tout
+        row["cache_read_tokens"] += tcr
+        row["cache_write_tokens"] += tcw
+
+        used = tin + tout + tcr + tcw
+        if pin is None or pout is None:
+            row["spend_partial"] = row["spend_partial"] or used > 0
+            continue
+        cost = (tin * pin + tout * pout + tcr * (pcr or 0) + tcw * (pcw or 0)) / 1_000_000
+        row["spend"] = (row["spend"] or 0) + cost
+        row["spend_partial"] = row["spend_partial"] or (bool(floor) and used > 0)
+
+    return list(rows.values())
+
+
+def daily(
+    quota_db: Path, bedrock_db: Path, kind: str | None, account: str | None, by_model: bool
+) -> list[dict[str, Any]]:
+    """Both kinds of account in one list. A database that does not exist yet is skipped, unless `kind` asks for it,
+    since a machine that never ran a Bedrock session has no Bedrock history. A database at another schema version is
+    an error, never skipped, so a total never silently leaves an account out."""
+    sources = [("subscription", quota_db), ("bedrock", bedrock_db)]
+    if kind is not None:
+        sources = [source for source in sources if source[0] == kind]
+
+    present = [(name, path) for name, path in sources if kind is not None or path.exists()]
+    if not present:
+        raise UsageError(
+            f"no usage history at {quota_db} or {bedrock_db}. The statusline creates them on its first usage fetch"
+        )
+
+    rows: list[dict[str, Any]] = []
+    for name, path in present:
+        db = connect(path, name)
+        rows += subscription_daily(db, account) if name == "subscription" else bedrock_daily(db, account, by_model)
+
+    for row in rows:
+        if row["spend"] is not None:
+            row["spend"] = round(row["spend"], 2)
+    rows.sort(key=lambda r: (r["date"], TYPES.index(r["type"]), r["account"] or "", r["model_id"] or ""))
+    return rows
+
+
+def print_daily(rows: list[dict[str, Any]], by_model: bool) -> None:
+    if not rows:
+        print("No usage recorded")
+        return
+
+    def number(value: Any) -> str:
+        return "" if value is None else f"{value:,}"
+
+    def pct(value: Any) -> str:
+        return "" if value is None else f"{value:.1f}"
+
+    def spend(row: dict[str, Any]) -> str:
+        if row["spend"] is None:
+            return "?" if row["spend_partial"] else ""
+        mark = "+" if row["spend_partial"] else ""
+        return f"{row['spend']:.2f}{mark} {row['currency'] or ''}".strip()
+
+    header = ["date", "type", "account"]
+    if by_model:
+        header.append("model")
+    header += ["spend", "input", "output", "cache_read", "cache_write", "5h_peak%", "7d_peak%"]
+
+    table = [header]
+    for row in rows:
+        line = [row["date"], row["type"], row["account"] or "none"]
+        if by_model:
+            line.append(row["foundation_model"] or row["model_id"] or "")
+        line += [
+            spend(row),
+            number(row["input_tokens"]),
+            number(row["output_tokens"]),
+            number(row["cache_read_tokens"]),
+            number(row["cache_write_tokens"]),
+            pct(row["five_hour_peak_pct"]),
+            pct(row["seven_day_peak_pct"]),
+        ]
+        table.append(line)
+
+    text_columns = 4 if by_model else 3
+    widths = [max(len(line[i]) for line in table) for i in range(len(header))]
+    for line in table:
+        cells = [
+            cell.ljust(widths[i]) if i < text_columns else cell.rjust(widths[i]) for i, cell in enumerate(line)
+        ]
+        print("  ".join(cells).rstrip())
+
+
 def print_at(view: dict[str, Any]) -> None:
     print(f"Sample from {view['fetched_at']}, {view['age_seconds']}s before the time asked")
     for name in ("five_hour", "seven_day"):
@@ -210,22 +419,32 @@ def print_windows(rows: list[dict[str, Any]]) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="quota_history.py", description=__doc__.split("\n\n")[0])
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="the history database to read")
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="the quota history database to read")
+    parser.add_argument("--bedrock-db", type=Path, default=DEFAULT_BEDROCK_DB, help="the Bedrock history database")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_daily = sub.add_parser("daily", help="usage per day for every account, subscription and Bedrock")
+    p_daily.add_argument("--type", choices=TYPES, help="show only one kind of account")
+    p_daily.add_argument("--by-model", action="store_true", help="split each Bedrock day by model")
     p_at = sub.add_parser("at", help="the latest sample at or before a time")
     p_at.add_argument("time")
     p_windows = sub.add_parser("windows", help="each 5-hour window, with its peak and burn rate")
     p_export = sub.add_parser("export", help="every sample row")
     p_export.add_argument("--csv", action="store_true", required=True, help="write CSV to stdout")
 
+    p_daily.add_argument("--account", help="the account UUID or AWS account ID to read, or `none` for unknown accounts")
     for p in (p_at, p_windows, p_export):
         p.add_argument("--account", help="the account UUID to read, or `none` for unknown accounts")
-    for p in (p_at, p_windows):
+    for p in (p_daily, p_at, p_windows):
         p.add_argument("--json", action="store_true", help="print JSON")
 
     args = parser.parse_args(argv)
     try:
+        if args.command == "daily":
+            rows = daily(args.db, args.bedrock_db, args.type, args.account, args.by_model)
+            print(json.dumps(rows, indent=2)) if args.json else print_daily(rows, args.by_model)
+            return 0
+
         db = connect(args.db)
         if args.command == "at":
             view = at(db, args.account, parse_time(args.time))

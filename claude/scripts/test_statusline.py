@@ -991,3 +991,263 @@ def test_a_background_refresh_records_too(env: dict) -> None:
                 break
         time.sleep(0.05)
     assert rows == [(15.1,)]
+
+
+# --- Bedrock history ---
+
+BEDROCK_ACCOUNT = "123456789012"
+BEDROCK_HOUR = 3600
+BACKFILL_SECONDS = 455 * 86400
+
+
+def _bedrock_history_db(env: dict) -> Path:
+    return Path(env["HOME"]) / ".local/state/coding_agent_standards/statusline/bedrock-history.db"
+
+
+def _bedrock_query(env: dict, sql: str, params: tuple = ()) -> list[tuple]:
+    import sqlite3
+
+    with sqlite3.connect(_bedrock_history_db(env)) as db:
+        return db.execute(sql, params).fetchall()
+
+
+def _bedrock_env(env: dict, tmp_path: Path, account: str | None = BEDROCK_ACCOUNT) -> dict:
+    """Stub the AWS CLI. The caller's account comes from FAKE_AWS_ACCOUNT, and CloudWatch answers with
+    FAKE_CW_FILE. Each get-metric-data call appends its arguments to FAKE_CW_LOG, one call per line."""
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "aws",
+        'case "$*" in\n'
+        '    *get-caller-identity*) [ -n "$FAKE_AWS_ACCOUNT" ] || exit 255; echo "$FAKE_AWS_ACCOUNT" ;;\n'
+        '    *inferenceProfileName*) echo "Opus Profile" ;;\n'
+        '    *modelArn*) echo "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5" ;;\n'
+        '    *get-metric-data*) echo "$*" >> "$FAKE_CW_LOG"; cat "$FAKE_CW_FILE" ;;\n'
+        "    *) exit 1 ;;\n"
+        "esac\n",
+    )
+    return {
+        **env,
+        "AWS_REGION": "us-east-1",
+        "FAKE_AWS_ACCOUNT": account or "",
+        "FAKE_CW_FILE": str(tmp_path / "cloudwatch.json"),
+        "FAKE_CW_LOG": str(tmp_path / "cloudwatch.log"),
+    }
+
+
+def _cloudwatch(path: str, series: dict[str, list[tuple[int, float]]]) -> None:
+    """Write a get-metric-data response. A key may repeat as `m0_in#2`, which sends that Id a second time, the way
+    the CLI joins pages of one long series."""
+    results = []
+    for key, points in series.items():
+        results.append(
+            {
+                "Id": key.split("#")[0],
+                "Timestamps": [datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+                               for t, _ in points],
+                "Values": [v for _, v in points],
+                "StatusCode": "Complete",
+            }
+        )
+    Path(path).write_text(json.dumps({"MetricDataResults": results, "Messages": []}))
+
+
+def _run_bedrock(env: dict) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(SCRIPT)],
+        input=json.dumps({"model": {"id": BEDROCK_ARN}, "workspace": {"current_dir": env["HOME"]}}),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=True,
+    )
+
+
+def _start_times(env: dict) -> list[int]:
+    """The --start-time of each CloudWatch call, as epoch seconds."""
+    starts = []
+    for line in Path(env["FAKE_CW_LOG"]).read_text().splitlines():
+        value = line.split("--start-time ", 1)[1].split(" ", 1)[0]
+        starts.append(int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()))
+    return starts
+
+
+def _composite_cache(env: dict) -> Path:
+    import hashlib
+
+    return Path(env["TMPDIR"]) / "claude" / f"bedrock-usage-{hashlib.md5(BEDROCK_ARN.encode()).hexdigest()}.json"
+
+
+def _stale_composite_cache(env: dict) -> None:
+    """A Bedrock cache old enough that the next run refreshes it in the background."""
+    cache = _composite_cache(env)
+    cache.parent.mkdir(exist_ok=True)
+    window = {"input_tokens": 1, "output_tokens": 1, "cost": None, "cost_partial": False}
+    cache.write_text(json.dumps({"today": window, "two_day": window, "seven_day": window}))
+    old = time.time() - 600
+    os.utime(cache, (old, old))
+
+
+def _wait_for(env: dict, sql: str, expected: list[tuple]) -> list[tuple]:
+    """The background refresh's rows are its only completion signal, so poll for them, up to 10s."""
+    import sqlite3
+
+    deadline = time.monotonic() + 10
+    rows: list[tuple] = []
+    while time.monotonic() < deadline:
+        if _bedrock_history_db(env).exists():
+            try:
+                rows = _bedrock_query(env, sql)
+            except sqlite3.OperationalError:
+                rows = []
+            if rows == expected:
+                break
+        time.sleep(0.05)
+    return rows
+
+
+def _this_hour() -> int:
+    return int(time.time()) // BEDROCK_HOUR * BEDROCK_HOUR
+
+
+def test_a_bedrock_fetch_records_each_hour_with_its_prices(env: dict, tmp_path: Path) -> None:
+    """The history is the only lasting record of Bedrock usage once CloudWatch ages it out. A metric filed under the
+    wrong column, or a price not kept with its hour, is lost or misread for good. The expected rows are copied from
+    the fixture and the price table by hand. This cannot prove what live CloudWatch sends."""
+    session = _bedrock_env(env, tmp_path)
+    h1, h2 = _this_hour() - 3 * BEDROCK_HOUR, _this_hour() - 2 * BEDROCK_HOUR
+    _cloudwatch(
+        session["FAKE_CW_FILE"],
+        {"m0_in": [(h1, 1000.0), (h2, 2000.0)], "m0_out": [(h1, 100.0)], "m0_cr": [(h2, 50000.0)], "m0_cw": []},
+    )
+
+    _run_bedrock(session)
+
+    assert _bedrock_query(
+        env,
+        "SELECT aws_account, region, model_id, hour_start, foundation_model, input_tokens, output_tokens, "
+        "cache_read_tokens, cache_write_tokens, input_price, output_price, cache_read_price, cache_write_price, "
+        "price_is_floor FROM hours ORDER BY hour_start",
+    ) == [
+        (BEDROCK_ACCOUNT, "us-east-1", "abc123def456", h1, "anthropic.claude-opus-5-5", 1000, 100, 0, 0,
+         4.0, 20.0, 0.2, 5.0, 0),
+        (BEDROCK_ACCOUNT, "us-east-1", "abc123def456", h2, "anthropic.claude-opus-5-5", 2000, 0, 50000, 0,
+         4.0, 20.0, 0.2, 5.0, 0),
+    ]
+    assert _bedrock_query(env, "SELECT aws_account, region, model_id, fetched_through, backfilled FROM series") == [
+        (BEDROCK_ACCOUNT, "us-east-1", "abc123def456", _this_hour(), 0)
+    ]
+    assert _bedrock_query(env, "PRAGMA user_version") == [(1,)]
+
+
+def test_a_series_split_across_pages_is_counted_whole(env: dict, tmp_path: Path) -> None:
+    """The AWS CLI joins the pages of a long range into one list, so a backfill sees one query's Id more than once.
+    Reading only the first entry drops every later page, from both the history and the line's totals."""
+    session = _bedrock_env(env, tmp_path)
+    h1, h2 = _this_hour() - 3 * BEDROCK_HOUR, _this_hour() - 2 * BEDROCK_HOUR
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(h1, 1000.0)], "m0_in#2": [(h2, 2000.0)]})
+
+    _run_bedrock(session)
+
+    assert _bedrock_query(env, "SELECT hour_start, input_tokens FROM hours ORDER BY hour_start") == [
+        (h1, 1000),
+        (h2, 2000),
+    ]
+    assert json.loads(_composite_cache(env).read_text())["seven_day"]["input_tokens"] == 3000
+
+
+def test_a_refetched_hour_replaces_its_row(env: dict, tmp_path: Path) -> None:
+    """CloudWatch is still filling in the current hour when it is first fetched. A second row for the hour would
+    double-count it, and keeping the first would undercount it."""
+    session = _bedrock_env(env, tmp_path)
+    hour = _this_hour()
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(hour, 10.0)]})
+    _run_bedrock(session)
+
+    _composite_cache(env).unlink()
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(hour, 25.0)]})
+    _run_bedrock(session)
+
+    assert _bedrock_query(env, "SELECT hour_start, input_tokens FROM hours") == [(hour, 25)]
+
+
+def test_a_background_refresh_backfills_to_the_retention_limit(env: dict, tmp_path: Path) -> None:
+    """A model the history has never fetched in full is read back as far as CloudWatch keeps hourly data. The
+    foreground first fetch skips this so the line never waits on it, so the next background refresh must do it."""
+    session = _bedrock_env(env, tmp_path)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+    _stale_composite_cache(env)
+    before = int(time.time())
+
+    _run_bedrock(session)
+
+    rows = _wait_for(env, "SELECT backfilled FROM series", [(1,)])
+    assert rows == [(1,)]
+    [start] = _start_times(session)
+    floor = (before - BACKFILL_SECONDS) // BEDROCK_HOUR * BEDROCK_HOUR
+    assert floor <= start <= floor + BEDROCK_HOUR
+
+
+def _seed_series(env: dict, fetched_through: int) -> None:
+    """A history that was backfilled once, and fetched through the given hour."""
+    import sqlite3
+
+    _run_bedrock(env)
+    _composite_cache(env).unlink()
+    Path(env["FAKE_CW_LOG"]).unlink()
+    with sqlite3.connect(_bedrock_history_db(env)) as db:
+        db.execute("UPDATE series SET backfilled = 1, fetched_through = ?", (fetched_through,))
+
+
+def test_a_backfill_resumes_from_the_hour_fetched_through(env: dict, tmp_path: Path) -> None:
+    """After a month away, the 7-day range the line needs would leave three weeks of hours unrecorded."""
+    session = _bedrock_env(env, tmp_path)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+    month_ago = _this_hour() - 30 * 86400
+    _seed_series(session, month_ago)
+    _stale_composite_cache(env)
+
+    _run_bedrock(session)
+
+    assert _wait_for(env, "SELECT fetched_through FROM series", [(_this_hour(),)]) == [(_this_hour(),)]
+    assert _start_times(session) == [month_ago]
+
+
+def test_a_short_fetch_after_a_gap_keeps_the_mark(env: dict, tmp_path: Path) -> None:
+    """The foreground fetch reads only 7 days. Moving the mark past a longer gap would make the next backfill start
+    after the gap, and its hours would never be recorded."""
+    session = _bedrock_env(env, tmp_path)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+    month_ago = _this_hour() - 30 * 86400
+    _seed_series(session, month_ago)
+
+    _run_bedrock(session)
+
+    assert _start_times(session)[0] > month_ago
+    assert _bedrock_query(env, "SELECT fetched_through FROM series") == [(month_ago,)]
+
+
+def test_an_unknown_aws_account_records_nothing(env: dict, tmp_path: Path) -> None:
+    """CloudWatch counts the whole AWS account's usage. Rows with no account would merge two accounts' history."""
+    session = _bedrock_env(env, tmp_path, account=None)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+
+    _run_bedrock(session)
+
+    assert _composite_cache(env).exists()
+    assert not _bedrock_history_db(env).exists()
+
+
+def test_a_newer_bedrock_schema_is_left_alone(env: dict, tmp_path: Path) -> None:
+    import sqlite3
+
+    session = _bedrock_env(env, tmp_path)
+    _cloudwatch(session["FAKE_CW_FILE"], {"m0_in": [(_this_hour(), 10.0)]})
+    _bedrock_history_db(env).parent.mkdir(parents=True)
+    with sqlite3.connect(_bedrock_history_db(env)) as db:
+        db.execute("PRAGMA user_version = 2")
+
+    _run_bedrock(session)
+
+    assert _bedrock_query(env, "SELECT name FROM sqlite_master") == []
+    assert _bedrock_query(env, "PRAGMA user_version") == [(2,)]
