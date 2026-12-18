@@ -245,6 +245,12 @@ pinned guess is kept:
    not a question. Item 3 and "What the user authorizes by approving the
    plan" cover them.
 
+   Needing a change that only the user can make is not a question either. A
+   sandbox path, a permission, and a machine setting are examples. It is not
+   a contradiction with the proposal, even when a milestone's check depends
+   on it. Take the best guess, and plan the work against it. Name the change
+   in the plan, beside the checks left to the user.
+
 8. Write the plan:
    - The run: every milestone in its expected run order, with its row and a
      one-line description
@@ -840,6 +846,10 @@ restore it. Read the conditions this way:
   confirms the ambiguity behind it. The plan approval already covered it.
 - A pinned question never blocks a row. It gets a best guess in its own
   commit, per "Pins from a guardian". The user rules on it afterward.
+- A change that only the user can make never blocks a row. A sandbox path, a
+  permission, and a machine setting are examples. Build against the best
+  guess. Report the change, and each check that waits on it, as left to the
+  user.
 
 Before blocking, commit any finished work that passes the checks. Unfinished
 work must not leak into the next row's commits, and it must never be
