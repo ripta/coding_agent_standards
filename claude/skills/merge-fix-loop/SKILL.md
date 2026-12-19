@@ -232,6 +232,9 @@ Arm `pr_watch.py watch --pr N --state FILE --timeout T`, act on what it reports,
 check that auto-merge is still on with `pr_watch.py snapshot`, and turn it on again if a push or a conflict turned it
 off. Turn it on only when the PR's `base` equals `merge_into`, per Step 5.
 
+After every push of a fix or a rebase, also run `make clean-oversized` in the worktree, when the project has that
+target. Follow "Calling It From a Long Run" in `practices/makefile.md` of the coding standards repo.
+
 ### A check failed
 
 1. Run `pr_watch.py failures --pr N`, and read the logs:

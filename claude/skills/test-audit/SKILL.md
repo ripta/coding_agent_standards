@@ -63,6 +63,9 @@ the batches with the most value, and list the rest in the report. A batch that g
 the question with an option labeled `None`, whose description says no batch is applied. The tool reports an empty pick
 as no answer.
 
+When the Makefile has a `clean-oversized` target, say in the question that the audit may delete all build output in this
+checkout when the target's limit is passed.
+
 ## Step 4: Apply
 
 For each chosen batch, in turn:
@@ -72,6 +75,8 @@ For each chosen batch, in turn:
    batch by keeping the test that held that proof, and record it. Never weaken an assertion, add a retry, or lengthen
    a timeout to make it pass.
 3. When the project has a `test-cost` target, run it on the files the batch changed.
+4. When another batch follows and the project has the target, run `make clean-oversized`. Follow "Calling It From a Long
+   Run" in `practices/makefile.md` of the coding standards repo.
 
 ## Step 5: Report
 

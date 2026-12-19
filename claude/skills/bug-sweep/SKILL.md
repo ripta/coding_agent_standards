@@ -36,6 +36,9 @@ Approving the run in Step 4 is the user's explicit authorization for this run on
   is left to the user. Such a bug is skipped.
 - The rule to leave unfinished work in the tree. Stash a failed fix by path, and list every stash in the final report.
 
+The run may also delete build output in this checkout, through the project's `make clean-oversized` target. Step 5 says
+when.
+
 Nothing else is relaxed. Never push, never open a PR, and never run a destructive git operation. Commit on the branch
 that is checked out. Never create or switch branches. Never commit an edit this run did not make.
 
@@ -134,6 +137,9 @@ before, and the worst case. The worst case is the full suite and its recorded co
 after the fix exists, and reported in Step 6. When the project has no suite map, say that every check takes the full
 suite, and suggest writing the map.
 
+When the Makefile has a `clean-oversized` target, show its limits. Say that the run may delete all build output in this
+checkout when a limit is passed, release builds included.
+
 When the baseline is red, show each failure and the bug that covers it, drafted ones included. Say what approving
 authorizes, in a sentence for each rule above. When Step 1 found no build command and none was passed, ask for it in the
 same call.
@@ -199,7 +205,7 @@ that file means that directory, since a subagent reads the file raw.
      of its own. The fix commit's body says what the bug was and how it showed, per
      `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
 
-     Run nothing else after the commit. The sweep has no end-of-sweep run.
+     Run no more tests after the commit. The sweep has no end-of-sweep run.
 
      When the regression test fails in the check, treat the report as `suite-failed`. A failing regression test is
      always `suite-failed`, and attribution never covers it. When any other test fails outside the known-red ones, go to
@@ -244,6 +250,9 @@ that file means that directory, since a subagent reads the file raw.
 
    When step 6's check ran and its regression test failed, the list already exists. Reuse it, and attribute nothing.
 8. **Record it.** Write the outcome and any commit subject to the run file.
+9. **Cap the build output.** When this bug built anything and the project has the target, run `make clean-oversized`.
+   Follow "Calling It From a Long Run" in `practices/makefile.md` of the coding standards repo. Write each result to the
+   run file.
 
 A bug that a subagent reported is not on the list. File it after the bug in hand, per
 `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. It waits for the next run.

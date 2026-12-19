@@ -156,6 +156,7 @@ Naming patterns for everything else:
 - `update-<thing>` to regenerate a committed file such as a snapshot, schema, or golden file.
 - `install-<tool>` to install an optional developer tool, named after the package: `install-cargo-sweep`.
 - `clean-<scope>` for a narrower clean than `clean`: `clean-incremental`, `clean-stale`.
+- `clean-oversized` is a reserved name. Long agent runs call it. See "Capping Build Output".
 
 ## Formatting Edited Files
 
@@ -253,7 +254,75 @@ clean-stale: ## GC artifacts untouched for DAYS days, e.g. make clean-stale DAYS
 	cargo sweep --time $(DAYS)
 ```
 
+- `clean-stale` goes by age, so it removes nothing that a build wrote today. It does not limit what one long run leaves
+  behind. See "Capping Build Output".
 - Pin versions in `install-<tool>` targets, or use the versioned wrappers in `bin/` where the project has them.
+
+## Capping Build Output
+
+Some toolchains leave stale files behind on every rebuild. A long agent run rebuilds many times in one day, so its build
+output can grow until the disk fills. A project with such a toolchain adds a `clean-oversized` target. It removes all
+build output once that output passes a limit, and does nothing below the limit:
+
+```make
+# Directory that cargo writes build output to.
+CARGO_TARGET_DIR ?= target
+# File count above which clean-oversized removes the build output.
+MAX_BUILD_FILES ?= 200000
+# Disk use above which clean-oversized removes the build output, in GiB.
+MAX_BUILD_GIB ?= 15
+
+.PHONY: clean-oversized
+clean-oversized: ## Remove all build output once it passes a limit, e.g. make clean-oversized MAX_BUILD_GIB=30
+	@test -d "$(CARGO_TARGET_DIR)" || { echo "clean-oversized: kept, no build output"; exit 0; }; \
+	files=$$(find "$(CARGO_TARGET_DIR)" -type f | wc -l | tr -d ' ') && \
+	kib=$$(du -sk "$(CARGO_TARGET_DIR)" | cut -f1) && \
+	size="$$files files, $$((kib / 1048576)) GiB" && \
+	if [ "$$files" -gt $(MAX_BUILD_FILES) ] || [ "$$kib" -gt $$(($(MAX_BUILD_GIB) * 1048576)) ]; then \
+		cargo clean --target-dir "$(CARGO_TARGET_DIR)" && echo "clean-oversized: cleaned, was $$size"; \
+	else \
+		echo "clean-oversized: kept, $$size"; \
+	fi
+```
+
+- The output says `clean-oversized: cleaned` or `clean-oversized: kept`, followed by the size. A run reads that line.
+- Measure with `du`. `cargo clean` counts a hard-linked file once per link, so its total can be several times the disk
+  use.
+- Set the limit to at least three times a fresh full build. Below that, the target cleans too often, and most builds
+  start cold.
+- The limit covers one output directory. Each worktree has its own, so keep the sum for the worktrees a run uses well
+  under the free disk space.
+
+### Calling It From a Long Run
+
+`/work-queue`, `/bug-sweep`, `land-branch`, `merge-fix-loop`, and `/test-audit` rebuild many times in one run. Each one
+runs `make clean-oversized` at the step it names, under these rules:
+
+- Run it only when the Makefile the run takes its checks from has the target. Without the target, skip the step and say
+  nothing.
+- Run it in the checkout or worktree that just built.
+- Skip it while any build, test, or program started from that output directory is running. Cleaning breaks a build in
+  progress. Worktrees share one directory when `CARGO_TARGET_DIR` points them at it.
+- After it cleans, run the build as its own command before timing any test. The compile time would otherwise count as
+  the test's cost.
+- When it cleans at two steps in a row for one directory, stop calling it for that directory. Tell the user that the
+  limit is too low for the project, with the size it printed each time. Keep both results in the run's own record, so
+  they survive a compacted context.
+- A failure of the target never blocks the run. Name it in the report.
+
+### Rust on macOS
+
+On macOS, cargo's dev profile leaves debug info in the object files. Each incremental rebuild then writes new `.o` files
+to `target/debug/deps` and never removes the old ones. A profile setting stops that, at a cost:
+
+| Dev profile setting | Effect |
+|---------------------|--------|
+| `split-debuginfo = "off"` | No `.o` files stay. Builds are as fast. Backtraces lose file and line numbers |
+| `split-debuginfo = "packed"` | No `.o` files stay, and backtraces keep line numbers. Rebuilds were nearly 3 times as slow in a test with 36 test binaries, and used more disk |
+| `incremental = false` | Few files stay. Rebuilds were over 1.5 times as slow in the same test |
+
+The cap needs none of these, and it also covers growth from other causes. Choose a setting only when the project
+accepts its cost.
 
 ## Recipes
 

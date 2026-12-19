@@ -284,7 +284,9 @@ Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr 
 - **Any change to a batch branch.** A fix for a failed check or a review comment, and a rebase after a conflict, all
   start in the batch's worktree. Commit or rebase there, then re-run `open`. It reruns the local checks on the new head
   and pushes it, with a lease pinned to the head it last pushed when a rebase rewrote the branch. Never push a batch
-  branch by hand in a serial run. The run file would not know the new head, and `merge` refuses a head it did not push
+  branch by hand in a serial run. The run file would not know the new head, and `merge` refuses a head it did not push.
+  Once the re-run of `open` pushes, run the `make clean-oversized` step in that worktree, as `merge-fix-loop` Step 6
+  says. Never run it in the user's checkout, since this skill builds nothing there
 
 Act on each `stop` by its name:
 

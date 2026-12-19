@@ -72,6 +72,9 @@ run. It overrides these rules for this run only:
   the checked-out branch to it, and removing the row's worktree and branch
   afterward.
 
+The run may also delete build output in this checkout, through the project's
+`make clean-oversized` target. Section 2, step 8 says when.
+
 Nothing else is relaxed. Never push, never open a PR, and never run a
 destructive git operation. Removing a row's own worktree and branch with the
 plain commands in section 7 is not one.
@@ -273,6 +276,9 @@ pinned guess is kept:
      pair what section 7 says the plan names
    - The best guesses already made, each with the document it rests on
    - The pins, and each milestone whose files overlap one
+   - Whether the Makefile has a `clean-oversized` target, and its limits. Say
+     that the run may delete all build output in this checkout when a limit is
+     passed, release builds included
    - The session report directory
 
 Call ExitPlanMode. That approval is the only gate in the run.
@@ -651,7 +657,12 @@ For each milestone picked:
    report lives in a repo step 6 commits to, amend it before that commit, and
    commit it by path with the milestone.
 
-8. Move on to the next milestone without waiting for the user.
+8. Run `make clean-oversized` where the milestone built, when the project has
+   that target. Follow "Calling It From a Long Run" in
+   `practices/makefile.md` of the coding standards repo. Record a clean in the
+   session report.
+
+9. Move on to the next milestone without waiting for the user.
 
 ### Lookahead
 

@@ -78,6 +78,8 @@ header or the `help` target. Items 3 through 9 apply to the Makefile being audit
    Other verbs such as `generate`, `coverage`, or `release` are fine when no standard name fits. Variants follow
    `<verb>-<component>`, `<verb>-select`, `update-<thing>`, `install-<tool>`, and `clean-<scope>`. A `fmt-select`
    target formats only the files in `$(FILES)`, formats nothing when `FILES` is empty, and never calls `fmt`.
+   A `clean-oversized` target removes build output only past a limit, and prints `clean-oversized: cleaned` or
+   `clean-oversized: kept`.
 7. **Aggregates.** `ci` never depends on `fmt` or `fix`, directly or through another target. An aggregate whose steps
    must run in order calls them with `$(MAKE)` in its recipe. Prerequisites run in parallel under `make -j`.
 8. **Recipes.** Recursive calls use `$(MAKE)`, never a literal `make`. A target that needs an optional tool checks for
