@@ -251,8 +251,8 @@ key as missing.
 
 1. Paths in the request are the sources. Read them, and the documents they link to that the topic needs
 2. Otherwise search the current project for the topic. Look in `spec/`, `docs/`, `research/`, `ARCHITECTURE.md`,
-   `README.md`, ADR and proposal directories, and the session-report directory from
-   `~/.config/coding_agent_standards/session-report.json`
+   `README.md`, ADR and proposal directories, and the session-report directories,
+   `project_dir` and `default_dir`, from `~/.config/coding_agent_standards/session-report.json`
 3. Search with the topic's distinctive words and their synonyms. "AWS cost" also matches `billing`, `spend`, `CUR`, and
    `Cost Explorer`
 4. When the topic names code, find its entry points, its tests, and the proposal or ADR that introduced it

@@ -19,13 +19,20 @@ never a transcript.
 
 ## 1. Resolve the target directory
 
-Preference file: `~/.config/coding_agent_standards/session-report.json`, shape
-`{"default_dir": "/abs/path"}`. It is machine-local state. Never edit it into
-this skill, never commit it anywhere.
+Preference file: `~/.config/coding_agent_standards/session-report.json`. It is
+machine-local state. Never edit it into this skill, never commit it anywhere.
 
-`default_dir` may be relative, e.g. `./spec/reports`. A relative path resolves
-against the current repo's root (`git rev-parse --show-toplevel`), never the
-working directory. Outside a git repo, a relative `default_dir` doesn't exist.
+```json
+{"project_dir": "./spec/reports", "default_dir": "/abs/path"}
+```
+
+- `project_dir`: where a project keeps its own reports. Optional, and always
+  relative. Report an absolute value to the user, and skip the key.
+- `default_dir`: where every other report goes. It may be relative too.
+
+A relative path resolves against the current repo's root
+(`git rev-parse --show-toplevel`), never the working directory. Outside a git
+repo, a relative path doesn't exist.
 
 The directory may sit behind a symlink into another repo, e.g. `./spec`
 linking to a separate specs repo. Git does not follow such a link, so run
@@ -38,16 +45,20 @@ Precedence:
 
 1. A path given in the request → use it for this report only; do NOT update
    the preference file unless the user says to make it the default.
-2. Otherwise `default_dir` from the preference file.
-3. If the file is missing or `default_dir` doesn't exist on disk, ask the user
-   for the directory and verify it exists. Then write the preference file
-   with the Write tool, which creates the parent directory. Bash cannot write
-   there. Exception: when `default_dir` is
-   relative, use the answer for this report only. Leave the file alone, since
-   the relative default still serves other repos.
+2. Otherwise `project_dir` from the preference file, when it exists in the
+   current repo. Never create it.
+3. Otherwise `default_dir` from the preference file. When `project_dir` is set
+   but doesn't exist here, say that the report goes to `default_dir` instead.
+4. If neither resolves to a directory on disk, ask the user for the directory
+   and verify it exists. Then save it as `default_dir` with the Write tool,
+   which creates the parent directory. Bash cannot write there. Exception: when
+   `default_dir` is relative, use the answer for this report only. Leave the
+   file alone, since the relative default still serves other repos.
 
 "Make <path> the default" (with or without a report to write) → validate and
-update the preference file.
+update `default_dir`. "Make <path> the project directory" → update
+`project_dir`, which must be relative. It need not exist in the current repo.
+Keep the other key as it is.
 
 ## 2. Read the target's standards
 
