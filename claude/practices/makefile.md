@@ -265,8 +265,6 @@ output can grow until the disk fills. A project with such a toolchain adds a `cl
 build output once that output passes a limit, and does nothing below the limit:
 
 ```make
-# Directory that cargo writes build output to.
-CARGO_TARGET_DIR ?= target
 # File count above which clean-oversized removes the build output.
 MAX_BUILD_FILES ?= 200000
 # Disk use above which clean-oversized removes the build output, in GiB.
@@ -274,18 +272,23 @@ MAX_BUILD_GIB ?= 15
 
 .PHONY: clean-oversized
 clean-oversized: ## Remove all build output once it passes a limit, e.g. make clean-oversized MAX_BUILD_GIB=30
-	@test -d "$(CARGO_TARGET_DIR)" || { echo "clean-oversized: kept, no build output"; exit 0; }; \
-	files=$$(find "$(CARGO_TARGET_DIR)" -type f | wc -l | tr -d ' ') && \
-	kib=$$(du -sk "$(CARGO_TARGET_DIR)" | cut -f1) && \
+	@dir=$$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'); \
+	test -n "$$dir" || { echo "clean-oversized: cargo named no target directory" >&2; exit 1; }; \
+	test -d "$$dir" || { echo "clean-oversized: kept, no build output"; exit 0; }; \
+	files=$$(find "$$dir" -type f | wc -l | tr -d ' ') && \
+	kib=$$(du -sk "$$dir" | cut -f1) && \
 	size="$$files files, $$((kib / 1048576)) GiB" && \
 	if [ "$$files" -gt $(MAX_BUILD_FILES) ] || [ "$$kib" -gt $$(($(MAX_BUILD_GIB) * 1048576)) ]; then \
-		cargo clean --target-dir "$(CARGO_TARGET_DIR)" && echo "clean-oversized: cleaned, was $$size"; \
+		cargo clean --target-dir "$$dir" && echo "clean-oversized: cleaned, was $$size"; \
 	else \
 		echo "clean-oversized: kept, $$size"; \
 	fi
 ```
 
 - The output says `clean-oversized: cleaned` or `clean-oversized: kept`, followed by the size. A run reads that line.
+- Ask the toolchain where its output goes. A literal `target` beside the Makefile is wrong for a workspace member, whose
+  output sits at the workspace root, and for a project that sets `build.target-dir`. The target would then find nothing
+  and never clean.
 - Measure with `du`. `cargo clean` counts a hard-linked file once per link, so its total can be several times the disk
   use.
 - Set the limit to at least three times a fresh full build. Below that, the target cleans too often, and most builds
@@ -298,16 +301,16 @@ clean-oversized: ## Remove all build output once it passes a limit, e.g. make cl
 `/work-queue`, `/bug-sweep`, `land-branch`, `merge-fix-loop`, and `/test-audit` rebuild many times in one run. Each one
 runs `make clean-oversized` at the step it names, under these rules:
 
-- Run it only when the Makefile the run takes its checks from has the target. Without the target, skip the step and say
-  nothing.
-- Run it in the checkout or worktree that just built.
+- Run it for each Makefile that the step's builds and checks came from, from that Makefile's directory, in the checkout
+  or worktree that just built. A monorepo with one Makefile per app can have several. Skip a Makefile without the
+  target, and say nothing.
 - Skip it while any build, test, or program started from that output directory is running. Cleaning breaks a build in
   progress. Worktrees share one directory when `CARGO_TARGET_DIR` points them at it.
 - After it cleans, run the build as its own command before timing any test. The compile time would otherwise count as
   the test's cost.
 - When it cleans at two steps in a row for one directory, stop calling it for that directory. Tell the user that the
-  limit is too low for the project, with the size it printed each time. Keep both results in the run's own record, so
-  they survive a compacted context.
+  limit is too low for the project, with the size it printed each time. Keep both results in the run's own
+  state file or report, when it has one. Otherwise the count starts again after a compacted context.
 - A failure of the target never blocks the run. Name it in the report.
 
 ### Rust on macOS

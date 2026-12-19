@@ -535,6 +535,37 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
     assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
 
 
+# -- the build output cap ------------------------------------------------------------------
+#
+# `practices/makefile.md` holds the rules for calling `make clean-oversized` from a long run. The
+# section names every run that calls it, and each of those runs names the section and the file.
+
+CLEAN_OVERSIZED_HEADING = "Calling It From a Long Run"
+CLEAN_OVERSIZED_FILE = "practices/makefile.md"
+CLEAN_OVERSIZED_CALLERS = {
+    "/work-queue": "commands/work-queue.md",
+    "/bug-sweep": "skills/bug-sweep/SKILL.md",
+    "land-branch": "skills/land-branch/SKILL.md",
+    "merge-fix-loop": "skills/merge-fix-loop/SKILL.md",
+    "/test-audit": "skills/test-audit/SKILL.md",
+}
+
+
+def test_the_build_cap_section_names_its_callers() -> None:
+    text = (CLAUDE / CLEAN_OVERSIZED_FILE).read_text()
+    section = text.split(f"### {CLEAN_OVERSIZED_HEADING}\n", 1)[1].split("\n#", 1)[0]
+    missing = [name for name in CLEAN_OVERSIZED_CALLERS if f"`{name}`" not in section]
+    assert missing == []
+
+
+@pytest.mark.parametrize("caller", CLEAN_OVERSIZED_CALLERS.values())
+def test_build_cap_callers_name_the_section(caller: str) -> None:
+    text = " ".join((CLAUDE / caller).read_text().split())
+    assert "`make clean-oversized`" in text, f"{caller} does not run make clean-oversized"
+    assert f'"{CLEAN_OVERSIZED_HEADING}"' in text, f"{caller} does not name the section {CLEAN_OVERSIZED_HEADING!r}"
+    assert f"`{CLEAN_OVERSIZED_FILE}`" in text, f"{caller} does not name the file {CLEAN_OVERSIZED_FILE}"
+
+
 # -- startup budget ------------------------------------------------------------------------
 #
 # Every project that imports the baseline profile loads these files in every session, before any
