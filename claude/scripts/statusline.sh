@@ -21,9 +21,11 @@
 #
 #   statusline-usage-cache-<uuid>.json  Paid-account OAuth usage data (5hr/7day/extra quotas)
 #                                       TTL: 120s. Keyed by the account UUID, like
-#                                       the two files below. A session whose account
-#                                       cannot be trusted drops the -<uuid> part.
-#                                       See usage_account_id().
+#                                       the two files below. A session with a custom
+#                                       CLAUDE_CONFIG_DIR has dir-<md5 of its path>
+#                                       in place of <uuid>. Any other session whose
+#                                       account cannot be trusted drops the -<uuid>
+#                                       part. See usage_account_id().
 #
 #   statusline-usage-attempt-<uuid>     Empty stamp touched on every usage fetch
 #                                       attempt, success or not. No fetch runs
@@ -378,6 +380,24 @@ run_with_timeout() {
     return "$status"
 }
 
+# Print the name of the keychain entry that holds the session's login.
+#
+# Claude Code gives each custom CLAUDE_CONFIG_DIR its own entry, named with a hash of the path in composed Unicode
+# form. The docs say the entry is per directory, but not how it is named. The name was read from the arguments Claude
+# Code 2.1.351 passes to `security`. If a later version names it differently, the entry is not found. The read
+# never falls back to another directory's login.
+keychain_entry() {
+    local entry="Claude Code-credentials"
+    if [ -n "$CLAUDE_CONFIG_DIR" ]; then
+        local composed
+        composed=$(printf '%s' "$CLAUDE_CONFIG_DIR" | iconv -f UTF-8-MAC -t UTF-8 2>/dev/null)
+        entry+="-$(printf '%s' "${composed:-$CLAUDE_CONFIG_DIR}" | shasum -a 256 2>/dev/null | cut -c1-8)"
+    fi
+    echo "$entry"
+}
+
+# Print the session's OAuth token, or nothing when there is none. Claude Code keeps the login in the keychain on
+# macOS, and in .credentials.json elsewhere.
 get_oauth_token() {
     if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
         echo "$CLAUDE_CODE_OAUTH_TOKEN"
@@ -385,28 +405,39 @@ get_oauth_token() {
     fi
 
     if command -v security >/dev/null 2>&1; then
-        local blob
+        local blob status token
         # A keychain service that stops answering hangs this read forever, so it is capped
-        blob=$(run_with_timeout 3 security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null)
-        if [ -n "$blob" ]; then
-            local token
-            token=$(echo "$blob" | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
-            if [ -n "$token" ] && [ "$token" != "null" ]; then
-                echo "$token"
-                return 0
-            fi
+        blob=$(run_with_timeout 3 security find-generic-password -s "$(keychain_entry)" -w 2>/dev/null)
+        status=$?
+
+        # A killed read does not say whether the keychain holds the login, so the file may be a leftover from another
+        # account. Its quota would be recorded under the current one.
+        [ "$status" -eq 137 ] && return 0
+
+        token=$(echo "$blob" | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
+        if [ -n "$token" ]; then
+            echo "$token"
+            return 0
         fi
     fi
 
-    echo ""
+    # macOS also writes this file when the keychain refuses the login, such as when it is locked over SSH.
+    #
+    # A locked keychain may still hold a newer login than the file, so this can be an old login. It is used anyway,
+    # since the file is where a login made while locked goes. An expired token only fails the fetch.
+    local cred_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+    if [ -r "$cred_file" ]; then
+        jq -r '.claudeAiOauth.accessToken // empty' "$cred_file" 2>/dev/null
+    fi
 }
 
 # Print the account UUID the usage quota belongs to, then its organization UUID, on one line. Print nothing when the
 # account cannot be trusted. The organization is empty when the file lacks it.
 #
-# The IDs come from ~/.claude.json, which names the account behind the keychain token. A token from
-# CLAUDE_CODE_OAUTH_TOKEN may belong to another account, and a custom CLAUDE_CONFIG_DIR may keep its own account file,
-# so neither borrows the IDs. An ID that is not a plain UUID never reaches a file name or a query.
+# The IDs come from ~/.claude.json, which names the account behind the default directory's login, whether that is in
+# the keychain or in .credentials.json. A token from CLAUDE_CODE_OAUTH_TOKEN may belong to another account, and a
+# custom CLAUDE_CONFIG_DIR may keep its own account file, so neither borrows the IDs. An ID
+# that is not a plain UUID never reaches a file name or a query.
 usage_account_id() {
     [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$CLAUDE_CONFIG_DIR" ] || return 0
     local id org
@@ -1485,7 +1516,7 @@ SQL
 }
 
 # Fetch the OAuth usage quota into the cache file. Reading the keychain and the
-# request can take up to 5s, so this runs in the background once a cache exists.
+# request can take up to 8s, so this runs in the background once a cache exists.
 fetch_usage() {
     local token response
     token=$(get_oauth_token)
@@ -1523,11 +1554,15 @@ if $is_bedrock; then
 else
     # Every session on the machine shares these files, so they are keyed by account. Unkeyed, a switch to another
     # account would draw the old account's quota, and the old account's attempt stamp would hold off the fetch.
+    #
+    # A custom config directory has its own login but no trusted account, so its path is the key instead.
     read -r usage_account usage_org <<< "$(usage_account_id)"
-    if [ -n "$usage_account" ]; then
-        cache_file="${cache_dir}/statusline-usage-cache-${usage_account}.json"
-        attempt_file="${cache_dir}/statusline-usage-attempt-${usage_account}"
-        usage_lock="${cache_dir}/statusline-usage-${usage_account}.lock"
+    usage_key="$usage_account"
+    [ -n "$CLAUDE_CONFIG_DIR" ] && usage_key="dir-$(hash_string "$CLAUDE_CONFIG_DIR")"
+    if [ -n "$usage_key" ]; then
+        cache_file="${cache_dir}/statusline-usage-cache-${usage_key}.json"
+        attempt_file="${cache_dir}/statusline-usage-attempt-${usage_key}"
+        usage_lock="${cache_dir}/statusline-usage-${usage_key}.lock"
     fi
 
     needs_refresh=true

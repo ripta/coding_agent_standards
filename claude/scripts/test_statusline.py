@@ -13,11 +13,13 @@ screenshot.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import stat
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -749,28 +751,164 @@ def test_another_accounts_recent_attempt_does_not_block_a_fetch(env: dict) -> No
 
 @pytest.mark.parametrize(
     "case",
-    ["environment token", "no account in the file", "malformed account", "custom config dir"],
+    ["environment token", "no account in the file", "malformed account"],
 )
 def test_an_untrusted_account_uses_the_unkeyed_cache(env: dict, case: str) -> None:
-    """A token from CLAUDE_CODE_OAUTH_TOKEN may belong to a different account than ~/.claude.json names, and a custom
-    CLAUDE_CONFIG_DIR may hold a different account file. Borrowing the file's account would draw, and later record,
-    the wrong account's quota. A malformed ID must not reach a file name."""
+    """A token from CLAUDE_CODE_OAUTH_TOKEN may belong to a different account than ~/.claude.json names. Borrowing the
+    file's account would draw, and later record, the wrong account's quota. A malformed ID must not reach a file
+    name."""
     session = env
     if case == "environment token":
         _sign_in(env, ACCOUNT_A)
     elif case == "no account in the file":
         session = _keychain_session(env)
         (Path(env["HOME"]) / ".claude.json").write_text("{}")
-    elif case == "malformed account":
+    else:
         session = _keychain_session(env)
         _sign_in(env, "../../escape")
-    else:
-        session = {**_keychain_session(env), "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / "other-config")}
-        _sign_in(env, ACCOUNT_A)
 
     _write_cache(env, _five_hour(91))
     _write_account_cache(env, ACCOUNT_A, _five_hour(11))
     assert _percents(_usage_tail(session)) == ["91"]
+
+
+DEFAULT_KEYCHAIN_ENTRY = "Claude Code-credentials"
+
+
+def _keychain_entry(config_dir: str) -> str:
+    """The entry Claude Code 2.1.351 asks `security` for under a custom CLAUDE_CONFIG_DIR. Observed by running it with
+    a stub `security` that logged its arguments."""
+    return f"{DEFAULT_KEYCHAIN_ENTRY}-{hashlib.sha256(config_dir.encode()).hexdigest()[:8]}"
+
+
+def _stub_keychain(env: dict, entries: dict[str, str], missing_status: int = 44) -> None:
+    """Make `security` hold one token per entry name. Any other entry exits with missing_status: 44 is what it
+    returns for an entry that does not exist, and 36 for a locked keychain that cannot prompt."""
+    cases = "".join(
+        f"""*" -s {name} "*) echo '{json.dumps({"claudeAiOauth": {"accessToken": token}})}' ;;\n"""
+        for name, token in entries.items()
+    )
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "security",
+        f'case " $* " in\n{cases}*) exit {missing_status} ;;\nesac\n',
+    )
+
+
+def _stub_quota_per_token(env: dict, percents: dict[str, float]) -> None:
+    """Make `curl` answer each token with its own five-hour quota, and log every request."""
+    cases = "".join(
+        f"""*"Bearer {token} "*) echo '{json.dumps(_five_hour(percent))}' ;;\n"""
+        for token, percent in percents.items()
+    )
+    _stub(
+        Path(env["PATH"].split(":")[0]),
+        "curl",
+        f'echo "$*" >> "$HOME/curl.log"\ncase "$*" in\n{cases}esac\n',
+    )
+
+
+def _write_credentials(config_dir: Path, token: str) -> None:
+    config_dir.mkdir(exist_ok=True)
+    (config_dir / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": token}}))
+
+
+def _without_token(env: dict) -> dict:
+    return {k: v for k, v in env.items() if k != "CLAUDE_CODE_OAUTH_TOKEN"}
+
+
+@pytest.mark.parametrize("status", [44, 36], ids=["no keychain entry", "locked keychain"])
+def test_a_login_in_the_credentials_file_fetches_usage(env: dict, status: int) -> None:
+    """Linux keeps the login only in .credentials.json, and macOS does when the keychain refuses the write. Ignoring
+    the file skips every fetch silently, so no quota is drawn or recorded."""
+    _stub_keychain(env, {}, missing_status=status)
+    _stub_quota_per_token(env, {"file-token": 17})
+    _write_credentials(Path(env["HOME"]) / ".claude", "file-token")
+
+    assert _percents(_usage_tail(_without_token(env))) == ["17"]
+    assert _query(env, "SELECT five_hour_pct FROM samples") == [(17.0,)]
+
+
+def test_the_keychain_wins_over_the_credentials_file(env: dict) -> None:
+    """A login that moved back into the keychain can leave an old file behind. Preferring the file would draw the old
+    login's quota."""
+    _stub_keychain(env, {DEFAULT_KEYCHAIN_ENTRY: "keychain-token"})
+    _stub_quota_per_token(env, {"keychain-token": 11, "file-token": 17})
+    _write_credentials(Path(env["HOME"]) / ".claude", "file-token")
+
+    assert _percents(_usage_tail(_without_token(env))) == ["11"]
+
+
+def test_a_hung_keychain_does_not_fall_back_to_the_file(env: dict) -> None:
+    """A read that timed out says nothing about where the login is. The keychain may hold the current one, and the
+    file an older account's, whose quota would be recorded under the current account. This waits out the script's
+    three-second cap, since only a real hang reaches it."""
+    _stub(Path(env["PATH"].split(":")[0]), "security", "exec sleep 60\n")
+    _stub_quota_per_token(env, {"file-token": 17})
+    _write_credentials(Path(env["HOME"]) / ".claude", "file-token")
+
+    assert _percents(_usage_tail(_without_token(env))) == []
+    assert not (Path(env["HOME"]) / "curl.log").exists()
+
+
+def test_a_custom_config_dir_reads_its_own_keychain_entry(env: dict) -> None:
+    """Claude Code keys the keychain entry to a custom CLAUDE_CONFIG_DIR. Reading the default entry draws another
+    account's quota."""
+    custom = str(Path(env["HOME"]) / "work")
+    _stub_keychain(env, {DEFAULT_KEYCHAIN_ENTRY: "default-token", _keychain_entry(custom): "work-token"})
+    _stub_quota_per_token(env, {"default-token": 11, "work-token": 22})
+
+    assert _percents(_usage_tail({**_without_token(env), "CLAUDE_CONFIG_DIR": custom})) == ["22"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the keychain, and iconv's UTF-8-MAC, exist only on macOS")
+def test_an_accented_config_dir_is_composed_before_it_is_hashed(env: dict) -> None:
+    """Claude Code hashes the NFC form of the path. Hashing a decomposed path as typed names an entry that does not
+    exist."""
+    composed = str(Path(env["HOME"]) / "caf\u00e9")
+    decomposed = str(Path(env["HOME"]) / "cafe\u0301")
+    _stub_keychain(env, {_keychain_entry(composed): "work-token"})
+    _stub_quota_per_token(env, {"work-token": 22})
+
+    for config_dir in (composed, decomposed):
+        assert _percents(_usage_tail({**_without_token(env), "CLAUDE_CONFIG_DIR": config_dir})) == ["22"]
+
+
+def test_a_custom_config_dir_falls_back_to_its_own_file(env: dict) -> None:
+    custom = Path(env["HOME"]) / "work"
+    _stub_keychain(env, {DEFAULT_KEYCHAIN_ENTRY: "default-token"})
+    _stub_quota_per_token(env, {"default-token": 11, "default-file-token": 12, "work-file-token": 22})
+    _write_credentials(Path(env["HOME"]) / ".claude", "default-file-token")
+    _write_credentials(custom, "work-file-token")
+
+    assert _percents(_usage_tail({**_without_token(env), "CLAUDE_CONFIG_DIR": str(custom)})) == ["22"]
+
+
+def test_a_custom_config_dir_with_no_login_borrows_nothing(env: dict) -> None:
+    """Every source here belongs to the default directory: its keychain entry, its file, its account's cache, and the
+    unkeyed cache. Drawing any of them shows another account's quota."""
+    _stub_keychain(env, {DEFAULT_KEYCHAIN_ENTRY: "default-token"})
+    _stub_quota_per_token(env, {"default-token": 11, "default-file-token": 12})
+    _write_credentials(Path(env["HOME"]) / ".claude", "default-file-token")
+    _sign_in(env, ACCOUNT_A)
+    _write_account_cache(env, ACCOUNT_A, _five_hour(13))
+    _write_cache(env, _five_hour(14))
+
+    session = {**_without_token(env), "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / "work")}
+    assert _percents(_usage_tail(session)) == []
+    assert not (Path(env["HOME"]) / "curl.log").exists()
+
+
+def test_custom_config_dirs_do_not_share_a_cache(env: dict) -> None:
+    """Two directories are usually two accounts. With one cache between them, the second session draws the first one's
+    quota, and the first one's attempt stamp holds off its fetch."""
+    _stub_quota_per_token(env, {"work-token": 22, "home-token": 33})
+    work = {**env, "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / "work"), "CLAUDE_CODE_OAUTH_TOKEN": "work-token"}
+    home = {**env, "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / "home"), "CLAUDE_CODE_OAUTH_TOKEN": "home-token"}
+
+    assert _percents(_usage_tail(work)) == ["22"]
+    assert _percents(_usage_tail(home)) == ["33"]
+    assert _percents(_usage_tail(work)) == ["22"]
 
 
 ORG_A = "cccccccc-0000-4000-8000-000000000003"
