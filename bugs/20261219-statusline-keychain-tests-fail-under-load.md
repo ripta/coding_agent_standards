@@ -2,12 +2,13 @@
 
 **Status:** open
 
-**Validation:** the first test's cause is confirmed by a delayed stub. The second test's cause is read from the code, not
-reproduced.
+**Validation:** the first test's cause is confirmed by a delayed stub. The second test's cause is read from the code,
+not reproduced.
 
 ## Observed
 
-`make ci` failed twice on 2026-12-19, on a different test each time, with the load average between 20 and 26 on 14 cores:
+`make ci` failed twice on 2026-12-19, on a different test each time. The load average was between 20 and 26, on 14
+cores:
 
 - `test_a_hung_keychain_read_is_killed` raised `FileNotFoundError` for `security.pid`, in the default Python run
 - `test_a_fetch_records_a_sample_and_its_limits` raised `OperationalError: unable to open database file`, in the Python
@@ -27,7 +28,7 @@ replace `security` with a shell stub. On a busy machine the stub may not run wit
 
 ## Repro
 
-1. In `test_a_hung_keychain_read_is_killed`, put `sleep 4; ` before `echo $$` in the stub.
+1. In `test_a_hung_keychain_read_is_killed`, put `sleep 4;` before `echo $$` in the stub.
 2. Run `uvx --with pyyaml pytest -q claude/scripts/test_statusline.py -k hung_keychain`.
 
 Expected: the test passes, since the read was still cut short and its process is gone. Actual: `FileNotFoundError` for
