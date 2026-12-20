@@ -12,5 +12,6 @@ this profile. Its own `README.md` holds the rules specific to that repository.
 @../rules/sentence-structure.md
 @../rules/writing-voice.md
 @../rules/shell-discipline.md
+@../rules/long-waits.md
 @../rules/disclosure.md
 @../knowledge/wiki.md

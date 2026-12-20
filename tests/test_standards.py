@@ -573,7 +573,7 @@ def test_build_cap_callers_name_the_section(caller: str) -> None:
 # work needs to an on-demand doc, or a hook or a test. Raise the budget only when the new text must
 # govern every session. `standards_imports.py weight` shows what a given project loads.
 
-BASELINE_BUDGET_BYTES = 85_000
+BASELINE_BUDGET_BYTES = 88_000
 
 
 def test_the_baseline_profile_fits_its_startup_budget() -> None:

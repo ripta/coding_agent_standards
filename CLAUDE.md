@@ -110,6 +110,7 @@ profile's on-demand docs are left out here too. When the plugin's hook names one
 @claude/rules/sentence-structure.md
 @claude/rules/writing-voice.md
 @claude/rules/shell-discipline.md
+@claude/rules/long-waits.md
 @claude/rules/guardian-requests.md
 @claude/rules/research-limits.md
 @claude/rules/disclosure.md

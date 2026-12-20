@@ -13,6 +13,7 @@ Minimal standards applied to all projects.
 @../rules/sentence-structure.md
 @../rules/writing-voice.md
 @../rules/shell-discipline.md
+@../rules/long-waits.md
 @../rules/guardian-requests.md
 @../rules/research-limits.md
 @../rules/disclosure.md
