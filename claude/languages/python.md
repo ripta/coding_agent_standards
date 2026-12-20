@@ -67,6 +67,7 @@ Makefile
 ## Formatting & Linting
 
 - Use `ruff` for both formatting and linting; no black, flake8, or isort
+
 - Configure in `pyproject.toml`:
 
   ```toml

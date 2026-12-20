@@ -155,11 +155,14 @@ Read `html.md` first.
 
 1. When the theme came from a pointer or a description, save it where the user approved in the outline. Otherwise keep
    it in the scratchpad, and pass its path to the build
+
 2. Render each d2 diagram to `assets/<name>.svg`, with its `theme-overrides` taken from the deck theme's colors. Copy
    every other local image the deck shows into `assets/`
+
 3. Write `slides.html` in the deck directory, in the vocabulary `html.md` defines. The presenterm deck's rules still
    hold. Follow the outline's slide types and `style.md`'s limits, and source every number. Give every main slide a
    speaker note, and start the appendix with a divider
+
 4. Build it:
 
    ```sh

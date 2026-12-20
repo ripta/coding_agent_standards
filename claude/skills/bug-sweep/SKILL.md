@@ -161,9 +161,11 @@ that file means that directory, since a subagent reads the file raw.
 1. **Triage.** Take the status snapshot and keep it. Start a fresh `general-purpose` agent with model
    `sonnet`. Tell it to read `bug-triage/SKILL.md` and run it as `unattended <bug file> <build command>`. Tell it to
    report any other bug it finds instead of filing it.
+
 2. **Check the edits.** Take the status snapshot again. Compare it with the one kept before the agent started. Every
    file that changed since then must be in the agent's report. Check that the bug file's status line and the
    index row agree. When anything else changed, stop the run. Report the stray files, and leave them in place.
+
 3. **Act on the outcome.**
    - `closed`, `by-design-candidate`, `needs-design`, `inconclusive`: commit the bug file, and the index when it
      changed. Check that a `by-design-candidate` bug is still open. Only the user closes a bug as by design.
@@ -172,6 +174,7 @@ that file means that directory, since a subagent reads the file raw.
    - `fix-candidate`: commit the bug file with its estimate. When the bug file already has a `## Sweep Attempts` entry,
      an earlier sweep failed to fix it. Treat it as `needs-design`, and name that attempt in the final report. A person
      decides whether to try again. Otherwise go to step 4.
+
 4. **Check the estimate.** Start a `design-critic` agent. Give it the bug file with its estimate, the decisions the
    triage agent judged trivial with its reasons, and the files the fix would touch. Give it the definition of trivial
    and non-trivial from `bug-triage` Step 4. Ask it to find any decision that is non-trivial, missing, or more than a
@@ -179,11 +182,13 @@ that file means that directory, since a subagent reads the file raw.
    - When it finds one, add it to the bug's `Estimate:` line by name. The bug is now `needs-design`. Commit the bug
      file.
    - When it finds none, go to step 5.
+
 5. **Fix.** Take the status snapshot and keep it. Start a second fresh `general-purpose` agent with model
    `sonnet`. Tell it to read `bug-triage/SKILL.md` and run it as `unattended fix <bug file> <build command>`. Do not
    resume the triage agent. Give it the triage report in its brief instead. It runs only the formatter and the
    regression test. Ask it to name the regression test, the files of the fix apart from the test, and the tests those
    files reach.
+
 6. **Check the fix.** Do step 2's check again, against the output kept in step 5. Then act on its report:
    - `fixed`: confirm the regression test yourself. Stash the fix's files apart from the test, by path, in the repo
      that owns them, with `git -C <repo> stash push -m "bug-sweep check: <bug file name>" -- <paths>`. Give it the
@@ -210,7 +215,9 @@ that file means that directory, since a subagent reads the file raw.
      When the regression test fails in the check, treat the report as `suite-failed`. A failing regression test is
      always `suite-failed`, and attribution never covers it. When any other test fails outside the known-red ones, go to
      step 7 to attribute it.
+
    - `test-did-not-fail` or `suite-failed`: go to step 7. The fix agent's own regression test failed, so no check ran.
+
 7. **Attribute a failure, and roll back a failed fix.** A failing scoped check may come from an earlier commit's break.
    Rule that out before demoting the fix. Never create or switch a branch or a worktree to do it, and never check out
    an earlier commit, in any repo, submodule repos included. The earlier commit is the repo's HEAD with the fix
@@ -249,7 +256,9 @@ that file means that directory, since a subagent reads the file raw.
    after the stash, without the fix's regression test. That run is the rollback run alone.
 
    When step 6's check ran and its regression test failed, the list already exists. Reuse it, and attribute nothing.
+
 8. **Record it.** Write the outcome and any commit subject to the run file.
+
 9. **Cap the build output.** When this bug built anything and the project has the target, run `make clean-oversized`.
    Follow "Calling It From a Long Run" in `practices/makefile.md` of the coding standards repo. Write each result to the
    run file.

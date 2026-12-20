@@ -7,6 +7,7 @@ These are verified `gcloud` behaviors. Each one costs a round trip when you assu
 
 - `--project` takes a project ID, such as `my-proj`, not a project number, such as `134954827775`. `gcloud builds`
   rejects a number, and other command groups vary. An ID works everywhere.
+
 - A Cloud Build details URL carries the project number, as `?project=<number>`. GitHub check runs link to these URLs.
   Resolve the number before passing it anywhere:
 

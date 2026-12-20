@@ -39,14 +39,17 @@ the proposal is in a git repository, and whether the proposal file has uncommitt
 Then ask the entry gates in one AskUserQuestion call:
 
 1. **Proposal**: "Is this the proposal you want to review: `PROJ-NNN: Title`?" If the user says no, stop.
+
 2. **Mode**: which review mode to run. Skip this question when the user named a mode when invoking the skill, or when
    the status is `implemented`. List the options in this order:
    - **Autonomous**: decide every question, iterating with the critic until each converges. One review gate at the
      end. See "Autonomous Mode"
    - **Converge, then ask**: iterate with the critic until each question converges, then ask each round as usual
    - **Manual**: one critique pass per round, then ask each round
+
 3. **Redesign**: only when the status is neither `draft` nor `implemented`, and the review is not a continuation. A
    `designing` proposal with open questions or unreviewed `(autonomous...)` entries is a continuation. See Step 2.
+
 4. **Commit**: whether and when to commit the proposal. Skip it when the proposal is not in a git repository, or when
    the status is `implemented`. List the options in this order:
    - **Commit once at the end (Recommended)**: one commit after the review is done and every change is in
@@ -589,8 +592,11 @@ Then ask in one AskUserQuestion call, or successive calls of up to four question
 
 1. The retraction question, when the review recorded one. Mark retracting `(Recommended)` only under the rule in Step 3
    #4. A retraction picked here makes the other gate questions moot, so ask it alone first
+
 2. Each `USER'S CALL`, with its options. Put the judge's lean in its description, unmarked
+
 3. Each growth question, with the options "When the Design Keeps Growing" lists
+
 4. Each pending override, as its own single-select question:
    - Open with what the user decided and the date from its `**Decided by:**` line. Then say what the review recommends
      and why
@@ -599,6 +605,7 @@ Then ask in one AskUserQuestion call, or successive calls of up to four question
    - List the user's decision second, labeled as the user's, with its date, such as `Version 1 (your decision,
      2026-11-26)`. Its description says what the user gets with it. It names each risk the override would have
      mitigated, and says that picking it accepts those risks
+
 5. Each red-flagged addition and contested decision, as its own single-select question. With none, skip this. Ask the
    design question itself, never whether to reopen it:
    - State the situation the decision governs, in concrete terms
@@ -611,6 +618,7 @@ Then ask in one AskUserQuestion call, or successive calls of up to four question
    A pick other than the first overturns the decision. So does an answer through "Other" that states a choice. An answer
    that asks a question overturns nothing. Answer it in prose, as "Discuss" in Step 5 says, and change nothing until the
    user settles it
+
 6. Each gated item from "What the user authorizes by choosing it" that the review produced, except `accepted` and ADRs
 
 Resolve each pending override as "A User's Decision" in `proposals.md` says, and remove its line.
@@ -668,9 +676,12 @@ miss it. A long summary buries them, so keep it short, and never list every deci
    - Each growth question asked, with its requirement and the user's answer
 
    With none, write "No red flags" on one line.
+
 2. **Size**, one line: milestones, settled decisions, and risks, from the "Review start" entry to now.
+
 3. **Contested**, one line each: every judge ruling, every provisional decision, and every decision with dissent left
    standing. Autonomous mode only.
+
 4. **Everything else**, one line: how many other decisions were made, and that the Decision Log holds them. Add how
    many findings were routed to milestone checks, and which milestones got them. Add how many gaps were dropped because
    an existing path already met their goal.

@@ -51,10 +51,12 @@ behaviors that cost round trips, such as `--project` rejecting a project number.
 
 1. Get the head commit SHA of the PR:
    `gh pr view <number> --json headRefOid --jq .headRefOid`
+
 2. Find the build's region. Builds from regional triggers do not appear in the
    default `global` listing, and `--region=-` is rejected. Read `region` from
    `~/.config/coding_agent_standards/cloudbuild.json`. If it is absent, ask the
    user.
+
 3. Match a build to each failed check from Step 3. Several triggers can build
    one commit, such as one per app in a monorepo. A listing by commit SHA holds
    the builds of every trigger, so its first entry can be a build that passed.
@@ -105,9 +107,11 @@ behaviors that cost round trips, such as `--project` rejecting a project number.
    `<config>` below. An empty value means the trigger holds an inline spec. Read
    it with `gcloud builds triggers describe <trigger> --region=<region> --format=yaml`
    and use its `build:` block as `<config>`.
+
 5. Download the full build log by running
    `gcloud builds log <build-id> --region=<region>` through `cg_run`. The run's
    captured stdout file is the log.
+
 6. If the log download fails, inform the user and stop
 
 When several checks failed, run items 3 to 5 of this step for each one, then
@@ -119,9 +123,11 @@ then covers every failure together.
 Use the downloaded log file (not API calls) for all analysis.
 
 1. Read the log file
+
 2. Grep for error patterns: `FAIL`, `error:`, `TIMEOUT`, `timed out`,
    `panic`, `SIGTERM`, `killed`, and the failing step's id as named in
    `<config>`
+
 3. Categorize the failure:
 
    **Timeout**: Look for `TIMEOUT`, `timed out`, `SIGTERM`, `killed`, or a

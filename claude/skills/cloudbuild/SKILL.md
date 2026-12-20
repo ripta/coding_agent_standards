@@ -98,15 +98,20 @@ Do all of this before any question. Most answers are already on disk.
    `repo.nameWithOwner` gives the GitHub owner and repo. In a fork checkout
    that is the base repo, not the fork on `origin`. Triggers belong on the base
    repo, since a fork builds nothing.
+
 2. Preflight's `base` gives the default branch. When preflight cannot reach
    `gh`, ask the user for the repo and the branch.
+
 3. List the configs at any depth with
    `git ls-files --cached --others --exclude-standard -- ':(glob)**/cloudbuild*.yaml' ':(glob)**/cloudbuild*.yml'`.
    Audit each one found. A component with no config of its own still gets
    authored.
+
 4. Read the root `Makefile` and list its targets. Note whether `ci`, `test`,
    `lint`, `build`, and `dist` exist.
+
 5. Glob for `Dockerfile*`.
+
 6. Look for per-app deploy units. A monorepo has them when two or more
    directories below the root each carry their own `Makefile`, `Dockerfile*`, or
    deploy config, such as `app.yaml`, `Chart.yaml`, `fly.toml`, or
@@ -116,12 +121,15 @@ Do all of this before any question. Most answers are already on disk.
    too, and step 2 asks which candidates are apps. Also note what an app could
    build from outside its directory: the root `Makefile`, `go.mod`, `go.work`, a
    root lockfile, and shared library directories.
+
 7. Check for a `.gitmodules` file. When one exists, the build may need the
    submodule fragment. Whether the trigger's checkout includes submodule contents
    is unverified, as `fragments.yaml` explains.
+
 8. Identify the toolchain from the lockfile or manifest: `go.mod`, `Cargo.toml`,
    `package.json`, `build.zig`, `pyproject.toml`. In a monorepo, read each
    candidate's own.
+
 9. Check for prior builds, which set the timeout in step 4:
 
    ```sh
@@ -133,6 +141,7 @@ Do all of this before any question. Most answers are already on disk.
    For a per-app config, narrow the prefix to `^<repo>-<app>-` with the app path
    normalized as `triggers.md` does. Another app's builds say nothing about this
    one.
+
 10. Check for existing triggers:
     `gcloud builds triggers list --region=<region> --format='value(name)'`.
 

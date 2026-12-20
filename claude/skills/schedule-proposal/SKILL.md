@@ -54,9 +54,11 @@ Do all of this before any question.
    `python3 ${CLAUDE_SKILL_DIR}/../../scripts/detect_era.py --specs-dir <specs dir>`. If it reports era 0, 1, 2,
    `mixed`, or `partial`, the project has not finished migrating to era 3. Stop and tell the user to migrate first, with
    `/migrate-era`. Era 3, or no era at all for a project with no scheduled work yet, may go on.
+
 2. **Queue.** Read `queue.md` in the proposals directory, and `history.md` when it exists. Together they are the
    queue, and "queue row" below means a row in either file. If `queue.md` does not exist, this is the project's first
    scheduled work. Step 5 creates it in the form `plans.md` "The Queue File" gives.
+
 3. **Recommend, when no ID was given.** Run `proposals.py candidates --proposals-dir <dir>`. Show its tiers, as
    `plans.md` "Choosing What to Schedule" describes, in its order. For each candidate, give its unscheduled milestones,
    what it unblocks, the open bugs it cites, its `**Created:**` date, and a one-line reason drawn from its `motivation`.
@@ -69,11 +71,14 @@ Do all of this before any question.
    route any not-schedulable ones to `proposal-reviewer`, and stop. Stop as well on "Do not schedule".
 
    The picks are the batch. Continue as if they had been the arguments.
+
 4. **Batch order.** With several proposals, put each after any proposal in the batch that its Dependencies section
    names. Otherwise keep the order they were given or picked in. A dependency cycle in the batch is a stop.
+
 5. **Proposal.** For each proposal, find `<ID>-*.md` in the proposals directory. If none exists, tell the user and stop.
    Read it and capture the title, `**Status:**`, `**Tradeoffs:**` if present, Dependencies, Design Decisions (Settled),
    Design Decisions (Open), Milestones, Risks, and the Decision Log.
+
 6. **Validate.** Run `proposals.py check --proposals-dir <dir>`. Stop and report the failed check if any of these is
    true. In a batch, drop only the failing proposal and report it. The others go on, unless one of them depends on it:
    - The proposal's `**Status:**` is anything other than `accepted`.
@@ -81,14 +86,17 @@ Do all of this before any question.
      an index row that disagrees.
    - Design Decisions (Open) contains any item. An empty or absent section is fine. Route the user to
      `proposal-reviewer`.
+
 7. **Unscheduled milestones.** List the proposal's milestones that are not `DONE` or `DROPPED` and that no queue row
    names. If there are none, tell the user the proposal is already fully scheduled, name its rows, and stop. A
    proposal may already have some rows. Then the unscheduled milestones must form one or more contiguous ranges that
    follow its last scheduled milestone. A gap between scheduled milestones cannot be filled, since rows of one
    proposal run in order. Stop and tell the user when you find one. Note whether its existing rows carry notes,
    since every row of a multi-row proposal needs one.
+
 8. **A revived proposal.** If the Decision Log has an entry that recorded removed queue rows at a deferral, read the
    ranges, depends-on cells, and notes it recorded. Offer them as the starting layout in Step 4.
+
 9. **Dependencies.** For each `PROJ-NNN` in the proposal's Dependencies, find its state. A proposal earlier in the
    batch counts as `accepted` with queue rows, since its rows land first:
    - `implemented`: the dependency is met. It needs no depends-on entry.
@@ -122,6 +130,7 @@ Do all of this before any question.
      question and no depends-on marker.
 
    Every other entry is a plain dependency.
+
 10. **Positions.** Note where new rows can go. A new row goes in `queue.md`, at the end or before any unfinished row.
     A finished row still in `queue.md`, from before `history.md` existed, is not a position. A row must not go above a
     row it depends on, or above an earlier row of the same proposal.

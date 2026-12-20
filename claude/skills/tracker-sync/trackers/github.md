@@ -27,6 +27,7 @@ inline, so quoting cannot corrupt them.
     `repository_url`, not the parent's repo. If the parent has no
     sub-issues but its body has a task list (`- [ ] #123`, `- [ ] owner/repo#123`),
     the task list is the membership.
+
   - `milestone`:
 
     ```sh
@@ -39,18 +40,24 @@ inline, so quoting cannot corrupt them.
 
   `--limit 1000` is a cap, not pagination. If a listing returns exactly the
   cap, page with `gh api --paginate` instead.
+
 - **Read ticket:** `gh issue view <N> -R <owner>/<repo> --json <fields>` with
   `title,body,state,stateReason,assignees,comments,url`.
+
 - **Comment:** `gh issue comment <N> -R <owner>/<repo> --body-file <file>`.
+
 - **Edit description:** write the full new body to a file, then
   `gh issue edit <N> -R <owner>/<repo> --body-file <file>`.
+
 - **Close:** `gh issue close <N> -R <owner>/<repo> --reason completed`
   (`--reason "not planned"` for won't-do or duplicate). Put the closing
   comment in a separate `gh issue comment` call so it is never lost to a
   failed close. For a tracking issue that uses a task list, also tick the
   child's box in the parent body. That edit is part of the same approved
   action.
+
 - **Assign:** `gh issue edit <N> -R <owner>/<repo> --add-assignee <assignee>`.
+
 - **Create in group:**
   `gh issue create -R <owner>/<repo> --title ... --body-file <file>` plus
   `--milestone "<title>"` or `--label "<name>"`. For a tracking issue, attach

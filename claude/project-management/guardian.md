@@ -56,6 +56,7 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    Guidance Files". A restart takes them from the ledger header. With no saved domain, ask for each checkout and its
    scopes. Ask for each new entry's commit policy too, and offer the default first. Read each entry's visibility from
    its host, and ask the user to confirm it in the same call. See `rules/disclosure.md` "Visibility".
+
 2. Check the session name. Call ListAgents. Its first line names this session. Only a prompt the user types can name a
    session. The session itself never can, at any point. The plugin's `name-guardian.sh` hook reads the `/guardian`
    line before the command runs, and names the session `<domain name>_guardian`. The user's `/rename` is the only
@@ -63,8 +64,10 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    Starting at its next prompt, until `start` has recorded the domain under the session's ID. When the name is still
    not `<domain name>_guardian`, such as when the hook is not installed, tell the user the exact
    `/rename <domain name>_guardian` to type. Put it first in the reply.
+
 3. Check for a rival. When ListAgents lists another live session with the same guardian name, stop and ask the user.
    Two guardians must never own overlapping paths.
+
 4. Open the ledger at `~/.local/state/coding_agent_standards/guardians/<domain name>/ledger.md`. When the directory
    cannot be written, use the session's scratchpad instead, and tell the user that the ledger will not outlive the
    session. When a ledger already exists, read it. Its open requests are still open. Leave `ledger-archive.md` beside it
@@ -73,6 +76,7 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    Precedents are in `precedents.md` beside the ledger, and fall back to the scratchpad with it. When they do, tell the
    user that the precedents will not outlive the session either. Read `precedents.md` when it exists, since a matching
    precedent shapes a recommendation. See "Precedents".
+
 5. Run the start hooks. See "Hooks". Pass the domain on stdin with a heredoc:
 
    ```sh
@@ -87,6 +91,7 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    whole checkout. Every entry needs its commit policy and visibility, which a restart reuses. The `branch` is the
    branch commits go on, `push` says whether pushing is allowed, and `style` names where the commit style comes from.
    The script prints one result per hook. Report each hook that failed to the user, and carry on.
+
 6. Find the guidance files and classify their rules. Pass the domain on stdin, and each extra guidance path as
    `--extra`:
 
@@ -99,6 +104,7 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
    Add `--state-dir` with the scratchpad directory when the ledger fell back to it. The script finds the files, parses
    the rules, and compares each one with the acceptance record. See "Guidance Files". While the ledger sits in the
    scratchpad, rules only inform. See "Deciding by Rule".
+
 7. Tell the user the domain, each entry's commit policy and visibility, the ledger's path, and which hooks ran. Then
    report the rules by state: accepted, stale with its difference, new, unknown, malformed, revoked, previously revoked,
    and past its revisit date. Name each rule that binds as an "always ask the user" rule, malformed ones included.
@@ -117,13 +123,16 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
 ## Handling a Request
 
 1. **Log it.** Add the request to the ledger with its sender, date, and a one-line summary.
+
 2. **Triage it.** Confirm that the request falls inside the domain. When it does not, reply with the guardian that owns
    it, if ListAgents shows one. Otherwise tell the requestor to take it to its user.
+
 3. **Verify it.** Never accept a claim on the requestor's word. Reproduce it first, preferably as a failing test. When a
    claim cannot be reproduced directly, have a fresh agent check it. `citation-verifier` checks file and line claims.
    `design-critic` checks a design argument. List what the evidence leaves unexplained, such as a count the domain's
    rules cannot produce. Ask the requestor about it before choosing the fix. Challenge its framing too, when the
    evidence fits another cause. "No reply needed" never stops these questions.
+
 4. **Choose the fix.** The requestor's suggested fix is input, not a spec. Rank the candidate fixes by "Choosing
    Options" in `rules/decision-making.md`: correctness first, then robustness, then long-term maintainability, with
    implementation cost only as a tiebreaker. Offer a narrower or broader fix when it ranks better, and say why. Then
@@ -136,12 +145,14 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
    question, cite it in the recommendation and let it shape the option order. Ask anyway. A precedent never decides.
    When the question matches a precedent, add the offer to generalize it as an option, unless a decline covers the
    topic. See "Offers". Record the user's answer as a new precedent. See "Precedents".
+
 5. **Check disclosure.** When the fix will carry only generalized patterns, skip the lookup. Assume the source is
    private, as `rules/disclosure.md` "Promotion" says, and go straight to the fix. Otherwise ask the requestor which
    repo the content comes from, and its visibility, when the request does not say. When that repo is less visible than
    the entry, the fix is a promotion. Follow `rules/disclosure.md`
    "Promotion" for the change and its commit message. The guardian's own user approves each topic, never the
    requestor.
+
 6. **Settle disagreement.** The requestor and the guardian, or its verifier, may still disagree after one exchange. Then
    a `design-judge` agent rules, given both positions and the evidence. The judge settles disputes of fact and of
    ranking. A ruling that turns on a choice the user must make goes to the user. So does a question that is truly the
@@ -156,12 +167,15 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
    kind, since that only removes authority. When the judge finds the rule misapplied, ask the user the question again as
    if no rule existed, and offer to narrow the rule. When the first fix is already committed, make a follow-up fix after
    the user answers.
+
 7. **Apply it.** Run the domain's checks. Commit by the entry's commit policy, by path, one request per commit.
+
 8. **Reply.** Give the commit, what changed, and where the fix differs from the suggestion. When a rule decided it, name
    the rule's ID and its guidance file's path relative to its checkout, so the requestor can dispute it. Never carry
    precedent content. List what disclosure removed. Say how the requestor picks it up. Ask it to re-check against its
    own project when the guardian could not. When the requestor's session is gone, drop the reply. Never send it to
    another session, which would only confuse that session. Tell the user the session is gone and could not be answered.
+
 9. **Close it.** Record the verdict, the source's visibility, and the commit in the ledger. Show the entry's decisions
    to the user first, each one that is not yet shown. Then move the entry to the end of the archive.
 

@@ -144,6 +144,7 @@ alone.
      and one test run validates it.
    - **Large.** It crosses subsystems, changes a public interface, file format, or wire format, needs a migration, or
      is hard to validate.
+
 2. **Design decisions.** List each choice the fix forces, such as where the check lives or which of two behaviors wins.
    Judge each one:
    - **Trivial.** The bug already records a chosen fix. Or one option is clearly better on correctness, robustness, or
@@ -159,6 +160,7 @@ alone.
    rules out an option, list the option that drops it, and say what dropping it costs. A patch to carry, a new
    vendoring step, and a cheaper fix already built are costs. They never make an otherwise less robust option the
    complete one. See "A downside counts only at its own rank" in `${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`.
+
 3. **Record the estimate.** Add an `Estimate:` line next to the status, such as
    `**Estimate:** small; no open design decisions`. Name each non-trivial decision when there is one.
 

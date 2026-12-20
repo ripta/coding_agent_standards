@@ -15,6 +15,7 @@ dialect file win where they differ.
 ## Formatting
 
 - The formatter owns indentation. Never hand-indent against it. Each dialect file names its formatter
+
 - Closing parens gather on the last line of the form. Never leave a `)` alone on its own line:
 
   ```clojure
@@ -29,7 +30,9 @@ dialect file win where they differ.
   ```
 
 - Keep lines under 100 characters
+
 - Separate top-level forms with one blank line
+
 - Align the arguments of a call when it breaks across lines, or indent the body by two spaces. The formatter decides
   which. Do not mix the two by hand
 
@@ -44,6 +47,7 @@ dialect file win where they differ.
 ## Naming
 
 - Names are `kebab-case`: `parse-header`, `max-retries`
+
 - Predicates, mutators, and dynamic variables follow each dialect's convention. The dialect files list them:
 
   | Concept | Clojure | Common Lisp | Racket | Janet |
@@ -59,6 +63,7 @@ dialect file win where they differ.
 ## Docstrings
 
 - Every public definition gets a docstring, except in Racket, which documents with Scribble and contracts
+
 - Docstring position differs by dialect. A docstring in the wrong position is a string expression that is evaluated and
   discarded, so the definition has no documentation and no error tells you:
 

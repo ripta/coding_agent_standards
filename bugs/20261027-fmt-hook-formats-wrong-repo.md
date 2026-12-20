@@ -14,16 +14,19 @@ The hook runs `if make -n fmt >/dev/null 2>&1; then make fmt; fi`. It ignores wh
 
 1. An edit outside the working directory's repo still formats that repo. Here, `spec/` is an untracked symlink into
    another checkout. Editing a file under it ran `make fmt` in `coding_agent_standards`, which the edit never touched.
+
 2. `make fmt` here is `rumdl/lint-markdown --all --fix`, which rewrites the whole tree. One edit to one file reformatted
    6 unrelated tracked files: `README.md`, `claude/commands/guardian.md`, `claude/knowledge/wiki.md`,
    `claude/project-management/design.md`, `claude/skills/conversation-handoff/SKILL.md`, and
    `claude/skills/rca/SKILL.md`. The session did not write them, so their diff mixes into its work, or into another
    session's work in the same checkout. The model is told they "changed on disk", and treats the change as deliberate.
+
 3. The rewrites are not all safe. Its rewrap of `claude/commands/guardian.md` joined two lines without a space,
    leaving "Commits follow`${CLAUDE_PLUGIN_ROOT}/...`". It also edits text inside fenced example blocks, which are
    templates that show an exact format. It narrowed a tree drawing in `claude/skills/rca/SKILL.md` from `│  └─` to
    `│ └─`. It added blank lines and angle brackets inside the templates in `design.md`, `conversation-handoff/SKILL.md`,
    and `knowledge/wiki.md`. All 6 files were reverted.
+
 4. `rumdl check` exits 1 whenever a finding it cannot fix remains. Two exist now, MD033 in
    `claude/commands/work-on.md:3` and `claude/commands/work-queue.md:3`. So every `Edit` or `Write` reports this to the
    model:

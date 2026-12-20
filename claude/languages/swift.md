@@ -80,8 +80,11 @@ Makefile                     # Build targets wrapping xcodebuild / swift build
   ```
 
   with a `module.modulemap` that exposes the C header
+
 - Import in Swift code: `import MyLib` or `import CMyLib`
+
 - C functions appear as global Swift functions; call them directly
+
 - Mind memory: C strings returned from Go must be freed (call `free()` from Swift)
 
 ## Testing

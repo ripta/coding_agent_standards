@@ -58,14 +58,18 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
    run preflight again. Every later step needs the remotes it settles. Take
    `<mainline-remote>`, `<push-remote>`, and `<head>` from its `remotes` block, per "Remotes" in `merge-fix-loop`. Run
    `git fetch <mainline-remote>`, so the mainline is current. Also fetch `<push-remote>` when it differs
+
 2. Establish the mainline and the source branch, per "Establishing the Branch Pair" in
    `${CLAUDE_SKILL_DIR}/../../project-management/commit-chunking.md`. Preflight's `base` is the repo's default branch.
    The source is the branch the user named, or the checked-out branch
+
 3. Look for a run file, described in "Run state" below, whose snapshot is on the source branch. When one exists, this
    is a resume. Take the plan, PRs, policy, and deadline from it, report them in one line, and go to Step 5
+
 4. Fix the snapshot. When `$ARGUMENTS` names a commit, the snapshot is that commit, and it must be on the source branch.
    Otherwise it is the source branch's tip, now. Record its full hash. Commits the user adds later are not part of this
    run. Uncommitted changes in the user's checkout are never part of it
+
 5. Find the range: `git merge-base <mainline-remote>/<mainline> <snapshot>`, then
    `git log --reverse --no-merges --format='%h %s' <base>..<snapshot>`. A range with merge commits from the
    mainline is fine, since `--no-merges` leaves them out. A range with other merges needs the user. Report it and stop.
@@ -73,11 +77,14 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
    For each branch from `git for-each-ref refs/heads`, run `git cherry <mainline-remote>/<mainline> <branch>`. Keep the
    branch when any line starts with `+`, and show its count of `+` lines.
    The user's next `/land-branch <branch>` is then obvious
+
 6. When the mainline is not preflight's `base`, run `pr_watch.py preflight --base <mainline>` again
+
 7. Read what the repository says about kinds of change that merge differently. Look in `CONTRIBUTING.md`, the project's
    `CLAUDE.md` or `AGENTS.md`, `CODEOWNERS`, the rulesets and branch protection preflight reported, and the `paths` and
    `paths-ignore` filters in CI workflows. Note each kind that merges with fewer checks or without review, such as docs
    whose CI skips the test job. Only what the repository states counts. When it states nothing, there is no such kind
+
 8. Decide whether stacking is on offer. Stacked PRs need merge commits. All of these must hold:
    - The merge method this run will use is MERGE. Take it from the repository's guidance, else from
      `viewerDefaultMergeMethod`, as `merge-fix-loop` Step 5.3 does. It applies to parents and children alike
@@ -92,8 +99,10 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
    When guidance is silent and the viewer default is not MERGE, stacking would force MERGE. That changes the mainline's
    history shape. Offer it with that stated, and do not recommend it. `deleteBranchOnMerge` is not a condition, since
    Step 5 retargets children before the parent branch is deleted
+
 9. Do the rest of `merge-fix-loop` Step 1: the local check command, and who reviews here. That command is the run's
    default. Step 2 settles any batch that needs a different one
+
 10. Stage the snapshot and rebase it. A branch landed before still holds the commits that landed, since landing copies
     them and leaves the user's branch alone. The rebase drops them, so every run plans against today's mainline. Create
     the staging branch and its worktree at the snapshot:
@@ -113,10 +122,12 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
     - Regenerate a generated file, such as a lockfile, with the project's own tool. Never merge one by hand
     - Stop on any other conflict. Show it, and ask the user. `git rebase --abort` returns the staging branch to the
       snapshot
+
 11. Run the clobber guard. List the files the rebased range touches with `git diff --name-only <onto>..HEAD`. For each
     one, every difference in `git diff <snapshot> HEAD -- <file>` must also show in
     `git diff $(git merge-base <snapshot> <onto>) <onto> -- <file>`, because it came from the mainline. Stop on any
     difference that did not, and show it to the user
+
 12. Pick the batch. A snip marker is an empty commit, its tree equal to its parent's, whose subject starts with
     `8< --- snip ---`. The markers in `<onto>..HEAD` cut it into segments: before the first marker, between markers,
     and after the last one. Drop the segments with no commits, such as one whose work all landed. When no commit is
@@ -126,6 +137,7 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
     When `$ARGUMENTS` named a commit, or the range has no marker, the batch tip is `HEAD`. Otherwise it is the marker
     that closes the oldest segment. When no marker closes it, the batch tip is `HEAD`, and that segment may still be in
     progress. From here on, the range is `<onto>..<batch tip>`, and its markers are its excluded commits
+
 13. Check the range for work in other repos. Run `land_batch.py submodules` through `cg_run`, with
     `--worktree <staging worktree> --base <onto> --tip <batch tip>`. The script is
     `${CLAUDE_SKILL_DIR}/../../scripts/land_batch.py`. It lists each submodule pointer the range bumps, and checks that
@@ -359,6 +371,7 @@ The rules here add to `merge-fix-loop`. They apply only to a run that stacked.
   step 3, retarget every open child. Read the child's `baseRefName`. When it is not the mainline, run
   `gh pr edit N --base <mainline>`. GitHub may have retargeted it already, so the edit is safe to repeat. A retarget
   changes no SHA, so no `checks-done` fires again. Run `pr_watch.py snapshot` on the child to read its checks
+
 - **Reuse or rebase.** Reuse the child's passing checks, unless one of these holds. Then rebase the child onto the
   mainline in its worktree with `git rebase <mainline-remote>/<mainline>`, run the local checks, and push with a pinned
   lease as `merge-fix-loop` "The PR conflicts with its base" says:
@@ -368,16 +381,19 @@ The rules here add to `merge-fix-loop`. They apply only to a run that stacked.
 
   A retarget can dismiss approvals, so confirm the review requirement still holds. Then turn on merging per
   `merge-fix-loop` Step 5. The gate passes now, since the base equals `merge_into`
+
 - **Checks that never appear.** CI may not build a PR whose base is a batch branch. A stacked child whose required
   checks never appear, as `no-checks` or by missing names, waits for its parent. It does not stop as `merge-fix-loop`
   Step 5.2 says. After the retarget, the rebase gives it a build against the mainline. That is a serial landing,
   never a worse one. Never close and reopen a PR to start a build. The watcher treats closed as final
+
 - **A parent was pushed to.** Every push to a parent batch must reach each open child. That covers a fix, and a rebase
   of the parent onto the mainline that resolved a conflict. Before the parent's push, note its old head. Then rebase
   each child onto the new parent with `git rebase --onto <push-remote>/<parent> <old parent head>`, run the local
   checks, and push with a pinned lease. Never merge the parent into the child. The child must not merge until that is
   done and its required checks pass on the new head. A conflict that needs a judgement goes to the user, as
   `cherry-pick-conflict` says
+
 - **A parent closed without merging.** Mark its stacked children stopped. Never retarget them, since they carry the
   parent's unmerged commits. Report it to the user
 
