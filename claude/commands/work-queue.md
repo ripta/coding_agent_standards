@@ -27,6 +27,13 @@ and it commits instead of only summarizing. The queue lives in
 `${CLAUDE_PLUGIN_ROOT}/project-management/plans.md`. Always defer to a
 project-specific deviation when one exists.
 
+Never leave a long wait on its completion notice alone. Follow
+`${CLAUDE_PLUGIN_ROOT}/rules/long-waits.md` for every long wait this session
+starts, such as a test suite, a CI run, or a background watcher. Arm a timer
+before the wait, and check for progress each time it fires. This holds for
+follow-up work after the run finishes too. Section 2, step 4 says how to check
+on an agent.
+
 `${CLAUDE_PLUGIN_ROOT}/scripts/proposals.py` reads the queue and the
 proposals, as in `/work-on`. Pass `--proposals-dir <dir>` on every call, as
 the steps below write it. Use it rather than parsing the files by hand. Pass
