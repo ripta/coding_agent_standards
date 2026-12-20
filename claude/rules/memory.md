@@ -12,26 +12,25 @@ week.
 
 Ask in order, and stop at the first home that fits:
 
-1. Can code enforce it: a hook, a test, a lint, or a settings key? Put it there
+1. Can code enforce it: a hook, a test, a lint, or a settings key? That is its home
 2. Would another developer, or the same user on another machine, need it to do the work right? It belongs to the
    project: `CLAUDE.md`, `AGENTS.md`, a README, a proposal's Decision Log, or an ADR. Use the project's spec repo when
    that is its convention
 3. Does it apply to all of the user's work, not just this project? It goes in the shared standards, or in
    `~/.claude/CLAUDE.md` when it is specific to the machine
-4. Only what is left goes in memory
+4. Only what is left has `memory` as its home
 
 This is a starting heuristic, not an exhaustive test. Sweeps refine it.
 
 Save nothing for an instruction about the task at hand, or for what the repo already records. Most corrections save
 nothing.
 
-A correction asks first which rule misled you. When one did, propose the fix to that rule, at its home, and let the
-user approve it. A one-case lesson whose home is a doc either gets that approval, or enters memory as an observation
-whose `Home:` names the doc.
+The rubric picks the lesson's home. It does not interrupt the work. Outside `/memory-sweep`, never ask the user where a
+lesson goes, and never propose a doc, rule, or hook edit for one. Save the lesson to memory with `Home:` naming where it
+belongs, and keep working. When a rule misled you, its file is the home. `/memory-sweep` offers the move later.
 
-During the trial, nothing the rubric routes lands in a shared product repo, where every developer gets each change at
-once. A lesson bound for one enters memory as an observation, with `Home:` naming the doc. Specs repos, the standards
-repo, and user-level files may take changes during the trial.
+Put a lesson in its home at once only when the user asks for that. This covers lessons, not the task's own work. Docs
+that the task changes still change with it.
 
 ## Tiers
 
@@ -79,9 +78,10 @@ You write new memories as observations and append instances. `/memory-sweep` ret
 Each memory names its home, which the rubric picks when the memory is written. The home is `memory` when step 4
 applies, or the doc the lesson belongs in.
 
-When a pattern's home is a doc, `/memory-sweep` offers to promote it. Promotion moves the lesson to that doc, then
-deletes the memory. A declined promotion gets a `Promotion: held` line, which stops the offers until a new instance
-arrives. A pattern whose home is `memory` stays.
+When a memory's home is anything but `memory`, `/memory-sweep` offers to promote it, whatever its tier. That covers a
+home in a shared product repo. Promotion moves the lesson to that home, then deletes the memory. It needs
+the user's approval in the sweep, or their own request. A declined promotion gets a `Promotion: held` line, which stops
+the offers until a new instance arrives. A pattern whose home is `memory` stays.
 
 A promotion to another repo follows `guardian-requests.md`. A promotion to a repo of wider visibility follows
 `disclosure.md`.

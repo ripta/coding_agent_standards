@@ -310,7 +310,6 @@ which document, which mode -- then run every round without pausing between them.
 When the user corrects a decision or behavior:
 
 - Apply the correction immediately
-- Find the rule that misled you, if one did. Propose a fix to that rule at its home, and let the user approve it
-- Note the correction as a candidate for updating the coding standards repo (`coding_agent_standards`)
-- If the correction represents a general principle, suggest adding it to the relevant standards file
-- Write a memory only as `memory.md` allows. Most corrections need none
+- Find the rule that misled you, if one did. Save the lesson as `memory.md` says, with that rule's file as its home.
+  Most corrections need no memory
+- Do not stop the work to propose a rule or doc change, unless the user asks for one. `/memory-sweep` offers it later

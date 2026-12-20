@@ -252,6 +252,50 @@ def test_held_promotion_reopens_only_after_a_new_instance(root: Path) -> None:
     assert _one(report, "reopened")["status"] == ["ready_promote"]
 
 
+def test_any_tier_with_a_doc_home_is_offered_for_promotion(root: Path) -> None:
+    """Catches a fact or a one-case lesson stranded in memory because only patterns were offered."""
+    mem = root / "-proj" / "memory"
+    one = ["- 2026-11-20 correction (a): one"]
+    _memory(mem, "fact", "Tier: fact\nHome: README.md\nScope: s\n\nA fact.\n", index_hook="(fact; s) hook")
+    _memory(mem, "lesson", _lesson("observation", one), index_hook="(observation; s) hook")
+    _memory(mem, "stays", _lesson("observation", one, home="memory"), index_hook="(observation; s) hook")
+    _memory(
+        mem,
+        "held-fact",
+        "Tier: fact\nHome: README.md\nScope: s\nPromotion: held 2026-11-21 -- no\n\nA fact.\n",
+        index_hook="(fact; s) hook",
+    )
+
+    report = _report(root)
+
+    assert _one(report, "fact")["status"] == ["ready_promote"]
+    assert _one(report, "lesson")["status"] == ["ready_promote"]
+    assert _one(report, "stays")["status"] == []
+    assert _one(report, "held-fact")["status"] == ["held"]
+
+
+def test_promotions_put_facts_and_repeated_lessons_before_one_case_lessons(root: Path) -> None:
+    """Catches a sweep whose short table fills with one-case lessons while stronger ones wait."""
+    mem = root / "-proj" / "memory"
+    days = [f"- 2026-11-{day} correction (a): again" for day in (20, 21, 22)]
+    _memory(mem, "a-once", _lesson("observation", days[:1]), index_hook="(observation; s) hook")
+    _memory(mem, "b-twice", _lesson("observation", days[:2]), index_hook="(observation; s) hook")
+    _memory(mem, "c-fact", "Tier: fact\nHome: README.md\nScope: s\n\nA fact.\n", index_hook="(fact; s) hook")
+    _memory(mem, "d-pattern", _lesson("pattern", days), index_hook="(pattern; s) hook")
+    _memory(mem, "e-stays", _lesson("pattern", days, home="memory"), index_hook="(pattern; s) hook")
+
+    promotions = _report(root)["promotions"]
+
+    assert [item["file"] for item in promotions] == ["d-pattern.md", "c-fact.md", "b-twice.md", "a-once.md"]
+    assert promotions[1] == {
+        "directory": str(root / "-proj"),
+        "file": "c-fact.md",
+        "home": "README.md",
+        "tier": "fact",
+        "counting_days": 0,
+    }
+
+
 def test_legacy_memories_are_sorted_for_triage(root: Path) -> None:
     """Catches untiered memories hidden from triage, or new untiered writes counted as old."""
     mem = root / "-proj" / "memory"

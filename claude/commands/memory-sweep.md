@@ -25,18 +25,45 @@ nothing else without asking.
 ## 3. Questions
 
 Ask through AskUserQuestion, up to four independent questions per call. Run the rounds back to back. Each question
-names the memory, its directory's project, and its lesson in one line.
+names the memory, its directory's project, and its lesson in one line. A `ready_promote` memory goes through the
+promotion table below instead, even when it is also `expired`.
 
-- **expired**: keep it, which records a `confirmation (memory-sweep)` instance, or trash it
-- **ready_promote**: quote its instance lines. Offer to promote it to its `Home`, to hold it with a reason, to narrow
-  its scope, or to trash it
+- **expired**: keep it, which records a `confirmation (memory-sweep)` instance, or trash it. When it is also
+  `held`, set the hold's date to today, so the new instance does not reopen the offer
 - **contradicted**: show the contradiction and the scope as narrowed in-session. Offer to keep it or trash it
 - **problems**: offer the fix for each problem that has one answer, such as an index line that names the wrong tier
 
-Promote by writing the lesson into the home doc, in that doc's voice, then trash the memory. Ask for the target repo's
-path when it is not the current repo. Then follow `${CLAUDE_PLUGIN_ROOT}/rules/guardian-requests.md` for another repo,
-and `${CLAUDE_PLUGIN_ROOT}/rules/disclosure.md` for a repo of wider visibility. During the trial, a home in a shared
-product repo is never written. Hold the memory instead, with the reason `trial: shared repo`.
+### The promotion table
+
+The report's `promotions` lists every memory whose home is not `memory`, strongest first. Show one table of at most 10
+rows per sweep. Do the reading yourself, so the user never has to open a memory:
+
+1. Take memories from the top of the list. Read each one, and the section its `Home` names. Read past the first 10 only
+   to fill the table, or to find duplicates of its rows
+2. Merge memories that teach the same lesson into one row that names each file
+3. Recommend one action per row:
+   - **trash** when the home already says it. Quote the line that does
+   - **move** for a pattern, a fact, or a lesson that came up on 2 or more days
+   - **keep** for a one-case lesson, or when the memory is too narrow or too old for its home
+4. Show the table in your reply: the project, the lesson in one line, the home, the number of days it came up, and the
+   action with its reason. Under it, show the exact text each **move** would add. Follow
+   `${CLAUDE_PLUGIN_ROOT}/rules/disclosure.md` for a home of wider visibility, and ask its topics in the same call
+5. Ask once, for the whole table: apply it as recommended, change some rows, or apply nothing. Do not ask row by row
+
+Apply the approved rows:
+
+- **move**: write the lesson into its home, in that doc's voice, then trash the memory. When the home's repo is not the
+  current one, take its path from the report's `project_path`, and ask only when nothing there names it. Follow
+  `${CLAUDE_PLUGIN_ROOT}/rules/guardian-requests.md` for a repo that has a guardian. Trash the memory only once the
+  guardian has applied the change. Commit only where the target repo's own instructions allow it. Otherwise leave the
+  edit uncommitted, and name it in the report
+- **keep**: hold it. When it is also `expired`, record a `confirmation (memory-sweep)` instance with the same date
+- **trash**: trash it
+
+Apply nothing when the user does not answer. Then say how many promotions remain. Show another table only when the user
+asks for one.
+
+### Holding and trashing
 
 Hold by adding `Promotion: held <today> -- <reason>` after the `Scope` line.
 
@@ -80,7 +107,7 @@ the trial review.
 
 The final report lists, in this order:
 
-1. What was retiered, promoted, held, kept, and trashed, by file and directory
+1. What was retiered, promoted, held, kept, and trashed, by file and directory, and how many promotions remain
 2. The legacy rows migrated, and the directory triaged
 3. Instance counts, and the `untiered_new` count with what it suggests
 4. Churn candidates, with each section's classifications

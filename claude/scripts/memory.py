@@ -13,6 +13,8 @@
 `status` list drawn from `expired`, `ready_pattern`, `ready_promote`, `held`, `contradicted`, and
 `legacy`. A legacy memory has no `Tier` line, and `untiered_new` marks one written since the rule
 took effect. Each directory also lists format `problems` and its index's size against the load cap.
+A memory of any tier whose `Home` is a doc is `ready_promote`, unless a hold with no newer instance
+makes it `held`. `promotions` lists every `ready_promote` memory across directories, strongest first.
 `--since` is the last sweep's date, which bounds `contradicted`. It defaults to the date `--record`
 saved in `~/.local/state/coding_agent_standards/memory-sweep.json`. `--record` also appends the
 summary to `memory-sweep-log.jsonl` there, which the trial review reads.
@@ -244,7 +246,7 @@ def assess(path: Path, parsed: dict[str, Any], today: dt.date, since: dt.date | 
         if len(counting_days) >= PATTERN_DAYS:
             status.append("ready_pattern")
 
-    if tier == "pattern" and home and home != "memory":
+    if tier in TIERS and home and home != "memory":
         new_since_hold = held_since is not None and any(day > held_since for day in all_dates)
         if held_since is None or new_since_hold:
             status.append("ready_promote")
@@ -377,6 +379,37 @@ def sweep_directory(directory: Path, today: dt.date, since: dt.date | None) -> d
     }
 
 
+def promotion_rank(memory: dict[str, Any]) -> tuple[int, int, str, str]:
+    """Order promotions so a sweep's short table holds the best-supported moves.
+
+    Patterns come first, then facts, then lessons by how many days they came up. A fact has no
+    instances, so its count cannot rank it.
+    """
+    group = {"pattern": 0, "fact": 1}.get(memory["tier"], 2)
+    return group, -len(memory["counting_days"]), memory["home"], memory["file"]
+
+
+def promotions(directories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ready = [
+        (promotion_rank(memory), directory["directory"], memory)
+        for directory in directories
+        for memory in directory["memories"]
+        if "ready_promote" in memory["status"]
+    ]
+    ready.sort(key=lambda item: item[:2])
+
+    return [
+        {
+            "directory": directory,
+            "file": memory["file"],
+            "home": memory["home"],
+            "tier": memory["tier"],
+            "counting_days": len(memory["counting_days"]),
+        }
+        for _, directory, memory in ready
+    ]
+
+
 def read_last_sweep() -> dt.date | None:
     try:
         return parse_date(json.loads(SWEEP_STATE.read_text())["last_sweep"])
@@ -417,6 +450,7 @@ def sweep(root: Path, today: dt.date, since: dt.date | None, record: bool) -> di
         "since": since.isoformat() if since else None,
         "thresholds": {"pattern_days": PATTERN_DAYS, "expiry_days": EXPIRY_DAYS},
         "summary": summary,
+        "promotions": promotions(directories),
         "directories": directories,
     }
 
