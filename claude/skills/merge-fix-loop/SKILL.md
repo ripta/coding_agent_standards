@@ -10,7 +10,7 @@ description: |
   or splitting a long branch into several PRs (use land-branch, which calls
   this skill per batch).
 argument-hint: "[PR number | branch] [budget, e.g. 3h]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait, mcp__cg__cg_list, mcp__cg__cg_cancel, CronCreate, CronList, CronDelete
 ---
 
 You take one pull request from a branch to merged, and stay with it until it merges. You fix what CI and reviewers
@@ -96,9 +96,27 @@ Never sit idle with no deadline. Waiting has three limits, nested:
 
 1. **The budget.** A wall-clock deadline for the whole loop, set in Step 2. Record it in the state file as an absolute
    time, so a resumed loop keeps it.
-2. **One wait.** Each `watch` call gets `--timeout` set to the smaller of 1800 seconds and the budget left.
+2. **One wait.** Each `watch` call gets `--timeout` set to the smaller of 1500 seconds and the budget left.
+   With the margin in item 3, one call stays under the 30-minute ceiling in
+   `${CLAUDE_SKILL_DIR}/../../rules/long-waits.md`.
 3. **The tool call.** Run `watch` through `cg_run` with `wait_timeout_ms` about 60 seconds above the script's timeout.
    If cg returns `timed_out`, resume it with `cg_wait`, and do not start a second watcher.
+
+Those limits are all timeouts, and a timeout can fail to fire. So keep one heartbeat beside them:
+
+- **Arm it** before the first `watch`, with a recurring timer such as `CronCreate`, about every 20 minutes. Keep one per
+  session, however many PRs it watches. On a resume, look for one that is already armed before making another
+- **At each beat, check the PR.** Run `pr_watch.py snapshot --pr N`, and compare it with the last beat. Handle anything
+  the watcher missed as its event below. When no check changed state across two beats, open the pending job. Compare its
+  current step and its elapsed time with earlier runs of that job. Treat one far past its usual time as hung, and handle
+  it as "A check failed" says
+- **At each beat, check the watcher.** While armed, `watch` rewrites its state file on every poll, 60 seconds apart by
+  default. A state file untouched for 5 minutes then means the watcher is dead or hung. Look for its run with `cg_list`
+  when cg is available. Stop a hung one, then arm one new `watch` with the same state file
+- **At each beat, check the budget.** Stop as "Stopping" says when the deadline has passed
+- **Delete it** when the PR merges or closes, or when the loop stops for any reason in "Stopping"
+
+When no timer tool exists, take a snapshot each time a `watch` call returns, and make the same comparison.
 
 `watch` defaults to `--until event`. It exits after the first poll that finds anything to act on, so one tool call is
 one wake-up. Act on every event it printed, push once, then arm the next wait. Its events are:

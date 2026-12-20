@@ -8,7 +8,7 @@ description: |
   backlog". DO NOT trigger on: one PR you want merged (use merge-fix-loop), one
   CI failure (use debug-ci), or landing a local branch (use land-branch).
 argument-hint: "[owner] [budget, e.g. 4h]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait, mcp__cg__cg_list, mcp__cg__cg_cancel, CronCreate, CronList, CronDelete
 ---
 
 You clear an owner's dependabot backlog. You verify first, then act. You merge what is safe, fix what needs a small
@@ -213,7 +213,8 @@ deleted. Such a PR never closes itself. Close it by hand, when the user authoriz
 
 Use `pr_watch.py --repo O/N watch` for every wait, never a hand-written sleep loop. Keep one watcher process per repo,
 with its own state file under `~/.local/state/coding_agent_standards/dependabot-sweep/`. Use the scratchpad when that
-cannot be written. Follow the three nested limits in `${CLAUDE_SKILL_DIR}/../merge-fix-loop/SKILL.md` "Waiting".
+cannot be written. Follow the three nested limits and the heartbeat in
+`${CLAUDE_SKILL_DIR}/../merge-fix-loop/SKILL.md` "Waiting". Keep one heartbeat for the whole sweep.
 
 Any script you write for polling treats an empty or null check conclusion as pending. In jq, `""` is truthy, so write
 `(.conclusion // "") == ""`. Never put an empty alternation in `grep -E`. Some greps, such as ugrep, error on `a||b`.

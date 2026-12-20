@@ -12,7 +12,7 @@ description: |
   next batch". DO NOT trigger on: listing the next chunk without acting (use
   next-pr), or driving one existing PR to merged (use merge-fix-loop).
 argument-hint: "[branch | commit] [budget, e.g. 6h]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait
+allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait, mcp__cg__cg_list, mcp__cg__cg_cancel, CronCreate, CronList, CronDelete
 ---
 
 You land a range of commits in the mainline. The user keeps working on their branch while you do. You work on your own
@@ -269,8 +269,9 @@ For each ready serial batch:
    `land_batch.py status --run <run>` lists the ready batches
 
 Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr M --state FILE --timeout T`, one
-`--pr` per open PR, and the run's watch state file. Re-arm it after every step below. Act on each event as
-`merge-fix-loop` Step 6 describes, in that batch's worktree, with these additions:
+`--pr` per open PR, and the run's watch state file. Keep one heartbeat for the whole run, per `merge-fix-loop`
+"Waiting". Delete it when the run ends or stops, not when one batch merges. Re-arm the watcher after every step below.
+Act on each event as `merge-fix-loop` Step 6 describes, in that batch's worktree, with these additions:
 
 - **`checks-done`.** Run `land_batch.py merge --run <run> --batch <name>`, whatever failed. It turns on merging only
   when the PR's base is the mainline, its head is the one `open` pushed, and every check finished with no required
