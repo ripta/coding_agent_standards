@@ -28,3 +28,4 @@ oldest open one.
 | [20261208-opencode-land-branch-reads-raw-pr-description](20261208-opencode-land-branch-reads-raw-pr-description.md) | fixed | OpenCode's `land-branch` reads the raw Claude `pr-description.md` instead of its OpenCode build |
 | [20261214-statusline-killed-refresh-leaves-files](20261214-statusline-killed-refresh-leaves-files.md) | open | A killed statusline refresh leaves its temp files and lock behind for good |
 | [20261219-statusline-keychain-tests-fail-under-load](20261219-statusline-keychain-tests-fail-under-load.md) | open | Statusline tests that read the keychain stub fail when the machine is busy |
+| [20261219-exit-plan-mode-accepts-missing-plan](20261219-exit-plan-mode-accepts-missing-plan.md) | open | `ExitPlanMode` asks the user to approve a plan whose write failed |
