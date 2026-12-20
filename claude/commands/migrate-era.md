@@ -34,7 +34,14 @@ memory.
 
 4. Write the plan: every file to create or edit, every proposal's new
    milestones with their statuses, every amendment, the full `queue.md` and
-   `history.md`, and everything to retire. Call ExitPlanMode. That approval is the only gate.
+   `history.md`, and everything to retire.
+
+   Before any ExitPlanMode call, write the plan file and wait for that write to
+   succeed. Send the exit in a later response. An exit sent in the same response
+   runs even when the write fails. Write the plan as literal text, with no
+   variables or string methods. Auto mode refuses any other write to that file.
+
+   Call ExitPlanMode. That approval is the only gate.
 
 5. Apply the plan. Then follow the guide's Step 8, and report what the checks
    say.

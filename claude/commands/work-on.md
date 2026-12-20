@@ -115,6 +115,11 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
    - Proposal updates: the milestone status, the As built block, and any
      amendment the plan already expects
 
+   Before any ExitPlanMode call, write the plan file and wait for that write to
+   succeed. Send the exit in a later response. An exit sent in the same response
+   runs even when the write fails. Write the plan as literal text, with no
+   variables or string methods. Auto mode refuses any other write to that file.
+
 7. Once the user approves the plan, set the milestone's status to
    `IN PROGRESS`.
 

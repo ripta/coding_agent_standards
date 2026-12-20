@@ -488,6 +488,13 @@ planning and explicit approval happen once for the whole run, not per milestone,
    ExitPlanMode.""",
          """7. Front-load every question. Collect them together before requesting
    approval, using chat or supported question tools within their limits."""),
+        ("""Before any ExitPlanMode call, write the plan file and wait for that write to
+succeed. Send the exit in a later response. An exit sent in the same response
+runs even when the write fails. Write the plan as literal text, with no
+variables or string methods. Auto mode refuses any other write to that file.
+
+""",
+         ""),
         ("""Call ExitPlanMode. That approval is the only gate in the run.""",
          """Present this complete plan and the run's authorization scope in chat. Ask the
 user to approve it explicitly and wait for their reply. Do not start the run
@@ -681,6 +688,13 @@ approval mechanism when needed.
          """Work on the proposal milestone in $ARGUMENTS by following"""),
         ("""leaves undone. Then ask the user to choose before you call ExitPlanMode.""",
          """leaves undone. Then ask the user to choose before requesting plan approval."""),
+        ("""   Before any ExitPlanMode call, write the plan file and wait for that write to
+   succeed. Send the exit in a later response. An exit sent in the same response
+   runs even when the write fails. Write the plan as literal text, with no
+   variables or string methods. Auto mode refuses any other write to that file.
+
+""",
+         ""),
         ("""7. Once the user approves the plan, set the milestone's status to
    `IN PROGRESS`.""",
          """7. Present the complete plan in chat and wait for the user's explicit

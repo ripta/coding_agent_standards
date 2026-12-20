@@ -32,6 +32,7 @@ def run_tool_hook(
     home: Path | None = None,
     project_dir: Path | None = None,
     permission_mode: str | None = None,
+    transcript: Path | None = None,
 ) -> str | None:
     """Feed one tool call to a hook. Return its deny reason, or None when it allows.
 
@@ -41,6 +42,8 @@ def run_tool_hook(
     payload: dict = {"tool_name": tool, "tool_input": tool_input}
     if permission_mode is not None:
         payload["permission_mode"] = permission_mode
+    if transcript is not None:
+        payload["transcript_path"] = str(transcript)
     if cwd is not None:
         payload["cwd"] = str(cwd)
     env = dict(os.environ)

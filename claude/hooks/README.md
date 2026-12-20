@@ -80,6 +80,11 @@
   allow rule or an allowing hook names it. It is a regex scan with single-quoted text removed, not a shell parser, so
   it leans toward denying: a retry costs less than a prompt.
   An error lets the call through to the normal permission check.
+- `block-exit-without-plan.py` runs on `ExitPlanMode`. It denies the call in plan mode when the session's plan file is
+  missing or blank. Claude Code would otherwise ask the user to approve an empty plan. It takes the plan from the
+  payload, or the plan's path from the transcript. When neither names a plan file, or on an error, the call goes
+  through. It cannot see a failed rewrite that leaves an older plan on disk. It works around
+  `bugs/20261219-exit-plan-mode-accepts-missing-plan.md`.
 - `toolcalls.py` is the one place that turns a `Bash`, `cg_run`, or `cg_run_many` payload into shell text and a
   starting directory. `rm-rf.py` and `private-terms.py` import it. A cg argv is joined with shell quoting. The
   payload's `cwd` follows the Bash tool's persisted `cd`. The cg server keeps the directory it started in, which is

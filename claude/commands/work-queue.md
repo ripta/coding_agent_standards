@@ -288,6 +288,11 @@ pinned guess is kept:
      passed, release builds included
    - The session report directory
 
+Before any ExitPlanMode call, write the plan file and wait for that write to
+succeed. Send the exit in a later response. An exit sent in the same response
+runs even when the write fails. Write the plan as literal text, with no
+variables or string methods. Auto mode refuses any other write to that file.
+
 Call ExitPlanMode. That approval is the only gate in the run.
 
 ### When there is nothing to run
