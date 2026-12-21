@@ -121,6 +121,10 @@ Implementation cost decides only between options that are equal on the first thr
 difference in correctness, robustness, or maintainability, however small. Implementation time and diff size are not
 reasons to avoid an option.
 
+A running cost is different. It is money the user pays after the work is done, such as egress, storage, a hosted
+service, or a paid tier. Serving anything to third parties counts too. Never assume the user will pay it. An option that
+adds one names the cost and who pays it. Recommend it only when the user or the project has said it accepts that cost.
+
 Every claim that moves an option up or down is a fact to check, not an estimate. That covers a cost, such as "it needs a
 new permission". It also covers a missing benefit, such as "it adds nothing the existing log does not". Check the claim
 before ranking on it: read the code or the docs, or run a probe. An unchecked claim moves nothing, however likely it
