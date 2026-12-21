@@ -158,7 +158,9 @@ blocking.
 ### 4. Comment craft
 
 The authoritative comment rules live in the project standards: no comments that
-restate the code, terse, "why" not "what". Enforce those. Beyond what the
+restate the code, terse, "why" not "what". Enforce those. A comment the change
+adds or edits that breaks one is a finding: it is worse than today under "What
+Counts as a Finding". Name the rule it breaks. Beyond what the
 linter catches, hold the change to these four sharper points, which are not
 lintable:
 
@@ -284,16 +286,20 @@ review.
 ## Output
 
 Return a findings list ranked most-important first. Empty list if the change is
-clean -- say so plainly. For each finding:
+clean -- say so plainly, and list what you verified. For each finding:
 
 - **file:line** and a one-line statement of the issue.
 - **axis**: plan / proposal / correctness / security / comment / adr.
 - **verdict**: `CONFIRMED` or `PLAUSIBLE` (correctness and security only).
 - **failure**: for correctness/security, the concrete inputs-or-state to
-  wrong-result path.
+  wrong-result path. For comment and style, the convention the change breaks.
 - **disposition**: `fix-directly` (comment, style, plan-gap, ADR format,
   amendments and frozen edits the work made), `verify-first` (PLAUSIBLE
   correctness/security, shortcuts the plan did not approve, missing skew
   analysis, ADRs that fail the bar or change an accepted decision, and ADR
   clauses with no decision behind them), or `user` (an edit the work did not
   make, or an ADR clause that records an addition).
+
+After the findings, list notes, marked as not blocking. Each note names the
+failure it guards against, per "What Counts as a Finding". A point of taste that
+no convention backs is at most a note.
