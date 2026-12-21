@@ -30,3 +30,4 @@ oldest open one.
 | [20261219-statusline-keychain-tests-fail-under-load](20261219-statusline-keychain-tests-fail-under-load.md) | open | Statusline tests that read the keychain stub fail when the machine is busy |
 | [20261219-exit-plan-mode-accepts-missing-plan](20261219-exit-plan-mode-accepts-missing-plan.md) | open | `ExitPlanMode` asks the user to approve a plan whose write failed |
 | [20261220-private-terms-file-name-tests-fail-under-load](20261220-private-terms-file-name-tests-fail-under-load.md) | open | Private-terms file-name tests report an unknown visibility when the machine is busy; not confirmed |
+| [20261220-architecture-workflow-cleanup-hits-rm-hook](20261220-architecture-workflow-cleanup-hits-rm-hook.md) | open | architecture-exploration's assemble agent is told to delete its scratch directory, which the rm hook denies; not confirmed |
