@@ -29,3 +29,4 @@ oldest open one.
 | [20261214-statusline-killed-refresh-leaves-files](20261214-statusline-killed-refresh-leaves-files.md) | open | A killed statusline refresh leaves its temp files and lock behind for good |
 | [20261219-statusline-keychain-tests-fail-under-load](20261219-statusline-keychain-tests-fail-under-load.md) | open | Statusline tests that read the keychain stub fail when the machine is busy |
 | [20261219-exit-plan-mode-accepts-missing-plan](20261219-exit-plan-mode-accepts-missing-plan.md) | open | `ExitPlanMode` asks the user to approve a plan whose write failed |
+| [20261220-private-terms-file-name-tests-fail-under-load](20261220-private-terms-file-name-tests-fail-under-load.md) | open | Private-terms file-name tests report an unknown visibility when the machine is busy; not confirmed |
