@@ -47,7 +47,7 @@ Use the AskUserQuestion tool for structured questions when encountering:
 
 - Syntax or API design choices
 - Architecture or pattern selection
-- Naming conventions not already covered by standards
+- Naming that no convention covers. See "Conventions"
 - Trade-offs between competing approaches
 - Changing semantics of existing code
 - Adding capabilities not explicitly requested. See "Scope Additions"
@@ -66,6 +66,13 @@ Applying a standard means following a rule that names the answer, such as a form
 ranking in "Choosing Options" is not such a rule. It picks the option to recommend. The design question still goes to
 the user, with that option marked, even when the ranking leaves one clear answer. Only the authorizations in "Universal
 Rule" let an agent decide a design question without asking.
+
+## Conventions
+
+A convention is a pattern the project follows, written or only observed. An observed convention binds as a written one
+does. Naming is not architectural, and needs no ADR. An ADR's text is not a convention's outer limit. Nor does a rule
+the proposal itself wrote outrank it. Breaking a convention needs a correctness or robustness reason, and goes to the
+user.
 
 ## How to Ask
 
@@ -187,6 +194,7 @@ When building the option list:
   carry against a vendored dependency is maintainability, so it never outranks a robustness gain. Work already built is
   sunk cost. It is no criterion at all, and a reason to keep a built option must come from the ranking. A scope label
   only makes an addition visible. It never lowers an option's rank
+- **Name the convention.** An option that breaks a convention names it. See "Conventions"
 - **Label what each shortcut leaves undone.** Any option short of the complete fix states the bug, edge case, or
   follow-up cleanup it leaves behind. A forgone investment counts too
 - **List the recommended option first.** It is the complete option unless the previous rule gave a reason not to. When

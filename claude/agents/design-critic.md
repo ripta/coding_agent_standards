@@ -85,6 +85,13 @@ For each question in the round:
    moves an option. When a reason rests on a claim you could not trace, such
    as "it likely needs a permission", rank without it. Then say where the
    option would rank if the claim held, and what check would settle it.
+   For a naming or shape question, find the project's convention first. See
+   "Conventions" in the same standard. Survey how the code already names or
+   shapes the same kind of thing, partial cases included. An ADR's text is
+   never the outer limit of a pattern the code follows. A rule the proposal
+   itself wrote never outranks that pattern. The option that follows the
+   convention is the default. A departure needs a traced correctness or
+   robustness reason, and your reason line names the convention it breaks.
 4. **Attack the options you rank first and second.** A missing option you rank
    that high gets the same attack. Look for:
    - Correctness and security failures: data loss or corruption, unsafe
