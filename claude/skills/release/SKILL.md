@@ -29,15 +29,39 @@ A repo is released as a whole or one component at a time.
 Each component has its own scheme, version, and commit history. A tag of one
 component never counts toward another's, and never counts toward the whole repo.
 
+## What Gets Tagged
+
+A release tags the mainline, not whatever is checked out. The checked-out branch
+may be a working branch whose work landed on the mainline under other SHAs, with
+a snip commit at its tip. Tagging it would tag a commit that never lands.
+
+- The target is the remote's copy of the mainline branch, fetched first. A local
+  mainline branch can hold unpushed commits, which the tag would leave the
+  remote unable to resolve.
+- `release-info.sh` computes the latest tag, the count, the log, and the
+  components from the target, never from `HEAD`.
+- When `HEAD` is not the target, the user may still release `HEAD` instead, such
+  as a maintenance branch. That choice is made at the step 7 checkpoint.
+- Snip commits never land, so they are left out of the notes and never tagged.
+  See "Snip Commits" in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`.
+
 ## Workflow
 
-1. Pick the scope. Run the bundled `release-info.sh` located in this skill's own
-   directory (the same directory as this SKILL.md) with `--list-components`.
-   It works in a dirty tree. If it exits non-zero, report the error verbatim and
-   stop.
+1. Find the mainline. Run
+   `python3 ${CLAUDE_SKILL_DIR}/../../scripts/base_remote.py mainline`. It prints
+   JSON with `remote` and `branch`. `remote` is null when the repo has no remote.
+   If it exits non-zero, report its error verbatim and stop.
+
+   Every `release-info.sh` run below takes `--remote <remote> --branch <branch>`,
+   leaving out `--remote` when it is null. These are the mainline options.
+
+   Pick the scope. Run the bundled `release-info.sh` located in this skill's own
+   directory (the same directory as this SKILL.md) with the mainline options and
+   `--list-components`. It works in a dirty tree. If it exits non-zero, report
+   the error verbatim and stop.
 
    The `@@COMPONENTS` section lists the component prefixes found among the tags
-   reachable from `HEAD`, one per line.
+   reachable from the target, one per line.
 
    - **Empty**: the repo tags as a whole. Release the whole repo.
    - **Not empty**: the repo tags per component. If the user already named a
@@ -49,15 +73,31 @@ component never counts toward another's, and never counts toward the whole repo.
      path under Other. Paths are relative to the repo root, whatever directory
      you are in.
 
-2. Run `release-info.sh` again for the release itself. Add `--component <path>`
-   when a component was chosen, and no option for the whole repo. If it exits
-   non-zero, report the error verbatim and stop. With `--component`, the dirty
-   check, the commit count, and the log cover that path only.
+2. Run `release-info.sh` again for the release itself, with the mainline
+   options. Add `--component <path>` when a component was chosen, and no option
+   for the whole repo. If it exits non-zero, report the error verbatim and stop.
+   With `--component`, the dirty check, the commit count, and the log cover that
+   path only. The dirty check runs only when the target is `HEAD`, since the
+   working tree cannot change any other commit.
 
 3. Parse the output. Sections are line-oriented: a `@@NAME` marker line followed
    by its value line(s), ending at `@@END`. Always-present sections: `TODAY`,
-   `COMMIT_COUNT`, `COMPONENTS`, `GIT_LOG`. `COMPONENT` is present when a
-   component was chosen.
+   `COMMIT_COUNT`, `TARGET`, `TARGET_REF`, `SKIPPED_SNIPS`, `HEAD`,
+   `HEAD_IS_TARGET`, `FETCHED`, `COMPONENTS`, `GIT_LOG`. `COMPONENT` is present
+   when a component was chosen.
+
+   - `TARGET` is the commit to tag. `TARGET_REF` is the ref it came from.
+     `SKIPPED_SNIPS` counts the snips at that ref's tip that the target skips.
+   - When `HEAD_IS_TARGET` is `false`, `HEAD_UNLANDED` counts the commits on
+     `HEAD` the target cannot reach, snips aside. `TREES_MATCH` says whether
+     `HEAD` and the target hold the same files. Squash-merged work shows up as
+     unlanded commits with matching trees.
+   - `FETCHED` is `true`, `false`, or `none` when there is no remote. On `false`,
+     `FETCH_ERROR` gives the reason. With a remote, `MAINLINE_UPDATED` is when
+     the local copy of the mainline last moved, and `LOCAL_AHEAD` counts local
+     mainline commits the remote lacks.
+   - `SNIPS_WITH_CHANGES` lists commits whose subject marks a snip but which
+     change files. They stay in the log.
 
    Every tag in the output already carries the component prefix. Use
    `@@LATEST_TAG`, `@@NEXT_TAG`, and `@@NEXT_*` as given.
@@ -96,6 +136,8 @@ component never counts toward another's, and never counts toward the whole repo.
    - Blank line, then `-` bullets for distinct changes.
    - Collapse related commits into single bullets.
    - Skip merge commits (subjects starting with "Merge pull request" / "Merge branch").
+   - Snips are already left out of `@@GIT_LOG`. Write a bullet for each commit in
+     `@@SNIPS_WITH_CHANGES` from its changes, not its subject.
    - Collapse dependency bumps into one "Regular deps upgrades" bullet, unless
      they are the only changes.
    - Match the tone of existing tags: terse, no markdown beyond dashes, casual
@@ -105,6 +147,18 @@ component never counts toward another's, and never counts toward the whole repo.
 7. **Checkpoint: approval required.** This is the skill's only interruption
    after the scope question. Present all of it together:
    - The component, when there is one.
+   - The commit to tag: the short `@@TARGET` hash, its subject, and
+     `@@TARGET_REF`. Say how many snips it skipped, when any.
+   - When `@@HEAD_IS_TARGET` is `false`, name `HEAD` too: its short hash and
+     branch, `@@HEAD_UNLANDED`, and whether the trees match. Offer releasing
+     `HEAD` instead. If the user picks it, rerun step 2 with `--target HEAD` in
+     place of the mainline options, redraft, and present the checkpoint again.
+   - When `@@FETCHED` is `false`, say the fetch failed with `@@FETCH_ERROR`, and
+     how long ago `@@MAINLINE_UPDATED` was. The target may be behind the remote.
+   - When `@@LOCAL_AHEAD` is above zero, say that many local mainline commits
+     are not pushed, so the release leaves them out.
+   - Each commit in `@@SNIPS_WITH_CHANGES`, flagged as a snip subject on a
+     commit that changes files.
    - The scheme, and how it was determined: detected from existing tags, or
      chosen because no tags exist.
    - The proposed tag name, plus the other candidates for semver.
@@ -112,18 +166,21 @@ component never counts toward another's, and never counts toward the whole repo.
 
    Wait for approval or edits. Do not create the tag until the user confirms.
 
-8. After approval, create the annotated tag. The name is the full tag, prefix
-   included, such as `apps/api/v1.3.0`.
+8. After approval, create the annotated tag on the target, by its full hash
+   from `@@TARGET`. Never leave the commit out, or the tag lands on `HEAD`. The
+   name is the full tag, prefix included, such as `apps/api/v1.3.0`.
 
    ```text
-   git tag -a <tag> -m "$(cat <<'EOF'
+   git tag -a <tag> <target> -m "$(cat <<'EOF'
    <release notes>
    EOF
    )"
    ```
 
-9. Confirm the tag was created locally and stop. Remind the user it has not been
-   pushed, and that they can push it with `git push origin <tag>` when ready.
+9. Confirm the tag was created locally on the target with
+   `git rev-parse <tag>^{commit}`, and stop. Remind the user it has not been
+   pushed, and that they can push it with `git push <remote> <tag>` when ready.
+   `<remote>` is the mainline remote from step 1.
 
 ## Rules
 
@@ -135,6 +192,7 @@ component never counts toward another's, and never counts toward the whole repo.
   user has not named one.
 - If the script reports a dirty tree or no commits since the last tag, relay that
   and stop; do not work around it.
+- Never tag a commit other than `@@TARGET`. Never tag a snip.
 - A component tag always starts with the component's path and a slash. Never
   invent a shorter name for it.
 - The user's bump choice always overrides your semver recommendation.

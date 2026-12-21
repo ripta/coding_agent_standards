@@ -10,9 +10,11 @@ holds for one clone only.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
+import sys
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
@@ -305,3 +307,62 @@ def lone_base_remote(root: Path, remote: tuple[str, str], resolved: str | None, 
                                 f"`git remote add upstream {sibling_url(url, parent)}` and `git fetch upstream`, "
                                 f"then rerun.")
     raise BaseRepoUnsettled(need)
+
+
+class NoMainline(Exception):
+    """The checkout names no mainline branch this module can find."""
+
+
+def mainline_branch(root: Path, remote: str | None) -> str:
+    """Name the mainline branch: the remote's HEAD, else its main or master, else the local one.
+
+    Only remote-tracking refs count when there is a remote. A local branch can hold commits the remote
+    lacks, and a tag on one of them points at nothing the remote has.
+    """
+
+    def git(*args: str) -> str | None:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    if remote:
+        head = git("symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD")
+        prefix = f"refs/remotes/{remote}/"
+        if head and head.startswith(prefix):
+            return head[len(prefix):]
+        candidates = [(name, f"refs/remotes/{remote}/{name}") for name in ("main", "master")]
+        hint = (f"Run `git remote set-head {remote} --auto` to record the remote's default branch, "
+                f"then rerun.")
+    else:
+        candidates = [(name, f"refs/heads/{name}") for name in ("main", "master")]
+        hint = "The repo has no remote. Name the branch to release yourself."
+
+    found = [name for name, ref in candidates if git("rev-parse", "--verify", "--quiet", ref) is not None]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise NoMainline(f"both main and master exist and nothing says which is the mainline. {hint}")
+    raise NoMainline(f"cannot find the mainline branch. {hint}")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="base_remote.py", description="Name the checkout's base remote and mainline.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("mainline", help='print {"remote": ..., "branch": ...} for the checkout in the cwd. '
+                                         "remote is null when the repo has none")
+    parser.parse_args(argv)
+
+    root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                               check=False).stdout.strip() or ".")
+    try:
+        remote = find_base_remote(root, gh_base_repo)
+        branch = mainline_branch(root, remote)
+    except (BaseRepoUnsettled, NoMainline) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+    print(json.dumps({"remote": remote, "branch": branch}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
