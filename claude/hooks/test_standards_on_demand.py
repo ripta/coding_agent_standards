@@ -84,6 +84,26 @@ def test_web_ui_files_name_the_web_ui_docs(env: dict, tmp_path: Path, relative: 
     assert named(tool(env, tmp_path / "app" / relative)) == WEB_UI_DOCS
 
 
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "cloudbuild.yaml",
+        "apps/api/cloudbuild.yml",
+        "cloudbuild-release.yaml",
+        ".goreleaser.yaml",
+        "Dockerfile",
+        "Dockerfile.dev",
+        "build/api.Dockerfile",
+        "Containerfile",
+        ".github/workflows/release.yml",
+    ],
+)
+def test_publishing_build_files_name_the_published_artifacts_practice(
+    env: dict, tmp_path: Path, relative: str
+) -> None:
+    assert named(tool(env, tmp_path / "app" / relative)) == ["published-artifacts.md"]
+
+
 @pytest.mark.parametrize("module", ["SwiftUI", "AppKit"])
 def test_swift_files_that_import_a_ui_framework_name_the_macos_ui_docs(
     env: dict, tmp_path: Path, module: str
@@ -107,7 +127,10 @@ def test_a_swift_file_without_a_ui_framework_adds_nothing(env: dict, tmp_path: P
     assert tool(env, tmp_path / "app" / "Sources" / "Missing.swift") is None
 
 
-@pytest.mark.parametrize("relative", ["src/main.go", "claude/project-management/proposals.md", "README.md"])
+@pytest.mark.parametrize(
+    "relative",
+    ["src/main.go", "claude/project-management/proposals.md", "README.md", "docs/workflows/release.yml", "dockerfile.md"],
+)
 def test_other_files_add_nothing(env: dict, tmp_path: Path, relative: str) -> None:
     assert tool(env, tmp_path / "app" / relative) is None
 

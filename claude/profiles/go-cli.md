@@ -39,6 +39,7 @@ For Go command-line tools built with Cobra.
 ## Release & Distribution
 
 - Use goreleaser for builds and release artifacts
+- Set each release destination's visibility on its own, per `../practices/published-artifacts.md`
 - Cross-compile for linux/darwin on amd64/arm64 at minimum
 - Include optional WASM targets when the tool is useful in browser or edge contexts
 - Package as tar.gz archives; use brew taps or `go install` as primary install paths

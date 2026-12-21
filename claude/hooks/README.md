@@ -96,9 +96,11 @@
   The module also holds the shell-option parsing the guards share. It finds the script after `-c` past options such as
   `-O extglob`, `+o pipefail`, and `--rcfile f`. The two shell guards without a Python half, `block-broad-find.sh` and
   `block-gcloud-project-number.sh`, join the argv with `jq`, since a regex over the words needs no quoting.
-- `PreToolUse` on the file tools runs `standards-on-demand.py`. Profiles leave the project-management docs and
-  `practices/makefile.md` out of startup context. The first time a session reads or changes a proposal, an ADR, the
-  queue, or a Makefile, the hook names the docs to read. It matches a file's resolved path too, so a symlinked `spec/`
+- `PreToolUse` on the file tools runs `standards-on-demand.py`. Profiles leave the project-management docs,
+  `practices/makefile.md`, and `practices/published-artifacts.md` out of startup context. The first time a session
+  reads or changes a proposal, an ADR, the queue, a Makefile, or a build file that can publish, the hook names the
+  docs to read. A build file that can publish is a `cloudbuild*.yaml`, a `.goreleaser.yaml`, a Dockerfile or
+  Containerfile, or a GitHub Actions workflow. It matches a file's resolved path too, so a symlinked `spec/`
   directory counts. It never blocks a call.
 - `PostToolUse` on `Edit|Write` runs `format-edited-file.sh`. It runs `make fmt-select FILES=<path>` on the edited
   file, in the repo that holds it, when that repo has the target. See "Formatting Edited Files" in

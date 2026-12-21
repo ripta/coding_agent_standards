@@ -147,10 +147,12 @@ it does not change, is neighboring. Report it in a separate "Neighboring" list,
 one line each. It never becomes a gap, a weak decision, an unlisted risk, or a
 missing option.
 
-Each artifact's visibility is its own decision. A public source repo never
-makes a public image, bucket, or package acceptable, or free. Its owner pays to
-serve every download. Never recommend making something public, or hosting
-anything for third parties, unless the proposal states that goal.
+Each artifact's visibility is its own decision, for each destination it is
+published to. A public source repo never makes a public image, bucket, or
+package acceptable, or free. Many destinations bill the owner for every
+download. Never recommend making something public, or hosting anything for
+third parties, unless the proposal states that goal. See
+`practices/published-artifacts.md`.
 
 ## Reviewing a whole proposal
 

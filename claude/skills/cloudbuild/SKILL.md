@@ -167,7 +167,9 @@ Ask only from this set:
   every chosen component's `includedFiles`. Add a `None` option. A component
   with extra paths of its own gets them from the user's free-text answer.
 - **Scope.** Test and lint gate only? Gate plus build and push an image? Or gate
-  plus image plus a GitHub release on tags?
+  plus image plus a GitHub release on tags? Each image registry and release
+  destination gets its own visibility, private by default. See
+  `practices/published-artifacts.md`.
 - **Refs.** PR and default branch? Or PR, default branch, and tags?
 - **Entrypoint.** Only when the Makefile has several plausible targets and no
   `ci` target. Offer the detected targets as options.

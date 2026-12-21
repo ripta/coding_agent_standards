@@ -4,8 +4,8 @@
 A PreToolUse hook for Read, Edit, Write, MultiEdit, and NotebookEdit, and a SessionStart hook.
 Profiles leave the project-management docs, makefile.md, and the UI docs out of every session's
 startup context, since most sessions never need them. This hook names them when a session first
-reads or changes a proposal, an ADR, the queue, a Makefile, a web UI file, or a Swift file that
-imports SwiftUI or AppKit.
+reads or changes a proposal, an ADR, the queue, a Makefile, a web UI file, a Swift file that
+imports SwiftUI or AppKit, or a build file that can publish an image or release.
 
 It names the files instead of inlining them. Hook context is capped at 10,000 characters, and
 proposals.md alone is larger.
@@ -42,6 +42,9 @@ PM_DIRS = {"proposals", "adrs", "adr"}
 ADR_FILE = re.compile(r"^adr-\d+.*\.md$", re.IGNORECASE)
 MAKEFILES = {"Makefile", "makefile", "GNUmakefile"}
 WEB_UI_SUFFIXES = {".svelte", ".css", ".html", ".jsx", ".tsx"}
+PUBLISH_FILE = re.compile(
+    r"^(?:cloudbuild[\w.-]*\.ya?ml|\.goreleaser\.ya?ml|(?:Dockerfile|Containerfile)(?:\..+)?|.+\.(?:Dockerfile|Containerfile))$"
+)
 UI_IMPORT = re.compile(r"^[ \t]*(?:@\w+[ \t]+)*import[ \t]+(?:SwiftUI|AppKit)\b", re.MULTILINE)
 # Imports sit at the top of a Swift file, so the head is enough.
 IMPORT_SCAN_BYTES = 64 * 1024
@@ -66,6 +69,7 @@ GROUPS = {
         "a Swift file that imports SwiftUI or AppKit",
         ["practices/ui-design.md", "practices/ui-macos.md"],
     ),
+    "publishing": ("a build file that can publish an image or release", ["practices/published-artifacts.md"]),
 }
 
 STATE = Path.home() / ".local" / "state" / "coding_agent_standards" / "on-demand"
@@ -96,6 +100,8 @@ def group_for(path: str, content: object = None) -> str | None:
             return "makefile"
         if suffix in WEB_UI_SUFFIXES:
             return "web-ui"
+        if PUBLISH_FILE.match(name) or (parts[-3:-1] == (".github", "workflows") and suffix in (".yml", ".yaml")):
+            return "publishing"
     if path.endswith(".swift") and imports_ui_framework(path, content):
         return "macos-ui"
     return None

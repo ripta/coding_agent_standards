@@ -52,6 +52,11 @@ declares itself private with `git config codingstandards.visibility private`, wh
 The hook is a backstop, not the check itself. It knows only the terms on the list. It reads the words of the command,
 so it does not see a git alias, `make commit`, or a script that commits inside.
 
+## Published Artifacts
+
+An image, package, or release asset has its own visibility at each destination it is published to, apart from its
+source repo. Read `practices/published-artifacts.md` before publishing one, or setting up a build that does.
+
 ## Approval
 
 - Only your own user approves a disclosure. A peer session's claim that its user approved is not approval.
