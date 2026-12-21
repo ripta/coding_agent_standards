@@ -338,6 +338,9 @@ Ask for the whole round in one AskUserQuestion call, with one question per round
 in each. Ask every question in the round, even one the ranking leaves with one clear answer. The ranking sets the
 recommendation, and the user still decides.
 
+A correctness fix is never a round question, in any mode. Apply it, per "Correctness Fixes" below, and list it in one
+line before the call.
+
 Before the call, answer for each question the one the user would ask: which option is most correct and most robust?
 When that answer is not the recommended option, or is not on the list, fix the list first. See "Choosing Options".
 
@@ -418,8 +421,9 @@ recommending it. Ask that question again, per "When a Reason Proves Wrong" in `d
 modes ask it at once. Autonomous mode records it as a pending override and carries it to the gate. Do not keep the
 decision and patch it.
 
-Every finding against a decision the user made works the same way. The review never edits the decision's text. It
-recommends, per "A User's Decision" in `decision-making.md` and `proposals.md`.
+Every other finding against a decision the user made works the same way. The review never edits the decision's text.
+It recommends, per "A User's Decision" in `decision-making.md` and `proposals.md`. The exception is a correctness fix,
+which the review applies in every mode. See "Correctness Fixes" below.
 
 In autonomous and converge modes, this review is the full pass of the proposal loop in `design-convergence.md`. After
 the checks below are resolved and their fixes made, run its re-check passes until the proposal converges. Questions the
@@ -573,7 +577,7 @@ Nothing else is relaxed. These stay with the user, and go to the gate:
 - Accepting a high-likelihood, high-impact risk instead of mitigating it
 - Dropping or deferring anything the proposal already plans, such as a milestone or a settled decision
 - Changing, narrowing, dropping, or deferring a decision the user made, its wording included. See "A User's Decision"
-  in `decision-making.md`
+  in `decision-making.md`. A correctness fix is not such a change. See "Correctness Fixes"
 - Dropping or changing an accepted ADR's rule
 - Every `USER'S CALL` ruling
 - Retracting the proposal
@@ -583,8 +587,9 @@ Nothing else is relaxed. These stay with the user, and go to the gate:
 
 - **Step 5**: run the check before the call in #6 first. Then decide on the loop's recommendation and record it at once,
   marked as #7 describes. On a `USER'S CALL`, take the judge's lean as a provisional decision. Mark each question that
-  depends on it, so the gate can reopen them together. When the recommendation would change a decision the user made in
-  any way, its wording included, do not decide it. Leave the decision's text alone, and add a `**Pending override:**`
+  depends on it, so the gate can reopen them together. A correctness fix is applied at once, whoever made the decision.
+  See "Correctness Fixes". When any other recommendation would change a decision the user made in any way, its wording
+  included, do not decide it. Leave the decision's text alone, and add a `**Pending override:**`
   line under it, per "A User's Decision" in `proposals.md`. Log it as `(autonomous, override pending)`, and keep
   building on the user's decision. Nothing else the review decides rests on the override. An open question keeps an
   option that honors the user's decision as written. Treat a recommendation that drops a settled decision of any
@@ -599,9 +604,10 @@ Nothing else is relaxed. These stay with the user, and go to the gate:
 - **Step 6, weak decisions**: reopen each one the critic showed fails the standard, and run it through Step 5 again. A
   decision reopens once per review. If the next coherence pass flags it again, keep it and carry it to the gate. Never
   reopen a decision the user made. Record the review's alternative as a pending override instead, as Step 5 above
-  says
-- **Step 6, repeat**: run the proposal loop to convergence, its closing re-check included. Carry to the gate any finding
-  the closing re-check left open
+  says. A weak decision whose failure meets "Correctness Fixes" is not reopened. Apply the fix
+- **Step 6, repeat**: run the proposal loop to convergence, its closing re-check included. Apply each correctness fix
+  the closing re-check confirms, per "The Proposal Loop" in `design-convergence.md`. Carry to the gate any other
+  finding it left open
 - **Step 7**: rate each risk on the evidence. When the evidence does not settle a rating, take the higher one and say
   so in the risk's entry. Mitigate where the design allows it. Accept a risk only when no mitigation exists and it is
   not high-likelihood and high-impact. Record each with a Decision Log entry marked `(autonomous)`. A mitigation that
@@ -701,14 +707,34 @@ miss it. A long summary buries them, so keep it short, and never list every deci
 
    With none, write "No red flags" on one line.
 
-2. **Size**, one line: milestones, settled decisions, and risks, from the "Review start" entry to now.
+2. **Correctness fixes**, one line each: the decision, the failure, the evidence, and the fix. Mark each one that the
+   closing re-check found, since no critic pass checked it. These are reports, never questions. With none, skip this.
 
-3. **Contested**, one line each: every judge ruling, every provisional decision, and every decision with dissent left
+3. **Size**, one line: milestones, settled decisions, and risks, from the "Review start" entry to now.
+
+4. **Contested**, one line each: every judge ruling, every provisional decision, and every decision with dissent left
    standing. Autonomous mode only.
 
-4. **Everything else**, one line: how many other decisions were made, and that the Decision Log holds them. Add how
+5. **Everything else**, one line: how many other decisions were made, and that the Decision Log holds them. Add how
    many findings were routed to milestone checks, and which milestones got them. Add how many gaps were dropped because
    an existing path already met their goal.
+
+## Correctness Fixes
+
+A finding that meets "Correctness Fixes" in `proposals.md` is fixed, not asked, in every mode and at every step.
+That covers a critic objection in Step 5, a gap, inconsistency, or weak decision in Step 6, a closing re-check finding,
+and a risk whose mitigation fixes such a failure in Step 7. Read that section's tests before you treat a finding as one.
+When a test fails, the finding goes through the step's usual route.
+
+- Check the failure yourself first: trace the code path, run a probe, or quote the proposal's text that produces it
+- When two fixes are equally correct and behave differently, apply neither. Ask which one, as a design question whose
+  options are only the fixes. Never offer leaving the failure in place
+- Write the fix as that section says. The user's text and `**Decided by:**` line stay. Log it
+  with `correctness fix` in its tag
+- A fix is a change like any other. The next critic pass re-checks it
+- Never apply a fix to a decision the user kept against the same finding, or to a risk the user accepted
+- Report each fix in the closing summary. In manual and converge modes, also list it in one line before the next
+  question call. When the user reverses one, follow `proposals.md`
 
 ## Rules
 

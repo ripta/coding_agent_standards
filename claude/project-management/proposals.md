@@ -217,7 +217,8 @@ replaces the marker. It does not add a second one. The marker tells a reader the
 prior meaning without relying on git history, which does not follow a spec moved between repos.
 
 An amendment to a decision the user made needs the user's answer first. Ask it as "A User's Decision" in
-`rules/decision-making.md` describes. A run that does not ask records a `**Pending override:**` line instead. See "Who
+`rules/decision-making.md` describes. A correctness fix is not an amendment, and needs no answer. See "Correctness
+Fixes" below. A run that does not ask records a `**Pending override:**` line instead. See "Who
 Decided". When the user approves the amendment, set the decision's `**Decided by:**` line to `user` with that date.
 
 Amending a decision that an accepted ADR records changes the ADR too. Otherwise the two disagree. Amend the ADR in
@@ -250,7 +251,8 @@ entry means the user, a tagged one the tool its tag names. When the log does not
 
 A decision whose line says `user` belongs to the user. No agent or process changes it, narrows it, drops it, or defers
 it. That covers its wording, even when the direction stays the same. Only the user's own answer changes it. See "A
-User's Decision" in `rules/decision-making.md`.
+User's Decision" in `rules/decision-making.md`. A correctness fix is the one exception. It leaves the text alone too,
+and adds a line of its own. See "Correctness Fixes".
 
 An agent that recommends something different leaves the decision's text as it is. It adds a `**Pending override:**`
 line under the `**Decided by:**` line. The line gives the recommendation, its reason, and the tool that recommends it:
@@ -283,6 +285,59 @@ the answer, remove the `**Pending override:**` line:
 `proposals.py check` reports a `**Pending override:**` line in an `accepted` or `implemented` proposal. The user answers
 every pending override before the proposal is accepted.
 
+### Correctness Fixes
+
+This rule applies to every design and every agent, not only proposals. `rules/decision-making.md` points here.
+
+A user picks a design for what it does. Nobody picks it for a bug it carries. When a design fails as written, fixing
+the failure is not a design decision, and asking about it wastes the user's attention. "Keep it broken and record the
+risk" is not a second option. Never offer it as one.
+
+A finding is a correctness fix when all of these hold:
+
+- **The failure is shown.** This session traced the code path, ran a probe, or read the failure in the document's own
+  text. A critic's claim this session did not check, or a finding still marked `PLAUSIBLE`, does not count
+- **The failure is real harm.** It loses or corrupts data, opens a security or trust-boundary hole, lets a caller
+  exhaust a resource without bound, breaks an existing caller, stored data, or a wire format, breaks a stated invariant
+  or contract, or defeats the goal the decision itself states
+- **The fix keeps the direction.** It bounds, guards, exempts, or completes what was decided. It does not reverse the
+  decision, drop or defer a feature, or narrow the purpose the decision states
+- **No equally correct fix behaves differently.** When two fixes are equally correct and the user would notice the
+  difference, the failure still gets fixed. Only the choice between the fixes goes to the user, as a design question.
+  Whether to fix is never asked
+- **Nothing in the fix needs the user.** It changes no accepted ADR's rule, adds no running cost, adds no dependency,
+  and removes no out-of-scope statement. A new mechanism inside the decision's own component, such as a limit, a guard,
+  or a record that keeps a stated guarantee, is part of the fix, not a scope addition. A new component, contract, or
+  requirement the scope does not hold is still an addition
+
+These stay with the user even when the finding is real:
+
+- A decision the user kept against this same finding, and a risk the user explicitly accepted. A keep is final. See "A
+  User's Decision" in `rules/decision-making.md`
+- A fix that needs an ADR changed, a direction changed, or any item in the last test above. Ask it as a design question,
+  and say it fixes a shown failure
+
+Apply a correctness fix without asking, under any authorization or none, whoever made the decision. It gets no
+`**Pending override:**` line and no question. Then make it visible:
+
+- Never rewrite the decision's text or its `**Decided by:**` line. Add a `**Correctness fix:**` line under them. It
+  states what changes, the failure it fixes, the evidence, and the tool that applied it, with the date. Outside a
+  proposal, say the same in the commit body
+- Report each fix in one line, in the next message the user sees, or at a run's gate. Never ask about it there
+
+```markdown
+**Decided by:** user, 2026-11-26
+**Correctness fix:** a release that ends a held lease is never refused by a rate. A refused release leaves the client
+renewing a lease its user gave up, traced in the client's release path. Applied by proposal-reviewer, 2026-11-28.
+```
+
+Where the decision's text and the fix differ, the fix governs. The user's text stays theirs, so their `**Decided by:**`
+line stays true. Its Decision Log entry carries `correctness fix`, such as `(autonomous, correctness fix)` or
+`(correctness fix)`.
+
+A decision may carry several such lines, one per fix. Work builds on the fix, since it is settled. The user may reverse
+any fix. Remove its line, record the failure as a risk the user accepted, and log the reversal untagged.
+
 ## Decision Log Tags
 
 A Decision Log entry for a decision an agent settled without asking carries the tag its tool defines, such as
@@ -294,6 +349,9 @@ An entry that settles a scope addition also carries `addition`, whoever settled 
 
 An entry that records a recommendation against the user's decision carries `override pending`, such as
 `(autonomous, override pending)`. See "A User's Decision".
+
+An entry that applies a correctness fix carries `correctness fix`, such as `(autonomous, correctness fix)`. See
+"Correctness Fixes".
 
 Tags let a reader, and every check, tell what the user chose from what was chosen for them.
 

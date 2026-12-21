@@ -137,7 +137,9 @@ What the loop may change on its own:
 
 What it may not change: a settled decision the user gave in Step 4 or approved in Step 5. A finding against one leaves
 the decision's text alone. It becomes a `**Pending override:**` line under the decision, per "A User's Decision" in
-`proposals.md`. The user answers it in `/proposal-reviewer`. Never invent a decision to make the loop converge.
+`proposals.md`. The user answers it in `/proposal-reviewer`. Never invent a decision to make the loop converge. A
+finding that meets "Correctness Fixes" in `proposals.md` is the exception. Apply it as a `**Correctness fix:**` line,
+per that section, and list it in one line in your report.
 
 Nothing the loop writes rests on the override. Every open question keeps an option that honors the user's decision as
 written.

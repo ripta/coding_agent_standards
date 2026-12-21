@@ -67,6 +67,9 @@ ranking in "Choosing Options" is not such a rule. It picks the option to recomme
 the user, with that option marked, even when the ranking leaves one clear answer. Only the authorizations in "Universal
 Rule" let an agent decide a design question without asking.
 
+A correctness fix is not a design question. Apply it and report it. See "Correctness Fixes" in
+`project-management/proposals.md`.
+
 ## Conventions
 
 A convention is a pattern the project follows, written or only observed. An observed convention binds as a written one
@@ -227,7 +230,8 @@ the ranking.
 
 A decision the user made stays the user's. No agent or process changes it, narrows it, drops it, or defers it. That
 covers its wording, even when the direction stays the same. No authorization relaxes this, an autonomous run included.
-Only the user's own answer changes the decision.
+Only the user's own answer changes the decision. The one exception is a correctness fix. See "Correctness Fixes"
+in `project-management/proposals.md`.
 
 An agent may still recommend something different. A recommendation is only that:
 

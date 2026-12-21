@@ -495,6 +495,10 @@ For each milestone picked:
      `user`. The run never amends it. It adds a `**Pending override:**` line
      with the best guess, per "A User's Decision" in `proposals.md`, and
      blocks the row per section 5 when the work cannot honor the decision.
+     A finding that meets "Correctness Fixes" in `proposals.md` is not
+     such an amendment. The implementer applies it as a
+     `**Correctness fix:**` line, per that section, and the session
+     report lists it.
    - Never send a freeze hunk with origin `other` or `unknown`, or a finding
      with disposition `user`, to the implementer. Another session may have
      made that edit. Record it in the session report for the user.

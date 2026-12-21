@@ -18,7 +18,9 @@ A bug here includes a suspected one. Code that disagrees with its docs, its help
 
 Fix the bug in this session when both of these hold:
 
-- The fix needs no design call. Choosing between two plausible behaviors is a design call. See `decision-making.md`.
+- The fix needs no design call. Choosing between two plausible behaviors is a design call. Keeping the bug is not a
+  plausible behavior, so a fix with one correct answer needs no call. See "Correctness Fixes" in
+  `project-management/proposals.md`.
 - The bug blocks the current work, or sits next to it. Next to it means the same files, the same feature, or code the
   current work documents or depends on.
 

@@ -234,10 +234,13 @@ included. Count every critic spawn in the loop toward the three. When the third 
 
 The budget limits how long the design may keep changing. It never leaves a fix unverified. When the loop ends with a
 fix no pass has checked, or a finding still marked `PLAUSIBLE`, run one closing re-check. It is a re-check pass limited
-to those fixes and findings. It is not a fourth full pass, and nothing it finds is fixed in the design.
+to those fixes and findings. It is not a fourth full pass. Nothing it finds is fixed in the design, except a correctness
+fix.
 
-Route the closing re-check's implementation-level findings as usual. A design-level defect it confirms, and a finding it
-cannot settle, go to the user with their scenarios. The caller says when the user is asked.
+Route the closing re-check's implementation-level findings as usual. A design-level defect it confirms that meets
+"Correctness Fixes" in `proposals.md` is the exception. Apply its fix, trace the fix against the code yourself, and
+report it as checked by no critic pass. Any other design-level defect it confirms, and a
+finding it cannot settle, go to the user with their scenarios. The caller says when the user is asked.
 
 A `REVERSAL` with new evidence from the code is a finding like any other. A `REVERSAL` without new evidence goes to the
 judge. The finalists are the recorded decision and the reversal.
