@@ -94,26 +94,9 @@ the system Python 3.9. Every script must run on 3.9:
 
 ## Standards for This Repo
 
-These imports mirror `claude/profiles/baseline.md`. They use relative paths so they read the working tree. The profile's
-`~/.claude/coding-standards-current/` paths would read the installed plugin, which lags behind edits made here. The
-profile's on-demand docs are left out here too. When the plugin's hook names one, read the working tree's copy under
-`claude/` instead.
+This repo imports the baseline profile from the working tree. The profile imports its rules by relative path, so they
+read the edits made here. A project imports it through `~/.claude/coding-standards-current/`, which reads the
+installed plugin instead. The profile's On Demand list and the plugin's hook name installed-plugin paths. Read the
+working tree's copy under `claude/` instead.
 
-@claude/rules/precedence.md
-@claude/rules/decision-making.md
-@claude/rules/work-discipline.md
-@claude/rules/found-bugs.md
-@claude/rules/response-style.md
-@claude/rules/git-workflow.md
-@claude/rules/commit-style.md
-@claude/rules/pr-style.md
-@claude/rules/sentence-structure.md
-@claude/rules/writing-voice.md
-@claude/rules/shell-discipline.md
-@claude/rules/long-waits.md
-@claude/rules/guardian-requests.md
-@claude/rules/research-limits.md
-@claude/rules/disclosure.md
-@claude/rules/memory.md
-@claude/practices/code-review.md
-@claude/practices/testing.md
+@claude/profiles/baseline.md
