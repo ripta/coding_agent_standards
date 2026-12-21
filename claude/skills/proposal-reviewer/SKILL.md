@@ -212,6 +212,18 @@ Show the question text and any candidate options already listed in the proposal.
 
 #### 2. Research
 
+First check whether a standard already answers the question. Look in the coding standards: the rules, the practices,
+and the skills with their templates, such as the `cloudbuild` skill for CI and image publishing. Look in the project's
+own instructions, and at what the project already does.
+
+When a standard answers the question, record the decision as settled by that standard, and cite it. Skip the critique
+and the question. When a standard answers only part of it,
+every option follows that part. An option that breaks a standard needs a traced correctness reason, and names the
+standard it breaks.
+
+Build options only for the cases the proposal names. Do not add a deployment, an actor, or a migration that nobody
+raised, such as a cluster in another project when the proposal names only the user's own cluster.
+
 If the existing candidates seem incomplete or under-specified:
 
 - Research the round's questions in parallel when each needs its own Agent sub-task
@@ -267,6 +279,10 @@ Do not give it your comparison's pros and cons. Do not say which option you reco
 from the descriptions. Describe every option to the same depth, and do not list your favorite first. Put any fact the
 critic needs into the description of the option it bears on, not into a separate "facts" section. The critic ranks
 blind. A disagreement is only a signal when it does.
+
+Give it the standards that bear on the question, found in #2. A description holds only what the option does for the
+cases the proposal names. Never add a variant or a case to a description, such as "or the repository made public".
+The critic treats every variant it is given as a candidate.
 
 When it returns:
 
@@ -388,6 +404,14 @@ each mode. Feed its inconsistencies, gaps, and weak decisions into the checks be
 
 When you drop a finding the critic marked `CONFIRMED`, tell the user why in one line. If the agent cannot run, say so
 and do the checks without it.
+
+A finding the critic marks neighboring is not a gap, a weak decision, or a risk of this proposal. Neither is any other
+finding about a bug the proposal does not touch, or a system it does not change. Never turn one into a question, a
+rule, or a mitigation. File it when it is a new bug, per `found-bugs.md`. List it in one line at the end, or at the
+gate in autonomous mode.
+
+A re-check that finds one more route for a rule is a sign the rule left the proposal's scope.
+Check that before you widen the rule.
 
 A finding may show that a reason behind a decision the user chose was false, such as a claim this review made in
 recommending it. Ask that question again, per "When a Reason Proves Wrong" in `decision-making.md`. Manual and converge

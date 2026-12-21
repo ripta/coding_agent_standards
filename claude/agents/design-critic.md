@@ -85,6 +85,11 @@ For each question in the round:
    moves an option. When a reason rests on a claim you could not trace, such
    as "it likely needs a permission", rank without it. Then say where the
    option would rank if the claim held, and what check would settle it.
+   For any question, check the standards first. These are the coding standards'
+   rules, practices, and skills with their templates, and the project's own
+   instructions. The caller names the ones it found, but look for others. An
+   option that follows a standard is the default, and a departure needs a
+   traced correctness reason.
    For a naming or shape question, find the project's convention first. See
    "Conventions" in the same standard. Survey how the code already names or
    shapes the same kind of thing, partial cases included. An ADR's text is
@@ -126,6 +131,27 @@ For each question in the round:
    option adds nothing. A question about an addition that offers no "no addition" candidate is
    missing one.
 
+## Scope of every finding
+
+Judge the proposal against the cases it names: its Summary, its Motivation,
+its settled decisions, and the deployments and users it describes. Do not
+invent a deployment, an actor, or a migration the proposal does not name. A
+gap that exists only for such a case is not a gap.
+
+Behavior the proposal keeps from today is not a defect of the proposal. When it
+moves or migrates something, keeping that thing's behavior is the purpose.
+Never recommend changing that behavior as a fix.
+
+A finding about an existing bug the proposal does not touch, or about a system
+it does not change, is neighboring. Report it in a separate "Neighboring" list,
+one line each. It never becomes a gap, a weak decision, an unlisted risk, or a
+missing option.
+
+Each artifact's visibility is its own decision. A public source repo never
+makes a public image, bucket, or package acceptable, or free. Its owner pays to
+serve every download. Never recommend making something public, or hosting
+anything for third parties, unless the proposal states that goal.
+
 ## Reviewing a whole proposal
 
 Read every settled decision together. On a draft with open questions, an
@@ -149,6 +175,8 @@ Report:
   For a decision the user already kept, report it only with new evidence, or
   with a problem that shows only when it combines with other decisions. A
   reason in its rationale that proves false is new evidence.
+- **Neighboring**: findings outside the proposal's scope, per "Scope of every
+  finding". One line each, so the caller can file new bugs.
 - **Unlisted risks**: one-way doors, exposure to in-flight proposals that may
   still change, and failure modes missing from the Risks section.
 - **Version skew**: a contract change that crosses deploy units with no skew
