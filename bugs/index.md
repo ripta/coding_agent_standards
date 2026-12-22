@@ -31,3 +31,4 @@ oldest open one.
 | [20261219-exit-plan-mode-accepts-missing-plan](20261219-exit-plan-mode-accepts-missing-plan.md) | open | `ExitPlanMode` asks the user to approve a plan whose write failed |
 | [20261220-private-terms-file-name-tests-fail-under-load](20261220-private-terms-file-name-tests-fail-under-load.md) | open | Private-terms file-name tests report an unknown visibility when the machine is busy; not confirmed |
 | [20261220-architecture-workflow-cleanup-hits-rm-hook](20261220-architecture-workflow-cleanup-hits-rm-hook.md) | open | architecture-exploration's workflow mode can misreport whether assembly finished; not confirmed |
+| [20261221-memory-sweep-log-omits-expired-and-promoted](20261221-memory-sweep-log-omits-expired-and-promoted.md) | open | The sweep log never records which memories a sweep expired or promoted |
