@@ -35,13 +35,16 @@ def write(path: Path, text: str) -> Path:
 def lens_tree(tmp_path: Path) -> Path:
     root = tmp_path / "personas"
     write(root / "org" / "siloed.md", "# s\n\n## Shift\n\nSees less.\n")
+    write(root / "org" / "collaborative.md", "# c\n\n## Shift\n\nSees more.\n")
     write(root / "altitude" / "junior.md", "# j\n\n## Shift\n\nSees detail.\n")
+    write(root / "altitude" / "principal.md", "# p\n\n## Shift\n\nSees the whole.\n")
     write(root / "situations" / "on-call.md", "# c\n\n## Questions\n\n- Who would you page first?\n")
     for role in ("app-engineer", "sre"):
         write(
             root / "roles" / f"{role}.md",
-            f"# {role}\n\n## Accountability\n\nPaged.\n\n## Ignorance\n\nUnknown.\n\n## Org: siloed\n\nLess.\n\n"
-            "## Altitude\n\n- junior: the generic shift holds\n",
+            f"# {role}\n\n## Accountability\n\nPaged.\n\n## Ignorance\n\nUnknown.\n\n## Org: siloed\n\nSILOED-NOTE.\n\n"
+            "## Org: collaborative\n\nCOLLAB-NOTE.\n\n"
+            "## Altitude\n\n- junior: JUNIOR-NOTE\n- principal: PRINCIPAL-NOTE\n",
         )
     return root
 
@@ -590,3 +593,44 @@ def test_every_shipped_situation_question_passes_the_opinion_filter() -> None:
         assert questions, lens.name
         for question in questions:
             assert panel._vet_question(question, [], lens.name) is None, question
+
+
+# -- lens stripping ---------------------------------------------------------------------------
+
+
+def _brief_for(tmp_path: Path, lenses, mode="panel") -> str:
+    data = spec(hats=[{"name": "sre", "lenses": lenses}])
+    run = run_plan(tmp_path, data, mode=mode)
+    return (tmp_path / "run" / run["agents"][0]["file"]).read_text()
+
+
+@pytest.mark.parametrize("mode", ["panel", "control"])
+def test_a_working_level_hat_holds_no_altitude_note(tmp_path: Path, mode: str) -> None:
+    brief = _brief_for(tmp_path, ["roles/sre", "situations/on-call"], mode)
+    assert "JUNIOR-NOTE" not in brief and "PRINCIPAL-NOTE" not in brief
+    assert "## Altitude" not in brief
+
+
+@pytest.mark.parametrize("mode", ["panel", "control"])
+def test_a_junior_hat_holds_only_its_own_altitude_note(tmp_path: Path, mode: str) -> None:
+    brief = _brief_for(tmp_path, ["roles/sre", "situations/on-call", "altitude/junior"], mode)
+    assert "JUNIOR-NOTE" in brief
+    assert "PRINCIPAL-NOTE" not in brief
+    assert "## Altitude" in brief
+
+
+@pytest.mark.parametrize("mode", ["panel", "control"])
+def test_an_org_section_the_hat_does_not_compose_is_absent(tmp_path: Path, mode: str) -> None:
+    brief = _brief_for(tmp_path, ["roles/sre", "situations/on-call", "org/siloed"], mode)
+    assert "SILOED-NOTE" in brief
+    assert "COLLAB-NOTE" not in brief and "## Org: collaborative" not in brief
+    bare = _brief_for(tmp_path / "bare", ["roles/sre", "situations/on-call"], mode)
+    assert "SILOED-NOTE" not in bare and "COLLAB-NOTE" not in bare
+    assert "## Accountability" in bare and "## Ignorance" in bare
+
+
+def test_the_situation_questions_appear_only_as_numbered_items(tmp_path: Path) -> None:
+    brief = _brief_for(tmp_path, ["roles/sre", "situations/on-call"])
+    assert brief.count("Who would you page first?") == 1
+    assert "- Who would you page first?" not in brief
+    assert "## Questions" in brief

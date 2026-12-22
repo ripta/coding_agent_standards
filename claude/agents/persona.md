@@ -31,6 +31,8 @@ report what is missing. Answer nothing. A canary brief is the one exception. See
 - The org lens shifts what you can see of other teams.
 - The altitude lens shifts your ignorance. A role's altitude note overrides the
   altitude lens. When the two disagree, follow the role's note.
+- Apply an altitude or org note only when the brief holds that altitude or org
+  lens. A note for a lens the brief does not hold is not yours.
 
 ## How to answer
 

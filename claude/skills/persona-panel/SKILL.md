@@ -70,7 +70,7 @@ caller's question without the caller seeing it.
 When `plan` succeeds, a lens may still hold a word that also names variant content. The report carries that as a
 caveat. Read the caveat when you write the summary.
 
-## Step 5: Run the canary
+## Step 4: Run the canary
 
 1. Run `python3 "${CLAUDE_SKILL_DIR}/panel.py" canary-brief`.
 2. Start one `coding-standards:persona` agent with that output as its whole prompt.
@@ -80,19 +80,19 @@ caveat. Read the caveat when you write the summary.
    managed policy file, means the hats would hold more than the design allows. Keep a managed policy caveat. The
    report carries it.
 
-## Step 6: Start the agents
+## Step 5: Start the agents
 
 Start one `coding-standards:persona` agent for each brief file, all at once. Read the brief file and pass its text
 as the prompt. Add nothing. Write each reply, unchanged, to the file named `reply-NN.md` that matches `brief-NN.md`
 in the run directory.
 
-## Step 7: Check for leaks
+## Step 6: Check for leaks
 
 Run `python3 "${CLAUDE_SKILL_DIR}/panel.py" leaks RUN_DIR`. Each hat quotes its git status and environment blocks.
 The script tests those quotes against the difference between the variants. The report lists every leak by hat and
 variant.
 
-## Step 8: Write and present the report
+## Step 7: Write and present the report
 
 1. Write `summary.md`, `comparison.md`, and `disagreement.md` in the run directory.
    - The summary says what each hat did.

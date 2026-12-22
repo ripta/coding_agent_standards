@@ -38,7 +38,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -434,6 +434,67 @@ def answer_format(control: bool, labels: Sequence[str]) -> str:
     return "\n".join(shape)
 
 
+def _drop_sections(text: str, drop: Callable[[str], Optional[bool]]) -> str:
+    """Remove each level-2 section outside a fenced block that `drop` names, heading included."""
+    out: List[str] = []
+    skipping = False
+    fenced = False
+    for line in text.splitlines():
+        if personas.FENCE.match(line):
+            fenced = not fenced
+        match = None if fenced else personas.HEADING.match(line)
+        if match:
+            skipping = bool(drop(match.group(1)))
+        if not skipping:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _keep_altitude_bullets(text: str, altitudes: Sequence[str]) -> str:
+    """Keep the Altitude section's bullets for the composed altitudes. Drop the section when none stay."""
+    out: List[str] = []
+    in_altitude = False
+    fenced = False
+    kept = 0
+    heading_at = -1
+    for line in text.splitlines():
+        if personas.FENCE.match(line):
+            fenced = not fenced
+        match = None if fenced else personas.HEADING.match(line)
+        if match:
+            in_altitude = match.group(1) == "Altitude"
+            if in_altitude:
+                heading_at = len(out)
+        elif in_altitude and line.lstrip().startswith(("- ", "* ")):
+            name = line.lstrip()[2:].split(":", 1)[0].strip()
+            if name not in altitudes:
+                continue
+            kept += 1
+        out.append(line)
+    if heading_at >= 0 and kept == 0:
+        return _drop_sections("\n".join(out), lambda heading: heading == "Altitude")
+    return "\n".join(out)
+
+
+def shape_lens(spec: str, text: str, composed: Sequence[str]) -> str:
+    """Return the text of a lens as one hat should see it.
+
+    A role lens carries a note for every org and altitude file, so a hat would read notes for contexts it
+    does not compose. Only the notes for the lenses in `composed` stay. A situation lens loses its
+    Questions section, since the brief asks those questions as numbered items.
+    """
+    if spec.startswith("roles/"):
+        orgs = {c.split("/", 1)[1] for c in composed if c.startswith("org/")}
+        altitudes = [c.split("/", 1)[1] for c in composed if c.startswith("altitude/")]
+        text = _drop_sections(
+            text, lambda h: h.startswith("Org:") and h.split(":", 1)[1].strip() not in orgs
+        )
+        return _keep_altitude_bullets(text, altitudes)
+    if spec.startswith("situations/"):
+        return _drop_sections(text, lambda h: h == "Questions")
+    return text
+
+
 def compose_brief(label: str, hats: List[Dict[str, Any]], artifacts: Sequence[str], control: bool) -> Tuple[str, str]:
     """Return (brief, frame). The frame is the brief without its lens text and artifacts."""
     frame: List[str] = []
@@ -448,8 +509,9 @@ def compose_brief(label: str, hats: List[Dict[str, Any]], artifacts: Sequence[st
     add("This brief holds your lenses, the artifacts you see, and the questions to answer.\n", "frame")
     for hat in hats:
         add(f"## Hat: {hat['label']}\n" if control else "## Lenses\n", "frame")
+        composed = [spec for spec, _ in hat["lenses"]]
         for spec, text in hat["lenses"]:
-            add(f"### {spec}\n\n{text.strip()}\n", "lens")
+            add(f"### {spec}\n\n{shape_lens(spec, text, composed).strip()}\n", "lens")
     add("## Artifacts\n", "frame")
     for index, text in enumerate(artifacts, start=1):
         fence = fence_for(text)
