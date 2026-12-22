@@ -75,11 +75,11 @@ touch. Only the user's own answer makes one. Precedents live in `precedents.md` 
 4. Open the ledger at `~/.local/state/coding_agent_standards/guardians/<domain name>/ledger.md`. When the directory
    cannot be written, use the session's scratchpad instead, and tell the user that the ledger will not outlive the
    session. When a ledger already exists, read it. Its open requests are still open. Leave `ledger-archive.md` beside it
-   unread. See "Ledger Format". The ledger opens with the domain, each entry's commit policy and visibility, and the
-   extra guidance paths the user named. Rewrite that header only when the domain changes. A restart adds nothing to it.
-   Precedents are in `precedents.md` beside the ledger, and fall back to the scratchpad with it. When they do, tell the
-   user that the precedents will not outlive the session either. Read `precedents.md` when it exists, since a matching
-   precedent shapes a recommendation. See "Precedents".
+   unread, except to look up a re-sent hand-off's item ID. See "Ledger Format". The ledger opens with the domain, each
+   entry's commit policy and visibility, and the extra guidance paths the user named. Rewrite that header only when the
+   domain changes. A restart adds nothing to it. Precedents are in `precedents.md` beside the ledger, and fall back to
+   the scratchpad with it. When they do, tell the user that the precedents will not outlive the session either. Read
+   `precedents.md` when it exists, since a matching precedent shapes a recommendation. See "Precedents".
 
 5. Run the start hooks. See "Hooks". Pass the domain on stdin with a heredoc:
 
