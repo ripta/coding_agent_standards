@@ -26,6 +26,9 @@ a rerun, and alone:
 - `test_a_fetch_records_a_sample_and_its_limits`, with the same `OperationalError` as above, beside
   `test_another_accounts_recent_attempt_does_not_block_a_fetch`
 
+A later `make ci` in that run failed once on `test_the_keychain_wins_over_the_credentials_file`, with `[] == ['11']`,
+in the default Python run. It passed in a `-k keychain` run and in three later full runs. The load was not measured.
+
 Every one takes its login from the keychain stub, so the cause above covers them.
 
 ## Cause
