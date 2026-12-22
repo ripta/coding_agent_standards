@@ -37,6 +37,11 @@
   `guardian-session-start.sh` tells a `<domain name>_guardian` session that
   comes back by resume, `/clear`, or fork to re-run its Starting steps. It
   passes on the saved domain, so a complete one is reused without asking.
+  `coordination-session-start.sh` does the same for a `<effort>_coordinator`,
+  `<effort>_<scope name>_participant`, or `<effort>_<scope name>_fixer`
+  session. It takes a participant's or fixer's raw scope from the roster with
+  `coordination.py row`, and tells a session whose effort is not open to stop
+  and have the user start it with `/coordinate`.
   `standards-on-demand.py` forgets which docs it named once the session
   compacts or clears. See `PreToolUse` below.
 - `UserPromptSubmit` runs `name-guardian.sh`. When the prompt is `/guardian`
@@ -46,9 +51,22 @@
   the session to run Starting before handling the prompt. A `/rename` names a
   guardian without starting it. The record `guardian_hooks.py start` writes
   under the session's ID marks Starting as run.
+- `UserPromptSubmit` also runs `name-coordination.sh`. When the prompt is
+  `/coordinate <effort>`, `/participate <effort> <scope name> ...`, or
+  `/fixer <effort> <scope name> ...`, with or without the `coding-standards:`
+  prefix, it names the session `<effort>_coordinator`,
+  `<effort>_<scope name>_participant`, or `<effort>_<scope name>_fixer`. A name
+  outside `[A-Za-z0-9][A-Za-z0-9.-]*` leaves the session alone. A session
+  already titled that way, with no record under
+  `coordination/_by-session/`, is told to run its Starting steps.
 - `SessionEnd` runs `guardian-session-end.sh`. When the session was a
   guardian that ran its start hooks, it runs that guardian's stop hooks,
   detached. See "Hooks" in `project-management/guardian.md`.
+  `coordination-session-end.sh` exits at once for a session with no record
+  under `coordination/_by-session/`. Otherwise it runs `coordination.py end
+  --detach`, which writes a participant's or fixer's `leave` and runs the stop
+  hooks in a new session. A held lock never delays SessionEnd. See
+  `project-management/coordination.md`.
 - `PreToolUse` on `Bash`, `cg_run`, and `cg_run_many` runs `block-broad-find.sh`, `block-rm-rf.sh`,
   `block-gcloud-project-number.sh`, and `block-private-terms.sh`. `PreToolUse` on `Bash` and every cg tool runs
   `block-plan-mode-prompts.py`. `rules/shell-discipline.md` sends agents through the cg tools, so a guard that read only

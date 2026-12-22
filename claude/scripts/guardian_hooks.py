@@ -32,25 +32,23 @@ A failing hook never stops the guardian. The result is JSON on stdout, one item 
 its exit status and output. The exit status is 1 only for a usage error or an unreadable domain.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+import session_hooks
+
 EVENTS = ("start", "stop")
 COMMANDS = EVENTS + ("saved",)
 VISIBILITIES = ("private", "protected", "public")
-HOOK_TIMEOUT = 30
 
 # Matches the names name-guardian.sh accepts, so a domain name never escapes the state directory.
 DOMAIN_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-
-
-def hooks_dir(event: str) -> Path:
-    return Path.home() / ".config" / "coding_agent_standards" / "guardian-hooks" / event
 
 
 def guardians_dir() -> Path:
@@ -67,17 +65,15 @@ def record_session(domain_name: str) -> None:
     (by_session / session_id).write_text(domain_name + "\n", encoding="utf-8")
 
 
+HOOK_TIMEOUT = session_hooks.HOOK_TIMEOUT
+
+
+def hooks_dir(event: str) -> Path:
+    return session_hooks.hooks_dir("guardian", event)
+
+
 def hooks(event: str) -> list[Path]:
-    directory = hooks_dir(event)
-    if not directory.is_dir():
-        return []
-    found = []
-    for path in sorted(directory.iterdir()):
-        if path.name.startswith("."):
-            continue
-        if path.is_file() and os.access(path, os.X_OK):
-            found.append(path)
-    return found
+    return session_hooks.hooks("guardian", event)
 
 
 def validate(domain: Any, require_settings: bool = False) -> list[dict[str, Any]]:
@@ -154,44 +150,19 @@ def saved_report(path: Path) -> dict[str, Any]:
 
 
 def run_hooks(event: str, domain_name: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    payload = json.dumps({
+    payload = {
         "event": event,
         "domain_name": domain_name,
         "session_name": f"{domain_name}_guardian",
         "entries": entries,
-    })
-
-    results = []
-    for hook in hooks(event):
-        try:
-            proc = subprocess.run(
-                [hook], input=payload, capture_output=True, text=True, timeout=HOOK_TIMEOUT
-            )
-            results.append({
-                "hook": str(hook),
-                "status": proc.returncode,
-                "stdout": proc.stdout,
-                "stderr": proc.stderr,
-            })
-        except subprocess.TimeoutExpired:
-            results.append({"hook": str(hook), "status": None, "error": f"timed out after {HOOK_TIMEOUT}s"})
-        except OSError as e:
-            results.append({"hook": str(hook), "status": None, "error": str(e)})
-    return results
+    }
+    return session_hooks.run_hooks("guardian", event, payload)
 
 
 def detach_stop(domain_name: str) -> int:
     log = guardians_dir() / domain_name / "stop.log"
     try:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        with open(log, "w", encoding="utf-8") as out:
-            subprocess.Popen(
-                [sys.executable, __file__, "stop", domain_name],
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=out,
-                start_new_session=True,
-            )
+        session_hooks.detach([sys.executable, __file__, "stop", domain_name], log)
     except OSError as e:
         print(f"guardian_hooks: {e}", file=sys.stderr)
         return 1

@@ -90,6 +90,6 @@ setting this table does not list, or when the table lists one nothing names.
 | `~/.config/coding_agent_standards/tracker-sync.json` | Trackers, and the repo paths mapped to their groups | `tracker-sync` |
 | `~/.config/coding_agent_standards/walkthrough.json` | Where walkthrough pages are written | `walkthrough` |
 | `~/.config/coding_agent_standards/private-terms.txt` | Terms that must not reach a public repo | `private-terms.py` hook |
-| `~/.config/coding_agent_standards/guardian-hooks/` | Hooks a guardian runs at start and stop | `guardian_hooks.py` |
-| `~/.config/coding_agent_standards/coordination-hooks/` | Hooks a coordination session runs at start and stop | the hook runner factored out of `guardian_hooks.py`, not yet built |
+| `~/.config/coding_agent_standards/guardian-hooks/` | Hooks a guardian runs at start and stop | `guardian_hooks.py`, through `session_hooks.py` |
+| `~/.config/coding_agent_standards/coordination-hooks/` | Hooks a coordination session runs at start and stop | `coordination.py`, through `session_hooks.py` |
 | `codingstandards.visibility` | A checkout's visibility, for a repo the host cannot answer for | `private-terms.py` hook |

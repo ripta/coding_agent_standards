@@ -18,8 +18,9 @@ SKILLS = (
     "risk-assessment", "schedule-proposal", "session-report", "test-audit", "testing-specialist",
 )
 COMMANDS = ("next-pr", "pr-description", "summary", "work-on", "work-queue")
-SCRIPTS = ("base_remote.py", "batch_plan.py", "ci_metrics.py", "detect_era.py", "guardian_hooks.py",
-           "guardian_rules.py", "land_batch.py", "pr_watch.py", "proposals.py", "snips.py", "test_cost.py", "wiki.py")
+SCRIPTS = ("base_remote.py", "batch_plan.py", "ci_metrics.py", "coordination.py", "detect_era.py",
+           "guardian_hooks.py", "guardian_rules.py", "land_batch.py", "pr_watch.py", "proposals.py", "session_hooks.py",
+           "snips.py", "test_cost.py", "wiki.py")
 SKILL_IGNORE = shutil.ignore_patterns("__pycache__", "test_*.py")
 ROLES = ("implementer", "reviewer", "adr-impact", "design-critic", "design-judge", "citation-verifier")
 UNSUPPORTED = re.compile(

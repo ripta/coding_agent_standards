@@ -70,8 +70,13 @@ resume. A participant named that way would receive guardian requests. Old and ne
 Registration refuses a duplicate scope name, and a duplicate raw scope. A scope string is never used raw as a path
 component or a session name. It maps to a validated slug.
 
-A command names its session as the guardian's does. The naming hook reads the typed command line before the command
-runs. Only a prompt the user types can name a session. See `guardian.md` "Starting" steps 1 and 2.
+A command names its session as the guardian's does. The plugin's `name-coordination.sh` UserPromptSubmit hook reads the
+typed command line before the command runs. It accepts the `coding-standards:` prefix on the command, as
+`name-guardian.sh` does. It names the session only when the effort and the scope name fit the alphabet above. Only a
+prompt the user types can name a session. See `guardian.md` "Starting" steps 1 and 2.
+
+A user's `/rename` can name a session without starting it. The same hook tells a session titled with a role name
+to run its Starting steps at the next prompt, until the script has recorded its claim.
 
 A session that cannot get the right title tells its user the exact `/rename` to type. Registration waits until the
 title matches the role name. Otherwise the coordinator's first ListAgents check could record a premature `gone`.
@@ -92,7 +97,10 @@ Rules for the directory:
 - A session that cannot write it stops and tells its user how to grant access. It never falls back to its scratchpad,
   where peers cannot see its findings.
 - Reusing an effort name never inherits an earlier effort's roster. A closed effort's scopes are free to register again.
-  An effort's directory never collides with `guardians/` or with an earlier effort of the same name.
+  An effort's directory never collides with `guardians/` or with an earlier effort of the same name. The effort's
+  directory holds numbered generations, `<effort>/<n>/`. A generation is made by an atomic `mkdir`, and the highest is
+  current. Opening an effort whose current generation is closed makes the next one. Everything below lives in a
+  generation.
 - Nothing deletes an effort's directory without its user's approval.
 - The directory is local to one machine. No open item may depend on it staying around. See "Closing".
 
@@ -105,7 +113,8 @@ publication.
 
 ### The event log
 
-A script under `scripts/` owns the directory. Nobody edits it by hand, and nobody writes it with other tools.
+`scripts/coordination.py` owns the directory. Nobody edits it by hand, and nobody writes it with other tools. See
+"Commands and Scripts".
 
 - Every record is an append-only event. Nothing is ever rewritten.
 - Each writer appends only to its own claim's JSONL file, one line per event. Event files and the lock file are mode
@@ -157,9 +166,10 @@ run the start hooks, and report to the user. See `guardian.md` "Starting". The d
 - The roster opens with the effort's free-text description, written when the coordinator starts. A page link, if any,
   goes there. A fresh coordinator reads the description when it rebuilds.
 - `/participate` and `/fixer` for an effort that is not open stop and tell the user to start it with `/coordinate`.
-- A session that comes back by resume, `/clear`, or fork re-runs its starting steps, as a guardian does. A participant
-  or fixer that does so reclaims its own roster row. It can then change the status of findings from its row's earlier
-  claims.
+- A session that comes back by resume, `/clear`, or fork re-runs its starting steps, as a guardian does. The plugin's
+  `coordination-session-start.sh` hook tells it to, by its title. It takes the raw scope from the roster, since a title
+  never holds one. A participant or fixer that does so reclaims its own roster row. It can then change the status of
+  findings from its row's earlier claims.
 
 Registration adds a roster row. The roster holds each participant's session name, its scope, what it can reach, and its
 status.
@@ -289,6 +299,28 @@ not one. A spawned fixer would push on authority nobody gave it. Only a prompt t
 spawned fixer would also stay unnamed. The user's action is on the critical path only for code fixes. Urgent live
 changes take the mitigation path.
 
+## Commands and Scripts
+
+The commands are `/coordinate`, `/participate`, and `/fixer`. Each reads this document, and each runs the Starting steps
+in order: settle the names, check the session name, check for a rival, and register with the script. A reclaim needs the
+user's confirmation, and the command passes `--reclaim` only after it.
+
+`scripts/coordination.py` has these subcommands. Each prints JSON on success. Its exit status is 0 for success and 1 for
+invalid input. It is 2 when the effort is not open, 3 when the script refuses, and 4 when the directory cannot be used.
+
+- `coordination.py open` creates the effort's first or next generation and claims the coordinator row. The session that
+  holds the current coordinator claim gets it back. Another session needs `--reclaim`.
+- `coordination.py join` registers a participant or a fixer with `--role`. It refuses a duplicate scope name, a
+  duplicate raw scope, and an overlapping repo path, as "Starting" says. A fixer's raw scope is an absolute path. An
+  effort that is not open exits with status 2 and the message "start it with /coordinate".
+- `coordination.py row` prints one roster row with its raw scope. A resumed session uses it to rebuild its command.
+- `coordination.py state` prints the roster, each row's status, and the coordinator claim.
+- `coordination.py gone` records a `gone` for a claim. Only the current coordinator claim writes it.
+- `coordination.py end` writes the session's `leave` and runs its stop hooks. `--detach` does that in a new session.
+
+A script finds the calling session by `--session-id`, or else by `CLAUDE_CODE_SESSION_ID`. A claim records the session
+ID, and only that session may append to the claim's file.
+
 ## Hooks
 
 Hooks follow the contract in `guardian.md` "Hooks". They are optional, a machine with none runs none, and a hook only
@@ -302,10 +334,14 @@ warns. It never blocks a session. The differences are below.
 - Each hook gets one JSON object on stdin: `event`, `role` (`coordinator`, `participant`, or `fixer`), `effort`,
   `session_name`, and, for a participant or fixer, `scope_name` and `raw_scope`. A credential check needs `raw_scope`.
 - Readers ignore unknown fields, so a field added later reaches old hooks safely.
-- One runner serves both protocols. It takes the protocol as a fixed choice of two, guardian or coordination. Each
-  protocol keeps its own payload and validator. The guardian's hook contract and its entry point do not change.
-- By-session records for coordination sessions live apart from `guardians/by-session/`. The guardian's SessionEnd path
-  never reads them.
+- One runner serves both protocols. It is `scripts/session_hooks.py`, and it takes the protocol as a fixed choice of
+  two, guardian or coordination. Each protocol keeps its own payload and validator. The guardian's hook contract and its
+  entry point, `guardian_hooks.py`, do not change.
+- By-session records for coordination sessions live in `coordination/_by-session/`, apart from
+  `guardians/by-session/`. The directory name starts with `_`, which no effort name can. The guardian's SessionEnd path
+  never reads them, and the coordination hooks never read the guardian's.
+- The scripts start the `start` hooks after a claim succeeds, and `end` runs the `stop` hooks. A detached run writes its
+  output to `stop-<claim>.log` in the effort's generation directory.
 
 SessionEnd may not run after a crash or a kill. See "Departures".
 
@@ -313,8 +349,10 @@ SessionEnd may not run after a crash or a kill. See "Departures".
 
 A session can end without its SessionEnd hook running. The roster notices a departed participant by two signals.
 
-- The plugin's own SessionEnd script appends a `leave` event when a participant's or fixer's session ends. It does this
-  whether or not the user installed any stop hook. A held lock never pushes it past SessionEnd's time budget.
+- The plugin's own SessionEnd script, `coordination-session-end.sh`, appends a `leave` event when a participant's or
+  fixer's session ends. It does this whether or not the user installed any stop hook. It exits before it starts Python
+  when the session has no record. Otherwise it detaches the work, so a held lock never pushes it past SessionEnd's time
+  budget. A coordinator's session end writes no event, and still runs the coordinator's stop hooks.
 - The coordinator checks ListAgents each time it reads the roster to act or to report. That covers each round of
   questions, each status report or synthesis, and each time its user asks. It appends a `gone` event for each registered
   participant or fixer that ListAgents does not list.
