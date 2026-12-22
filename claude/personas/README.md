@@ -50,3 +50,5 @@ nothing, names each missing lens on stderr, and exits 1. A caller stops there, b
 Write what the person does and cannot see, not an adjective. A hat that says "I care about users" adds nothing. A lens
 that says the hat cannot read an infrastructure metric label changes what it does. The security lens names risks and
 mitigations in its abuse cases and never writes exploit steps.
+
+The skill resolves lenses through `panel.py plan`, which calls `resolve` before it writes any brief.
