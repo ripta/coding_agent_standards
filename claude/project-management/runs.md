@@ -65,7 +65,7 @@ blocked, unresolved, and awaiting deploy dependency. A run sorts the others into
 
 A row is held when the notes hold it, or when it has an unmet, blocked, or unresolved dependency. It is also held when
 an earlier row of its proposal is held, or when it depends on a held row. A row gate the user says is not live holds its
-row too. A leftover row branch holds its row. See `/work-queue` "Leftover branches".
+row too. A leftover row branch holds its row. See "Leftover Branches".
 
 A held row stays in the plan, but no milestone of it runs. Holding a row never blocks the other rows. A dependency cycle
 among rows in the run is a blocker.
@@ -78,8 +78,8 @@ live trial, a test in the user's browser, or the user's ruling on a trial's outc
 
 Build everything up to that check. When the rest of the milestone's checks pass, mark it `DONE` and say in its As built
 block which check is left to the user. A parallel row's milestone stays `IN PROGRESS` until the row integrates, as
-`/work-queue` "Parallel rows" says. When the proposal makes that check a condition of `DONE`, split it into a new
-milestone by amendment, as `/work-queue` "Implement each milestone" describes. Then run everything before it.
+"Integration" says. When the proposal makes that check a condition of `DONE`, split it into a new milestone by
+amendment, as `/work-queue` "Implement each milestone" describes. Then run everything before it.
 
 ### Pins from a Guardian
 
@@ -155,6 +155,8 @@ The plan of the run holds:
 - Each command that needs the user's credentials, and the milestone that runs it
 - Each check left to the user, and the milestone it belongs to
 - For each milestone, what "Plan Contents" lists, kept short
+- Each row's predicted file set, the rows that run together, and for each pair what "Setting Up a Worktree" says the
+  plan names
 - The check scope for each milestone, picked by "Choosing the Check Scope" in `practices/check-scope.md`. Give the
   expected list with a reason for each suite, and the paths the milestone is expected to change, since the scope assumes
   them. Give the worst case too: the full suite, its recorded cost, and each suite that needs the screen left alone.
@@ -179,8 +181,11 @@ subject.
 
 The state file also lists every commit the run makes on each repo's checked-out branch, in that branch's order, with its
 SHA and subject. That covers milestone, bug-fix, bug-file, patch, report, row-finish, and `DONE` commits alike. Append
-each one right after the commit. A parallel row's commits join the list at integration, as `/work-queue` "Parallel rows"
-says. The session report cannot stand in for this list, since it never names the commit that carries it.
+each one right after the commit. A parallel row's commits join the list at integration, as "Integration" says. The
+session report cannot stand in for this list, since it never names the commit that carries it.
+
+Until a parallel row integrates, write each commit it makes on its branch into the row's record instead, patch commits
+included. "Leftover Branches" tells a fast-forwarded row from a leftover by that record.
 
 The state file is a JSON object with a `version`. Version 3 holds the base commits, the specs commits, and the commit
 lists, as above. It also holds a record for each row with a branch, which is each parallel row. The record has the row's
@@ -279,13 +284,18 @@ lookahead.
 
 ### Row and Final Reviews
 
-Finish a row only after its row review's fixes are committed. A parallel row waits for integration, as `/work-queue`
-"Parallel rows" says.
+Finish a row only after its row review's fixes are committed. A parallel row waits for integration, as "Integration"
+says.
+
+For a parallel row, the row review's code range runs in the row's worktree, from the row's `base` in the state file to
+the row branch's tip.
 
 A proposal whose milestones are all finished becomes `implemented`, and the proposal index says so. The row moves from
 `queue.md` to the end of `history.md`. Run `proposals.py check --proposals-dir <dir>`, and fix what it reports. Commit
 these edits by path, and record the specs commit. Writing `implemented` before the review's fixes land would freeze the
 proposal before its last amendment.
+
+A blocked parallel row's commits are not in the final review's range.
 
 The final review is also the run's ADR review. Ask the reviewer for one, so it checks every ADR the range adds or
 edits. Row reviews do not ask for it.
@@ -319,6 +329,11 @@ The report records, per milestone:
 - Each bug found, and whether it was fixed, with the commit subject, or filed, with its bug file
 - Any deviation from the proposal, and anything left open
 
+Beside what is recorded per milestone, the report records:
+
+- For a parallel row, each contention an agent reported and its ruling, each setup failure, and each hook or config
+  change that setup made and the coordinator restored
+
 The first row report of the run also carries the run state, near the top. It names the base commits and each row's specs
 commits by subject. It names each parallel row's branch and worktree. It lists every milestone with its run status, and
 each held or blocked row with its reason. Update it whenever a status changes. Later row reports link to it.
@@ -334,6 +349,11 @@ reports in that repo.
 
 Each commit the run makes there carries the reports' current amendments, by path. A report never names the commit that
 carries it. `git log` on the report finds that commit.
+
+A parallel row's report names its branch and worktree. The coordinator writes every report in the main checkout, and
+none travels on a row branch. When the reports live in the code repo, a parallel row's amendments cannot ride its
+milestone commit. Commit them by path on the checked-out branch as their own commit, and check the message as "Commits"
+says.
 
 When the run is done, commit the reports' last amendments by path as their own commit. In the code repo, check its
 message as "Commits" says. In the specs repo, write its subject in that repo's own style, as for the other specs
@@ -367,7 +387,9 @@ deciding an ambiguity. This section does not restore it. Read the conditions thi
 Before blocking, commit any finished work that passes the checks. Unfinished work must not leak into the next row's
 commits, and it must never be discarded.
 
-A parallel row is handled as `/work-queue` "When to block a row" says.
+A parallel row is the exception to stashing. It keeps its worktree and branch as they are, uncommitted work included,
+and nothing is stashed. Its finished milestones stay off the checked-out branch and are not `DONE`. Name the branch and
+worktree in the report, with the row's uncommitted specs edits and the steps to resume the row.
 
 For any other row, stash the work by path, in the repo that owns the paths, with a message that names the milestone,
 e.g. `git -C <repo> stash push --include-untracked -m "work-queue: blocked PROJ-004 M4" -- <paths>`.
@@ -400,6 +422,173 @@ The run's final report to the user holds:
 - Each pending override the run recorded, asked per "A User's Decision" in `rules/decision-making.md`
 - Each held or blocked row, what it waits on, and any stash holding its unfinished work. For a parallel row, name its
   branch and worktree instead, the uncommitted specs edits it holds, and the steps to resume it
+- Each parallel row that fell back to the main checkout, and why its setup failed
 - Each substantive topic the run generalized or removed in place of asking to disclose it, per "Promotion" in
   `rules/disclosure.md`
 - Anything else left open
+
+### Parallel Rows
+
+The steps of `/work-queue` describe a serial row. This section says when a run keeps two rows in flight, and how a
+parallel row differs. The run is still one session. This session is the coordinator for every row. A row's milestones
+still run one at a time, in number order.
+
+#### Pairing Rows
+
+A run keeps at most two rows in flight. The plan pairs two rows only when all of these hold:
+
+- Both rows are ready, per the Readiness rule in `plans.md` "The Queue File"
+- Neither row depends on the other, directly or through a third row in the run
+- The plan's predicted file sets for the two rows share no path. A row's set is the union of the files its milestones
+  are planned to touch
+- The code repo has no submodules, which `git submodule status` shows. A run in such a repo is serial, since git's
+  support for submodules in several checkouts is incomplete
+- When the project has a dependency manifest, the plan names the install for it, as "Setting Up a Worktree" says. A
+  manifest with no named install keeps the run serial
+
+The plan lists each row's predicted file set and names the pairs. Approving the plan approves the parallelism. Nothing
+in `queue.md` records it. When no second row qualifies, the run is serial.
+
+A row's placement is fixed when it starts. A row the plan pairs starts in its own worktree, even when it starts first. A
+row that starts in the main checkout never gets a partner, and a row that becomes ready meanwhile waits until it
+finishes. While a worktree row is in flight, start its partner when ready, or wait. Never start an unpaired row in the
+main checkout then. A row in no pair waits until no worktree row is in flight.
+
+An in-run dependency on a parallel row's milestone is met only when the row integrates. A row that waits on it starts
+from a `HEAD` that holds that code.
+
+#### Leftover Branches
+
+A blocked parallel row leaves its branch and worktree behind. At plan time, list the leftover branches with
+`git branch --list` on `<prefix>work-queue<sep>*`, and the worktrees with `git worktree list`. Hold the row of each
+leftover, and name the branch as the reason. Never rebuild a milestone a leftover branch holds.
+
+A tip that is an ancestor of `HEAD` proves nothing alone. A row that blocked before its first commit has one. So does a
+row whose commits are all on `HEAD` by other means. The row was fast-forwarded only when its state file record holds at
+least one commit, and every one is an ancestor of `HEAD`. Check each with `git merge-base --is-ancestor`. An empty
+record proves nothing, so that row is a leftover.
+
+Integration step 1 replaces the record with the rebased commits, so the record matches what the fast-forward brought in.
+Without a record, find each milestone's commit on `HEAD` by the subject the session report names.
+
+When that holds and the specs are in a separate repo, the run may have stopped before `DONE` was written. For each
+milestone not yet `DONE`, write `DONE`. Then finish the row as "Integration" step 6 says, and remove the branch and
+worktree. Neither hold the row nor rebuild it.
+
+When that holds and the specs are in the code repo, the `DONE` commit rode the fast-forward. Only the finish remains.
+Do step 6, and remove the branch and worktree.
+
+When it does not hold, the row is a leftover. Hold it.
+
+#### Branch and Worktree
+
+The coordinator creates a parallel row's branch and worktree when the row starts. `<prefix>` is `branches.prefix` from
+`pr_watch.py preflight`, per `git-workflow.md` "Branches the Agent Owns". Use `agent/` when there is no remote to read.
+`<sep>` is the prefix's last character. `<row slug>` is the proposal ID and milestone range in lowercase, such as
+`proj-004-m3-m5`.
+
+Create them at the checked-out branch's current `HEAD`, with the command in `/work-queue` "Parallel rows".
+
+The row branch is agent-owned and never pushed. Record its branch, worktree, and base commit in the state file.
+
+Every implementer, reviewer, `adr-impact`, and lookahead agent for the row works in that worktree. Its brief names the
+worktree. Every git command, check, file-list comparison, and `git merge-base --is-ancestor` check for the row runs
+there. When the session runs in a monorepo subdirectory, checks and `--proposals-dir` use the same subdirectory inside
+the worktree.
+
+When a row finishes, check that the worktree is clean. Remove it with `git worktree remove`, and delete the branch with
+`git branch -d`. Never add `--force`. When removal is refused, leave the worktree and name it in the final report.
+
+#### Setting Up a Worktree
+
+A new worktree holds only tracked files. Prepare it before any edit:
+
+1. Copy each gitignored file that the patterns in `.worktreeinclude` match, to the same path in the worktree. Read
+   `.worktreeinclude` from the main checkout's root
+2. Snapshot the shared git dir's hooks and config. Then run the plan's install, in the worktree. It uses the lockfile
+   without re-resolving it, such as `npm ci` or `uv sync --frozen`. A project with no dependencies skips the install,
+   and that is not a failure. Never use a setup target that installs git hooks or starts services
+3. Check that tracked files in the worktree are unchanged. A changed tracked file is a setup failure. Check the hooks
+   and config against the snapshot. When they changed, restore the earlier copy and name the change in the session
+   report. That is not a setup failure
+4. Run the full local checks at the row's base commit, in the worktree. When they run beside the other row's checks, a
+   failure follows "Contention"
+
+The plan finds the install the way it finds the local checks. It names the install command, the registry hosts it
+needs, and the manifest and lockfile paths that trigger a reinstall. Never link the main checkout's dependency
+directories into the worktree. The row's tests would then run against the main checkout's code.
+
+A failed step is a setup failure. When it hits the first row to start, the run starts no second row, and that row
+continues in the main checkout. When it hits a partner, the partner waits until the in-flight row integrates, then runs
+in the main checkout. Remove the unused worktree and delete its branch, as above. Put the failure in the session report.
+
+#### Agents in a Parallel Row
+
+- The implementer writes As built notes, amendments, and Decision Log entries as usual. It leaves the milestone
+  `IN PROGRESS`. The coordinator sets `DONE` at integration. No milestone of a parallel row reads `DONE` in the main
+  checkout's specs, committed or not, before the row integrates
+- Each brief tells the agent how to report contention. It stops, says what it saw, and offers to yield. It does not ask
+  before routine check runs
+- The row-review brief says why As built blocks sit on `IN PROGRESS` milestones
+- After each parallel-row agent reports, run `git status --porcelain` in the main checkout. Apart from session reports,
+  it must match what it showed before the agent started. A difference is a stray write. Send the agent a message to move
+  it into the worktree
+- `/work-queue` "Implement each milestone", step 6, commits in the row's worktree, on the row branch. The commit's paths
+  are relative to the worktree
+- The lookahead's agent reads the row's worktree. The reviewed milestone's commits sit on the row branch. The next
+  implementer reads their diffs there, since the main checkout's `git log` holds them only once the row integrates
+- A separate specs repo gets the row's proposal edits at milestone time, as "Commits" says. The milestone stays
+  `IN PROGRESS` there until integration
+- Pass an absolute `--proposals-dir` on every `proposals.py` call. When the specs live in the code repo, use the
+  worktree's copy for the row's proposal, and the main checkout's copy for `queue.md`, `history.md`, and the index.
+  Reviews and the freeze check cover only the row's proposal path. Pass the row's current specs commits from the state
+  file, which a rebase has updated
+
+#### Contention
+
+Agents run their checks as usual. One that runs into contention stops and tells the coordinator. Contention is a port in
+use, a failure that does not follow from its own change, or a file or state that changed unexpectedly.
+
+The coordinator rules at once. It may pause one row's agent until the other's checks finish. It may have the yielding
+agent re-run when they finish. It may rule the failure real. Treat a failure as real unless the evidence ties it to the
+other row's run.
+
+A passing re-run shows only that the failure needs contention to appear. Record each contention and its ruling in the
+report.
+
+#### Integration
+
+A row integrates after its row review's fixes are committed. Run one integration at a time. The coordinator does each
+step:
+
+1. In the row's worktree, rebase only the row's own commits onto the main checkout's current `HEAD`, with
+   `git rebase --onto <main HEAD> <row base> <row branch>`. A plain rebase onto `HEAD` would also replay older run
+   commits below the row's base when another session rewrote the checked-out branch. Keep the old base and tip. Update
+   the row's `base` and specs commits in the state file. Replace the commits in the row's record with the rebased ones,
+   from `git log --reverse --format='%H %s' <new base>..<row branch>`
+2. When the rebase brings in a manifest or lockfile change, run the install again in the worktree. A failed install is
+   an integration failure
+3. Write `DONE` for the row's milestones. When the specs are in the code repo, commit it on the row branch. When they
+   are separate, wait for step 5
+4. Derive the check scope from the row's whole diff on the rebased tree, by "Choosing the Check Scope" in
+   `practices/check-scope.md`, and run the reach check per "The reach check" in `practices/check-scope.md`. Run the
+   chosen checks in the worktree, including `proposals.py check --proposals-dir <worktree's dir>`. Never reuse a scope
+   derived before the rebase. Read the first-try rate with the anchor the approval named, and never take a new "now".
+   Read the tables directory from the main checkout's instructions, since a gitignored `CLAUDE.local.md` is not in a
+   fresh worktree
+5. Fast-forward the main checkout with `git merge --ff-only <row branch>`. Suppose it fails. When `HEAD` is not an
+   ancestor of the row branch, `HEAD` moved. Go back to step 1, and derive the scope again. When `HEAD` is an ancestor,
+   the main checkout holds a change the run did not make. Leave the row unintegrated, and stash nothing. That counts as
+   a block under "When to Block a Row", for the row's dependents and the final report. After the fast-forward, check
+   whether it brought in a manifest or lockfile change. When it did, run the install in the main checkout before the
+   next check there. Append the row's recorded commits to the run's commit list for the code repo, in order. When the
+   specs are separate, write `DONE` in the specs repo and commit it by path
+6. Finish the row as `/work-queue` "Row and final reviews", step 3, says, in the main checkout. The row moves to the end
+   of `history.md` now, so `history.md` records integration order. Then remove the worktree and branch as "Branch and
+   Worktree" says
+
+A rebase conflict or a check failure after the rebase is fixed in the row's worktree. The coordinator drives the rebase.
+A fresh `implementer` only edits the files. A fresh `reviewer` gets the resolution as `git range-diff` of the old and
+new ranges. Triage its findings as `/work-queue` "Implement each milestone" says. Then integrate again.
+
+Neither is a blocker under "When to Block a Row" by itself.

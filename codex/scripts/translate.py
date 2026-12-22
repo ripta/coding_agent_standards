@@ -395,11 +395,11 @@ creating ADRs, or committing without the caller's required user choice."""),
 """,
          _worktrees("the state file") + """## 7. Parallel rows
 """),
-        ("""range in lowercase, such as `proj-004-m3-m5`. `<toplevel>` is
+        ("""`<toplevel>` is
 `git rev-parse --show-toplevel` in the main checkout.
+
 """,
-         """range in lowercase, such as `proj-004-m3-m5`.
-"""),
+         ""),
         ("""`Plan` has no Edit or Write tools. Bash can still write, so the brief is the
 guard.""",
          """Nothing stops the subagent from writing, so the brief is the guard.
@@ -407,12 +407,12 @@ Skip the lookahead unless a child slot is free beside the implementer, the
 reviewer, and the ADR check."""),
         ("""<toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`""",
          """<worktrees>/work-queue-<row slug> HEAD`"""),
-        ("""in the state file. When `git check-ignore` says the main checkout
+        ("""When `git check-ignore` says the main checkout
 does not ignore `.claude/worktrees/`, add that directory to the `info/exclude`
 that `git rev-parse --git-path info/exclude` names. Never edit `.gitignore` for
 it.
 """,
-         """in the state file. The worktree is outside the checkout, so no ignore entry is
+         """The worktree is outside the checkout, so no ignore entry is
 needed.
 """),
         ("""Start by calling the EnterPlanMode tool, before any other action. Skip this
@@ -571,11 +571,10 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
-        ("""Set that row's `current` to step `integrating` while it integrates,
-and call the status tool for that row as section 2 says. The coordinator does
-each step:""",
-         """Say in commentary that the row is integrating, and again when it is done. The
-coordinator does each step:"""),
+        ("""Set that row's `current` to
+step `integrating` while it integrates, and call the status tool for that row as
+section 2 says.""",
+         """Say in commentary that the row is integrating, and again when it is done."""),
         (""""A pinned choice" section says. Do not
    re-enter plan mode, and do not present a plan for approval.""",
          """"A pinned choice" section says. Include the implementer reference and approved

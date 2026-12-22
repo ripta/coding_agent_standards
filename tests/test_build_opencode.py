@@ -98,6 +98,16 @@ def test_built_work_on_names_the_approval_step(built):
     assert re.findall(r"approves\s+the plan in step (\d+)", text) == [approval]
 
 
+def test_work_queue_creates_row_worktrees_outside_the_checkout(built):
+    """Catches the worktree section landing after the command that uses `<worktrees>`, and a `<toplevel>`
+    definition left behind with nothing to use it. Neither holds a token the build rejects."""
+    _, out = built
+    text = (out / "commands" / "work-queue.md").read_text()
+    assert text.index("## Worktrees") < text.index("## 7. Parallel rows")
+    assert "<worktrees>/work-queue-<row slug>" in text
+    assert "<toplevel>" not in text
+
+
 def test_testing_standard_authority_stays_with_the_project(built):
     """No project imports the snapshot's copy. A sentence that hangs authority on importing the file named
     there would tell an agent to set the project's own standard aside."""
@@ -120,8 +130,8 @@ def append(path, line):
 
 
 @pytest.mark.parametrize("source, change, message", [
-    # One of several matches goes away, and no Claude-only token is left to give it away.
-    ("commands/work-queue.md", lambda p: edit(p, "`Plan` agent", "`Plan` helper"), "expected 3"),
+    # A match past the counted one appears, and the rewrite would leave no Claude-only token to give it away.
+    ("commands/work-queue.md", lambda p: append(p, "Spawn a `Plan` agent."), "matched 2 times, expected 1"),
     ("commands/work-on.md", lambda p: edit(p, "before you call", "before you run"), "rewrite matched"),
     ("commands/summary.md", lambda p: append(p, "Read `${CLAUDE_PLUGIN_ROOT}/rules/no-such.md`."),
      "cite a path the output does not hold"),
@@ -135,7 +145,7 @@ def append(path, line):
     # A token this build's own item list does not hold.
     ("project-management/runs.md", lambda p: append(p, "Report it with `work_queue_status`."),
      "the run doc holds a Claude-only reference"),
-], ids=["counted-miss", "miss", "missing-rooted-path", "missing-bare-path", "source-path", "unlisted-directory",
+], ids=["extra-match", "miss", "missing-rooted-path", "missing-bare-path", "source-path", "unlisted-directory",
         "home-relative", "parent-relative", "run-doc-token"])
 def test_failed_build_keeps_the_previous_output(tmp_path, source, change, message):
     """A build that deleted its output first would leave every linked item reading docs that are gone."""

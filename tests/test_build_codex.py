@@ -311,6 +311,15 @@ class BaselineBuildTests(unittest.TestCase):
         self.assertIsNone(re.search(r"\bstatus tool\b", converted))
         self.assertNotIn("work_queue_status", converted)
 
+    def test_work_queue_creates_row_worktrees_outside_the_checkout(self):
+        """Catches the worktree section landing after the command that uses `<worktrees>`, and a `<toplevel>`
+        definition left behind with nothing to use it. Neither holds a token the build rejects."""
+        source = self.namespace["SOURCE"] / "commands" / "work-queue.md"
+        converted, _ = self.builder["convert_skill"](source.read_text(), "work-queue", command=True)
+        self.assertLess(converted.index("## Worktrees"), converted.index("## 7. Parallel rows"))
+        self.assertIn("<worktrees>/work-queue-<row slug>", converted)
+        self.assertNotIn("<toplevel>", converted)
+
     def test_status_tool_wording_is_rejected_but_status_tools_is_not(self):
         """Catches a build that lets the Claude status tool through, or rejects Codex's own role text."""
         unsupported = self.builder["UNSUPPORTED"]

@@ -398,8 +398,9 @@ rewrite_spans "$STAGE/commands/work-queue.md" <<'EOF'
  "Approving it only lets `/schedule-proposal`\nwrite."),
 (1, r"call EnterPlanMode and start section 1 again", "start section 1 again"),
 (1, r"the built-in `Plan` agent", "the built-in `explore` subagent"),
-(3, r"`Plan` agent", "`explore` subagent"),
+(1, r"`Plan` agent", "`explore` subagent"),
 (1, r"`Plan` has no Edit or Write tools\.", "The `explore` subagent cannot edit files."),
+(1, r"`<toplevel>` is\s+`git rev-parse --show-toplevel` in the main checkout\.\n\n", ""),
 (1, r"Do not\s+re-enter plan mode, and do not present a", "Do not plan again, and do not present a"),
 (1, r"with SendMessage,\s+so it keeps its context\.",
  "through the\n   subagent tool, passing its sessionID, so it keeps its context."),
@@ -444,21 +445,16 @@ $(worktrees_section "the state file")
 EOF
 
 rewrite "$STAGE/commands/work-queue.md" <<'EOF'
-range in lowercase, such as `proj-004-m3-m5`. `<toplevel>` is
-`git rev-parse --show-toplevel` in the main checkout.
---->
-range in lowercase, such as `proj-004-m3-m5`.
-===
 <toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`
 --->
 <worktrees>/work-queue-<row slug> HEAD`
 ===
-in the state file. When `git check-ignore` says the main checkout
+When `git check-ignore` says the main checkout
 does not ignore `.claude/worktrees/`, add that directory to the `info/exclude`
 that `git rev-parse --git-path info/exclude` names. Never edit `.gitignore` for
 it.
 --->
-in the state file. The worktree is outside the checkout, so no ignore entry is
+The worktree is outside the checkout, so no ignore entry is
 needed.
 EOF
 

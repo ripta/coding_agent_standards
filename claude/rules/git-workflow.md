@@ -58,7 +58,7 @@ reject a branch named with it.
 - A `/work-queue` run may give a parallel row its own agent-owned branch in a worktree. It never pushes that branch. It
   rebases the branch onto the checked-out branch, then fast-forwards the checked-out branch to it. The plan the user
   approves authorizes that one fast-forward. It removes the worktree and the branch with the plain commands in
-  "Worktrees". See `commands/work-queue.md` section 7
+  "Worktrees". See `project-management/runs.md` "Parallel Rows"
 - Never push to, reset, rebase, or delete a user's branch. `git fetch` is fine. `git pull` into a user's branch is not
 
 ## Snip Commits
