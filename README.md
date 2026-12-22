@@ -16,6 +16,7 @@ coding_agent_standards/
 │   ├── hooks/               hooks.json, the guard scripts it wires up, and the work-queue progress mod
 │   ├── knowledge/           LLM wiki standard and the templates a wiki copies
 │   ├── languages/           Language-specific standards
+│   ├── personas/            Lens files the persona agent composes into a hat
 │   ├── practices/           Cross-cutting practices
 │   ├── profiles/            Composable project profiles
 │   ├── project-management/  Project management standards, with the guardian and coordination protocols
@@ -131,8 +132,9 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   `work-queue`; `reviewer`, for post-milestone diff review and the end-of-run ADR review; `adr-impact`, which checks a
   diff or proposal against the project's ADRs; `design-critic`, which critiques design options and whole proposals for
   `proposal-reviewer`; `design-judge`, which breaks ties when repeated critique does not converge;
-  `citation-verifier`, which checks file:line citations for `walkthrough` and `architecture-exploration`; and
-  `claim-verifier`, which checks a research document's factual claims against their sources for `research-audit`
+  `citation-verifier`, which checks file:line citations for `walkthrough` and `architecture-exploration`;
+  `claim-verifier`, which checks a research document's factual claims against their sources for `research-audit`; and
+  `persona`, a tool-less agent that answers as one hat composed from the lenses in `personas/`. It is Claude-only
 - **Commands** (`commands/`) -- slash commands for driving a proposal milestone (`work-on`), working through queue
   rows planned up front (`work-queue`), summarizing a session as a commit message (`summary`), chunking an
   integration branch into PRs (`next-pr`), writing a PR title and description for a branch (`pr-description`),

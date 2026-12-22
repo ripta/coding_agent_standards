@@ -22,6 +22,8 @@ projects.
 - `claude/practices/` - Cross-cutting practices (testing, error handling, security, Makefiles). Lives under `claude/`
   so it ships with the plugin
 - `claude/languages/` - Language-specific coding standards. Lives under `claude/` so it ships with the plugin
+- `claude/personas/` - Lens files (roles, situations, org contexts, altitudes) that the `persona` agent composes into a
+  hat. Lives under `claude/` so it ships with the plugin
 - `claude/profiles/` - Composable project profiles that import from the above. Lives under `claude/` so it ships with
   the plugin
 - `codex/` - Codex skills that have no Claude Code equivalent, packaged as a separate Codex plugin. A skill belongs here

@@ -23,7 +23,7 @@ SCRIPTS = CLAUDE / "scripts"
 
 INSTRUCTION_DIRS = (
     "agents", "commands", "skills", "rules", "project-management", "knowledge", "hooks",
-    "practices", "languages", "profiles",
+    "practices", "languages", "profiles", "personas",
 )
 INSTRUCTION_FILES = sorted(p for d in INSTRUCTION_DIRS for p in (CLAUDE / d).rglob("*.md"))
 
@@ -69,7 +69,7 @@ def frontmatter(path: Path) -> dict:
 PATH_PREFIXES = (
     "claude/", "rules/", "project-management/", "skills/", "agents/", "commands/", "hooks/",
     "scripts/", "knowledge/", "practices/", "languages/", "profiles/", "settings/", "types/",
-    "bugs/", "vale/", "rumdl/",
+    "bugs/", "vale/", "rumdl/", "personas/",
 )
 PLUGIN_ROOT = re.compile(r"^\$\{CLAUDE_PLUGIN_ROOT\}/|^\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./")
 SKILL_DIR = re.compile(r"^\$\{CLAUDE_SKILL_DIR\}/")
@@ -89,6 +89,13 @@ def unresolved_paths(path: Path):
 @pytest.mark.parametrize("path", INSTRUCTION_FILES, ids=rel)
 def test_quoted_paths_resolve(path: Path) -> None:
     assert list(unresolved_paths(path)) == []
+
+
+def test_a_bare_lens_path_is_checked_and_a_plugin_root_path_resolves(tmp_path: Path) -> None:
+    doc = tmp_path / "skill.md"
+    doc.write_text("Read `personas/roles/ghost.md` and `${CLAUDE_PLUGIN_ROOT}/personas/README.md`.\n")
+    unresolved = list(unresolved_paths(doc))
+    assert len(unresolved) == 1 and "roles/ghost.md" in unresolved[0]
 
 
 # The plugin, the Codex bundle, and an OpenCode snapshot all ship `claude/` as their root. A
@@ -119,7 +126,7 @@ def test_shipped_paths_are_cited_from_the_plugin_root(path: Path) -> None:
 # -- script commands ------------------------------------------------------------------------
 
 SCRIPT_CALL = re.compile(
-    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
+    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination|personas)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
 )
 
 
