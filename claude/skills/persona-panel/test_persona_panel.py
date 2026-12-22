@@ -581,3 +581,12 @@ def test_a_wrapped_situation_question_comes_back_whole_and_neighbors_stay_apart(
         "Who would you page first, and what would you tell them about it?",
         "What would you do next?",
     ]
+
+
+def test_every_shipped_situation_question_passes_the_opinion_filter() -> None:
+    root = HERE.parent.parent / "personas" / "situations"
+    for lens in sorted(root.glob("*.md")):
+        questions = panel._situation_questions(lens.read_text())
+        assert questions, lens.name
+        for question in questions:
+            assert panel._vet_question(question, [], lens.name) is None, question

@@ -128,6 +128,20 @@ def test_the_shipped_lenses_pass_the_check() -> None:
     assert personas.check(CLAUDE / "personas") == []
 
 
+TRIAL_HATS = [
+    ["roles/app-engineer", "situations/on-call", "org/siloed", "altitude/junior"],
+    ["roles/infrastructure-engineer", "situations/on-call", "org/siloed"],
+    ["roles/sre", "situations/on-call", "org/siloed"],
+]
+
+
+@pytest.mark.parametrize("specs", TRIAL_HATS)
+def test_the_trial_lenses_exist_in_the_shipped_tree(specs: list) -> None:
+    # Catches renaming or removing a lens the trial needs, which would stop the panel at resolve.
+    resolved = personas.resolve(CLAUDE / "personas", specs)
+    assert [spec for spec, _ in resolved] == specs
+
+
 # -- resolving a named lens -----------------------------------------------------------------
 
 
