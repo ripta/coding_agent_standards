@@ -60,4 +60,4 @@ directory any other way.
 - `coordination.py answer <effort> <question> --text "<answer>"` answers a question addressed to
   you. Add `--finding <finding>` for each finding it cites.
 - Tell the coordinator after each correction. A correction never travels only in a message.
-- The coordinator's registration reply lists the open questions addressed to you. Answer them.
+- The `join` result lists the open questions addressed to you. Answer them.

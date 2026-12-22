@@ -368,7 +368,7 @@ refuses, and 4 when the directory cannot be used.
   effort that is not open exits with status 2 and the message "start it with /coordinate".
 - `coordination.py row` prints one roster row with its raw scope. A resumed session uses it to rebuild its command.
 - `coordination.py state` prints the description, the roster, each row's status, the coordinator claim, the findings,
-  the questions, the hand-offs, and the time each was recorded in the user's zone.
+  the queries, the questions, the hand-offs, and the time each was recorded in the user's zone.
 - `coordination.py render` prints the same as Markdown, for the closing report. `--generation` reads an earlier one.
 - `coordination.py finding` adds a finding, with `--text`, `--confidence`, and `--evidence` or `--evidence-file`. Its
   `--replaces`, `--disputes`, and `--corroborates` name another finding. A participant writes it, and no one else.
@@ -377,7 +377,7 @@ refuses, and 4 when the directory cannot be used.
 - `coordination.py ask`, `settle`, and `questions` send a question, end it, and list each open question with the
   participants that have not answered. The coordinator writes the first two.
 - `coordination.py handoff`, `ack`, and `close` record an item sent at close, its owner's acknowledgment, and the
-  effort's close. The coordinator writes all three.
+  effort's close. `ack` takes `--file` or `--to-user`. The coordinator writes all three.
 - `coordination.py gone` records a `gone` for a claim. Only the current coordinator claim writes it.
 - `coordination.py end` writes the session's `leave` and runs its stop hooks. `--detach` does that in a new session.
 
