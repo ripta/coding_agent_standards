@@ -56,7 +56,7 @@ SKILLS=(
 # Claude skills marked disable-model-invocation. OpenCode skills cannot opt out
 # of model invocation, so these ship as commands, which only the user starts.
 EXPLICIT_SKILLS=(bug-sweep test-audit)
-# Copied raw, the same trees bin/build-codex ships, plus the language docs they cite.
+# Copied raw, the same trees bin/build-codex ships.
 SNAPSHOT_DIRS=(rules project-management knowledge practices languages)
 # Marks an output directory as this script's own, so that a later build may delete it.
 MARKER=.build-opencode
@@ -398,7 +398,10 @@ rewrite_spans "$STAGE/commands/work-queue.md" <<'EOF'
  "Approving it only lets `/schedule-proposal`\nwrite."),
 (1, r"call EnterPlanMode and start section 1 again", "start section 1 again"),
 (1, r"the built-in `Plan` agent", "the built-in `explore` subagent"),
-(1, r"`Plan` agent", "`explore` subagent"),
+(1, r"a\s+`Plan` agent", "an\n   `explore` subagent"),
+(1, r"Invoke `/schedule-proposal` with the Skill tool<SPAN>`coding-standards/schedule-proposal`\.",
+ "Load the `schedule-proposal` skill with the `skill` tool, and follow it with the picked IDs, such as\n"
+ "   `PROJ-012 PROJ-015`."),
 (1, r"`Plan` has no Edit or Write tools\.", "The `explore` subagent cannot edit files."),
 (1, r"`<toplevel>` is\s+`git rev-parse --show-toplevel` in the main checkout\.\n\n", ""),
 (1, r"Do not\s+re-enter plan mode, and do not present a", "Do not plan again, and do not present a"),
@@ -638,7 +641,7 @@ perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/a
 #
 # A source path is the checkout's absolute root, the installed plugin's link, or anything under a
 # claude/ or codex/ directory. A .claude/ directory belongs to the reader's project.
-TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness'
+TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness|Skill tool'
 python3 - "$STAGE" "$OUT" "$REPO" "$TOKENS" <<'EOF'
 import re
 import runpy

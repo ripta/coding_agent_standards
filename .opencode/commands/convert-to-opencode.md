@@ -109,7 +109,8 @@ Edit `bin/build-opencode`:
    `$STAGE`, and name `$OUT` in any path the item carries.
 3. Add every new Claude-only token to `TOKENS`, so a future source edit that
    brings one back fails the build. Add it to `bin/run_doc_tokens.py` too. Both
-   builds scan the copied `project-management/runs.md` with that list.
+   builds scan the copied `project-management/runs.md` with that list, and the
+   Codex build scans its translated items with it.
 
 ## 5. Build and check
 

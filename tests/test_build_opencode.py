@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from heading_citations import RUN_DOCS, citations, unresolved_citations
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -79,6 +80,32 @@ def test_every_path_a_built_item_names_is_in_the_output(built):
     assert [name for name in sorted(cited) if not (out / name.rstrip(".")).exists()] == []
 
 
+def test_every_heading_the_run_commands_cite_is_in_the_output(built, tmp_path):
+    """Catches a translation that leaves a built command citing a heading its file does not hold.
+
+    The built files name each other by absolute path, and the source checker reads paths from a root, so the
+    output prefix comes off first.
+    """
+    _, out = built
+    view = tmp_path / "view"
+    shutil.copytree(out, view)
+    for name in RUN_DOCS:
+        (view / name).write_text((view / name).read_text().replace(f"{out}/", ""))
+
+    for name in RUN_DOCS:
+        assert "project-management/plans.md" in {target for _, target in citations(view, name)}, name
+        assert list(unresolved_citations(view, name, RUN_DOCS)) == []
+
+
+def test_every_doc_the_built_run_doc_names_is_in_the_output(built):
+    """The run doc is copied raw and names docs by their path from the output's root, with no prefix for the
+    all-items path test to see."""
+    _, out = built
+    named = set(re.findall(r"`((?:[a-z-]+/)+[A-Za-z0-9_.-]+\.md)`", (out / "project-management" / "runs.md").read_text()))
+    assert "practices/check-scope.md" in named
+    assert sorted(name for name in named if not (out / name).is_file()) == []
+
+
 def test_output_path_holding_a_checked_token_builds(built):
     """A directory named after a Claude-only token, such as a session's scratchpad, must not read as a
     leftover reference. The fixture's build is the proof, so this pins where it lands."""
@@ -106,6 +133,18 @@ def test_work_queue_creates_row_worktrees_outside_the_checkout(built):
     assert text.index("## Worktrees") < text.index("## 7. Parallel rows")
     assert "<worktrees>/work-queue-<row slug>" in text
     assert "<toplevel>" not in text
+
+
+def test_work_queue_names_the_opencode_skill_tool_and_subagent(built):
+    """Catches Claude's skill tool surviving into the OpenCode command, and a renamed agent left with the article
+    its old name took."""
+    _, out = built
+    text = " ".join((out / "commands" / "work-queue.md").read_text().split())
+    assert "Skill tool" not in text
+    assert "with the `skill` tool" in text
+    assert "`/schedule-proposal PROJ" not in text
+    assert "`coding-standards/schedule-proposal`" not in text
+    assert "a `explore`" not in text
 
 
 def test_testing_standard_authority_stays_with_the_project(built):
@@ -179,14 +218,14 @@ def alternatives(pattern):
 
 
 def test_the_shared_token_list_covers_each_build_list():
-    """The run doc ships untranslated in both builds. Catches a token added to one build's own list and
-    not to the list the run doc is scanned with."""
-    shared = set(runpy.run_path(str(REPO / "bin" / "run_doc_tokens.py"))["PATTERNS"])
+    """The run doc ships untranslated in both builds. Catches the Codex build going back to a list of its own,
+    and a token added to the OpenCode list and not to the shared one."""
+    patterns = runpy.run_path(str(REPO / "bin" / "run_doc_tokens.py"))["PATTERNS"]
     codex = runpy.run_path(str(REPO / "bin" / "build-codex"))["UNSUPPORTED"].pattern
     opencode = re.search(r"^TOKENS='(.*)'$", (REPO / "bin" / "build-opencode").read_text(), re.M).group(1)
 
-    assert set(alternatives(codex)) - shared == set()
-    assert set(alternatives(opencode)) - shared == set()
+    assert codex == "|".join(patterns)
+    assert set(alternatives(opencode)) - set(patterns) == set()
 
 
 def test_links_and_cited_paths_survive_a_rebuild(tmp_path, built):

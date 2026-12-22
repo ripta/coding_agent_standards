@@ -1,8 +1,9 @@
-"""Claude-only tokens the run doc must not hold.
+"""The Claude-only tokens both builds reject.
 
 Both builds copy `project-management/runs.md` without translating it, so both scan it with this one
-list. It holds every pattern of each build's own list, which each build still applies to the items it
-translates.
+list. The Codex build scans the items it translates with it too. The OpenCode build scans its items with
+its own `TOKENS`, since its commands keep names this list holds, such as `$ARGUMENTS` and the status
+tools. This list holds every pattern of that one.
 """
 
 PATTERNS = (

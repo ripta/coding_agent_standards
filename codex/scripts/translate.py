@@ -391,6 +391,8 @@ creating ADRs, or committing without the caller's required user choice."""),
 - Read a file at a revision with `git show <rev>:<path>`. Never run a command that changes state."""),
     ),
     'work-queue': (
+        ("""It shows `DONE` in the status payload then, and not before.""",
+         """It is `DONE` then, and not before."""),
         ("""## 7. Parallel rows
 """,
          _worktrees("the state file") + """## 7. Parallel rows
@@ -838,6 +840,11 @@ relative paths against its directory."""),
         ("""Otherwise start a fresh `design-critic` agent for the reach check.""",
          """Otherwise start a fresh subagent for the reach check, with the role instructions at
      `${CLAUDE_SKILL_DIR}/../../references/agents/design-critic.md`."""),
+        ("""- Step 4 asks after verification on purpose, because what to offer depends on the outcome. This is an exception to
+  the ask-once flow in `skills/README.md`. Step 1 asks only for a component when `locate` finds several, and for a
+  build command it cannot find. Unattended mode asks nothing.""",
+         """- Step 4 asks after verification on purpose, because what to offer depends on the outcome. Step 1 asks only for a
+  component when `locate` finds several, and for a build command it cannot find. Unattended mode asks nothing."""),
     ),
     'test-audit': (
         ("""Present every batch in one AskUserQuestion call, with `multiSelect`, so the user picks which to apply. Each option's
@@ -867,11 +874,20 @@ line out, and amend only in the other two cases below."""),
 }
 
 
-def translate(text, name):
+def apply_keyed(text, name):
+    """Apply the replacements keyed to `name`. Each must match exactly once."""
     for old, new in REPLACEMENTS.get(name, ()):
         if text.count(old) != 1:
             raise ValueError(f"{name}: stale Codex adaptation for {old[:80]!r}")
         text = text.replace(old, new, 1)
+    return text
+
+
+def translate(text, name):
+    text = apply_keyed(text, name)
+
+    # These run after the keyed replacements and do not fail on a miss. A test pins the ones that match
+    # `work-queue` and `work-on`.
     if name in ("work-queue", "work-on", "schedule-proposal", "bug-triage", "bug-sweep", "release", "risk-assessment"):
         text = text.replace("Use Explore agents", "Use read-only exploration subagents")
         text = text.replace("the built-in `Plan` agent", "a read-only exploration subagent")

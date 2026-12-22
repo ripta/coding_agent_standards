@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from heading_citations import RUN_DOCS, citations, unresolved_citations
+
 
 BUILD = Path(__file__).resolve().parents[1] / "bin" / "build-codex"
 
@@ -65,6 +67,7 @@ class BaselineBuildTests(unittest.TestCase):
                 self.builder["_import_path"](f"@{spelled}", spelled)
 
     def test_queue_dependencies_resolve_after_relocation(self):
+        """Catches a queue command, role, or script left out of the bundle."""
         with tempfile.TemporaryDirectory(prefix="codex queue ") as temporary:
             output = Path(temporary) / "bundle"
             with patch.dict(self.namespace, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
@@ -78,10 +81,6 @@ class BaselineBuildTests(unittest.TestCase):
                 with self.subTest(document=document.relative_to(moved)):
                     contents = document.read_text()
                     self.assertIsNone(self.builder["UNSUPPORTED"].search(contents))
-                    for relative in re.findall(r"(?:\./)?\.\./\.\./[\w./-]+", contents):
-                        target = (document.parent / relative).resolve()
-                        self.assertTrue(target.is_relative_to(moved.resolve()))
-                        self.assertTrue(target.exists(), f"{document}: {relative}")
             self.assertTrue((moved / "scripts" / "detect_era.py").is_file())
             self.assertTrue((moved / "knowledge" / "wiki.md").is_file())
             self.assertFalse((moved / "agents").exists())
@@ -104,7 +103,7 @@ class BaselineBuildTests(unittest.TestCase):
             self.assertIn("allow_implicit_invocation: false", policy.read_text())
 
     def test_bug_sweep_reaches_bug_triage_and_its_critic_after_relocation(self):
-        """Protect the bug-sweep bundle: the triage skill, critic role, and rules it reads ship, and it stays explicit.
+        """Protect the bug-sweep bundle: it names the critic role, holds no Claude token, and stays explicit.
 
         This does not run a sweep, so it cannot prove the subagent briefs work in Codex.
         """
@@ -118,17 +117,13 @@ class BaselineBuildTests(unittest.TestCase):
                 with self.subTest(skill=name):
                     contents = document.read_text()
                     self.assertIsNone(self.builder["UNSUPPORTED"].search(contents))
-                    for relative in re.findall(r"(?:\./)?(?:\.\./)+[\w./-]+", contents):
-                        target = (document.parent / relative).resolve()
-                        self.assertTrue(target.is_relative_to(moved.resolve()))
-                        self.assertTrue(target.exists(), f"{document}: {relative}")
             sweep = (moved / "skills" / "bug-sweep" / "SKILL.md").read_text()
             self.assertIn("references/agents/design-critic.md", sweep)
             policy = moved / "skills" / "bug-sweep" / "agents" / "openai.yaml"
             self.assertIn("allow_implicit_invocation: false", policy.read_text())
 
     def test_proposal_review_dependencies_survive_relocation_without_claude_tools(self):
-        """Protect the portable review bundle; this does not execute a model-driven review."""
+        """Protect the portable review bundle's wording. This does not execute a model-driven review."""
         with tempfile.TemporaryDirectory(prefix="codex proposal ") as temporary:
             output = Path(temporary) / "bundle"
             with patch.dict(self.namespace, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
@@ -144,10 +139,6 @@ class BaselineBuildTests(unittest.TestCase):
                 with self.subTest(document=document.relative_to(moved)):
                     contents = document.read_text()
                     self.assertIsNone(self.builder["UNSUPPORTED"].search(contents))
-                    for relative in re.findall(r"(?:\./)?(?:\.\./)+[\w./-]+", contents):
-                        target = (document.parent / relative).resolve()
-                        self.assertTrue(target.is_relative_to(moved.resolve()))
-                        self.assertTrue(target.exists(), f"{document}: {relative}")
             contents = skill.read_text()
             for mode in ("Autonomous", "Converge, then ask", "Manual"):
                 self.assertIn(mode, contents)
@@ -159,9 +150,10 @@ class BaselineBuildTests(unittest.TestCase):
             self.assertIn("At most three passes per question", convergence.read_text())
 
     def test_landing_dependencies_survive_relocation_without_claude_tools(self):
-        """Protect the portable land-branch bundle: every file it reads ships, and no Claude-only step survives.
+        """Protect the portable land-branch bundle: its worktrees and scripts, and no Claude-only step survives.
 
-        This cannot prove a live landing works under Codex. That needs a GitHub remote and a Codex session.
+        This cannot prove a live landing works under Codex. That needs a GitHub remote and a Codex
+        session.
         """
         with tempfile.TemporaryDirectory(prefix="codex landing ") as temporary:
             output = Path(temporary) / "bundle"
@@ -174,11 +166,6 @@ class BaselineBuildTests(unittest.TestCase):
                     contents = document.read_text()
                     self.assertIsNone(self.builder["UNSUPPORTED"].search(contents))
                     self.assertNotIn("`the arguments in the user's request`", contents)
-                    # The lookbehind skips elided state paths such as `.../land-branch/v2/`.
-                    for relative in re.findall(r"(?<![.\w])(?:\./)?(?:\.\./)+[\w./-]+", contents):
-                        target = (document.parent / relative).resolve()
-                        self.assertTrue(target.is_relative_to(moved.resolve()))
-                        self.assertTrue(target.exists(), f"{document}: {relative}")
             for name in ("land-branch", "merge-fix-loop"):
                 with self.subTest(worktrees=name):
                     contents = (moved / "skills" / name / "SKILL.md").read_text()
@@ -260,7 +247,7 @@ class BaselineBuildTests(unittest.TestCase):
                 self.assertEqual(marker.read_text(), "keep this build")
 
     def test_a_claude_token_in_the_run_doc_preserves_previous_build(self):
-        """The run doc ships untranslated. Catches it going unscanned, with a token only the shared list holds."""
+        """The run doc ships untranslated. Catches it going unscanned."""
         source = self.namespace["SOURCE"]
         with tempfile.TemporaryDirectory() as temporary:
             copied = Path(temporary) / "claude"
@@ -277,7 +264,10 @@ class BaselineBuildTests(unittest.TestCase):
             self.assertEqual(marker.read_text(), "keep this build")
 
     def test_intake_and_drafting_skills_ship_with_their_dependencies(self):
-        """Catch a missing skill or bundled file. Live workflows still need a Codex session."""
+        """Catch a missing skill, or one that turns explicit-only.
+
+        Live workflows still need a Codex session.
+        """
         with tempfile.TemporaryDirectory(prefix="codex drafting ") as temporary:
             output = Path(temporary) / "bundle"
             with patch.dict(self.namespace, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
@@ -292,10 +282,6 @@ class BaselineBuildTests(unittest.TestCase):
                     self.assertIn(f"name: {name}\n", contents)
                     self.assertIsNone(self.builder["UNSUPPORTED"].search(contents))
                     self.assertFalse((skill.parent / "agents" / "openai.yaml").exists())
-                    for relative in re.findall(r"(?:\./)?(?:\.\./)+[\w./-]+", contents):
-                        target = (skill.parent / relative).resolve()
-                        self.assertTrue(target.is_relative_to(moved.resolve()))
-                        self.assertTrue(target.is_file(), relative)
 
     def test_shared_workflow_updates_survive_conversion(self):
         source = self.namespace["SOURCE"] / "commands" / "work-queue.md"
@@ -310,6 +296,7 @@ class BaselineBuildTests(unittest.TestCase):
         self.assertNotIn("status tool for that row", converted)
         self.assertIsNone(re.search(r"\bstatus tool\b", converted))
         self.assertNotIn("work_queue_status", converted)
+        self.assertNotIn("status payload", converted)
 
     def test_work_queue_creates_row_worktrees_outside_the_checkout(self):
         """Catches the worktree section landing after the command that uses `<worktrees>`, and a `<toplevel>`
@@ -338,7 +325,7 @@ class BaselineBuildTests(unittest.TestCase):
             shipped = {path.name for path in (output / "scripts").iterdir()}
             missing = {}
             for doc in output.rglob("*.md"):
-                for name in re.findall(r"scripts/([a-z_]+\.py)\b", doc.read_text()):
+                for name in re.findall(r"scripts/([a-z0-9_]+\.py)\b", doc.read_text()):
                     if name not in shipped:
                         missing.setdefault(name, set()).add(doc.relative_to(output).as_posix())
             self.assertEqual({}, missing)
@@ -349,9 +336,49 @@ class BaselineBuildTests(unittest.TestCase):
             with self.subTest(role=role), self.assertRaisesRegex(ValueError, "untranslated"):
                 self.builder["convert_role"](source.read_text() + "\nUse SendMessage.\n", role)
         source = self.namespace["SOURCE"] / "commands" / "work-queue.md"
-        with self.assertRaisesRegex(ValueError, "untranslated"):
-            self.builder["convert_skill"](source.read_text() + "\nUse the Skill tool.\n",
-                                          "work-queue", command=True)
+        for added in ("Use the Skill tool.", "Stay in plan mode."):
+            with self.subTest(added=added), self.assertRaisesRegex(ValueError, "untranslated"):
+                self.builder["convert_skill"](source.read_text() + f"\n{added}\n", "work-queue", command=True)
+
+    def test_a_claude_token_in_a_companion_doc_preserves_previous_build(self):
+        """A companion doc ships beside SKILL.md.
+
+        Catches it going unscanned, or scanned after the old build is gone.
+        """
+        source = self.namespace["SOURCE"]
+        with tempfile.TemporaryDirectory() as temporary:
+            copied = Path(temporary) / "claude"
+            shutil.copytree(source, copied)
+            companion = copied / "skills" / "session-report" / "html-reports.md"
+            companion.write_text(companion.read_text() + "\nUse SendMessage.\n")
+            output = Path(temporary) / "bundle"
+            output.mkdir()
+            marker = output / "previous"
+            marker.write_text("keep this build")
+            with patch.dict(self.namespace, SOURCE=copied, OUTPUT=output):
+                with patch("sys.argv", [str(BUILD)]), self.assertRaisesRegex(
+                        ValueError, "session-report/html-reports.md: untranslated"):
+                    self.builder["main"]()
+            self.assertEqual(marker.read_text(), "keep this build")
+
+    def test_generic_replacements_still_match_the_run_commands(self):
+        """The generic replacements do not fail on a miss.
+
+        Catches a source edit that leaves one with nothing to match, so the Codex command silently
+        keeps or loses that wording. It cannot judge the replacement text.
+        """
+        adapter = runpy.run_path(str(BUILD.parents[1] / "codex" / "scripts" / "translate.py"))
+        source = self.namespace["SOURCE"] / "commands"
+        for name, expected in (
+            ("work-queue", ("Use Explore agents", "the built-in `Plan` agent", "`Plan` agent")),
+            ("work-on", ("Use Explore agents", "AskUserQuestion")),
+        ):
+            keyed = adapter["apply_keyed"]((source / f"{name}.md").read_text(), name)
+            for old in expected:
+                with self.subTest(command=name, old=old):
+                    # The shorter `Plan` form is also inside the longer one, which is replaced first.
+                    text = keyed if old.startswith("the built-in") else keyed.replace("the built-in `Plan` agent", "")
+                    self.assertIn(old, text)
 
     def test_bundled_scripts_read_external_specs_and_dependencies(self):
         with tempfile.TemporaryDirectory(prefix="codex layouts ") as temporary:
@@ -447,6 +474,85 @@ class BaselineBuildTests(unittest.TestCase):
             self.assertTrue(hooks[0]["enabled"])
             self.assertEqual(hooks[0]["trustStatus"], "untrusted")
             self.assertIn("review and trust", verification.stderr)
+
+
+class BuiltBundleTests(unittest.TestCase):
+    """Checks that read one finished bundle, moved away from where it was built."""
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory(prefix="codex built ")
+        cls.addClassCleanup(temporary.cleanup)
+        cls.temporary = Path(temporary.name)
+        cls.builder = runpy.run_path(str(BUILD))
+        output = cls.temporary / "bundle"
+        with patch.dict(cls.builder["main"].__globals__, OUTPUT=output), patch("sys.argv", [str(BUILD)]):
+            cls.builder["main"]()
+        cls.bundle = output.rename(cls.temporary / "relocated bundle").resolve()
+
+    def test_every_path_a_built_item_names_is_in_the_bundle(self):
+        """The primary proof that a built item cites nothing the bundle lacks.
+
+        It reads every skill, the docs beside it, every role, and the translated convergence doc. It does
+        not check the other copied docs, which are not items.
+        """
+        documents = sorted((self.bundle / "skills").rglob("*.md")) + sorted((self.bundle / "references").rglob("*.md"))
+        documents.append(self.bundle / "project-management" / "design-convergence.md")
+
+        # A bare path starts at a directory of the source tree, so one the bundle does not ship is still seen.
+        roots = "|".join(sorted(path.name for path in self.namespace_source().iterdir()
+                                if path.is_dir() and not path.name.startswith(".")))
+        bare = re.compile(rf"`((?:{roots})/[A-Za-z0-9_./-]*)")
+        # A companion beside a skill is cited as `./name`. It needs an extension here, so the project's own
+        # paths such as `./spec/reports` stay out. The lookbehind skips elided state paths such as
+        # `.../land-branch/v2/`.
+        relative = re.compile(r"(?<![.\w])(?:(?:\./)?(?:\.\./)+[\w./-]+|\./[\w./-]+\.(?:md|sh|py))")
+
+        missing = []
+        for document in documents:
+            name = document.relative_to(self.bundle).as_posix()
+            text = document.read_text()
+            if "${CLAUDE_" in text:
+                missing.append(f"{name}: an unbound Claude path variable")
+            for found in relative.findall(text):
+                target = (document.parent / found.rstrip(".")).resolve()
+                if not (target.is_relative_to(self.bundle) and target.exists()):
+                    missing.append(f"{name}: {found}")
+            for found in bare.findall(text):
+                # A skill names its own files from its directory, and everything else from the bundle's root.
+                if not any((base / found.rstrip(".")).exists() for base in (self.bundle, document.parent)):
+                    missing.append(f"{name}: {found}")
+        self.assertGreater(len(documents), len(self.builder["SKILLS"]) + len(self.builder["COMMANDS"]))
+        self.assertEqual(missing, [])
+
+    def test_every_heading_the_run_commands_cite_is_in_the_bundle(self):
+        """Catches a translation or a copy that leaves a built command citing a heading its file does not hold.
+
+        The source checker reads the source layout, so this lays the two commands, the run doc, and
+        the roles out that way first.
+        """
+        view = self.temporary / "view"
+        shutil.copytree(self.bundle, view)
+        shutil.copytree(view / "references" / "agents", view / "agents", dirs_exist_ok=True)
+        (view / "commands").mkdir()
+        for name in ("work-on", "work-queue"):
+            text = (view / "skills" / name / "SKILL.md").read_text().replace("../../", "")
+            (view / "commands" / f"{name}.md").write_text(text)
+
+        for name in RUN_DOCS:
+            with self.subTest(document=name):
+                self.assertIn("project-management/plans.md", {target for _, target in citations(view, name)})
+                self.assertEqual(list(unresolved_citations(view, name, RUN_DOCS)), [])
+
+    def test_every_doc_the_built_run_doc_names_is_in_the_bundle(self):
+        """The run doc is copied raw and names docs by their path from the bundle's root."""
+        text = (self.bundle / "project-management" / "runs.md").read_text()
+        named = set(re.findall(r"`((?:[a-z-]+/)+[A-Za-z0-9_.-]+\.md)`", text))
+        self.assertIn("practices/check-scope.md", named)
+        self.assertEqual(sorted(name for name in named if not (self.bundle / name).is_file()), [])
+
+    def namespace_source(self):
+        return self.builder["main"].__globals__["SOURCE"]
 
 
 if __name__ == "__main__":
