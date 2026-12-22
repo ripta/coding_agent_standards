@@ -16,6 +16,18 @@ cores:
 
 Each test passed in the other runs that day. The first also passed 5 times out of 5 alone.
 
+A work-queue run on 2026-12-21 saw the same family fail under parallel load, in four `make ci` runs. Each test passed on
+a rerun, and alone:
+
+- `test_another_accounts_recent_attempt_does_not_block_a_fetch`, in the Python 3.9 run
+- `test_a_custom_config_dir_reads_its_own_keychain_entry` and
+  `test_an_accented_config_dir_is_composed_before_it_is_hashed`, together in one Python 3.9 run
+- `test_a_custom_config_dir_falls_back_to_its_own_file`, with `[] == ['22']`
+- `test_a_fetch_records_a_sample_and_its_limits`, with the same `OperationalError` as above, beside
+  `test_another_accounts_recent_attempt_does_not_block_a_fetch`
+
+Every one takes its login from the keychain stub, so the cause above covers them.
+
 ## Cause
 
 `run_with_timeout 3` in `claude/scripts/statusline.sh` kills the keychain read after 3 seconds of real time. The tests
