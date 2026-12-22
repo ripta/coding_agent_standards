@@ -292,7 +292,7 @@ def test_promotions_put_facts_and_repeated_lessons_before_one_case_lessons(root:
         "file": "c-fact.md",
         "home": "README.md",
         "tier": "fact",
-        "counting_days": 0,
+        "counting_days": None,
     }
 
 

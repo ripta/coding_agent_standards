@@ -46,9 +46,12 @@ rows per sweep. Do the reading yourself, so the user never has to open a memory:
    - **move** for a pattern, a fact, or a lesson that came up on 2 or more days
    - **keep** for a one-case lesson, or when the memory is too narrow or too old for its home
 4. Show the table in your reply: the project, the lesson in one line, the home, the number of days it came up, and the
-   action with its reason. Under it, show the exact text each **move** would add. Follow
-   `${CLAUDE_PLUGIN_ROOT}/rules/disclosure.md` for a home of wider visibility, and ask its topics in the same call
-5. Ask once, for the whole table: apply it as recommended, change some rows, or apply nothing. Do not ask row by row
+   action with its reason. A fact carries no day count, so its row shows `fact` where the others show a number. Under
+   the table, show the exact text each **move** would add
+5. Ask once, for the whole table: apply it as recommended, change some rows, or apply nothing. Do not ask row by row.
+   When a home has wider visibility, `${CLAUDE_PLUGIN_ROOT}/rules/disclosure.md` also needs its topics asked, as a
+   `multiSelect` question with a `None` option. That is a second question in the same AskUserQuestion call. The table
+   itself is still answered once
 
 Apply the approved rows:
 
@@ -60,8 +63,8 @@ Apply the approved rows:
 - **keep**: hold it. When it is also `expired`, record a `confirmation (memory-sweep)` instance with the same date
 - **trash**: trash it
 
-Apply nothing when the user does not answer. Then say how many promotions remain. Show another table only when the user
-asks for one.
+Apply nothing when the user does not answer. Then say how many promotions remain. A sweep shows one table and never a
+second.
 
 ### Holding and trashing
 

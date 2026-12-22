@@ -14,7 +14,8 @@
 `legacy`. A legacy memory has no `Tier` line, and `untiered_new` marks one written since the rule
 took effect. Each directory also lists format `problems` and its index's size against the load cap.
 A memory of any tier whose `Home` is a doc is `ready_promote`, unless a hold with no newer instance
-makes it `held`. `promotions` lists every `ready_promote` memory across directories, strongest first.
+makes it `held`. `promotions` lists every `ready_promote` memory across directories, strongest
+first. A fact carries no day count, so its `counting_days` is null.
 `--since` is the last sweep's date, which bounds `contradicted`. It defaults to the date `--record`
 saved in `~/.local/state/coding_agent_standards/memory-sweep.json`. `--record` also appends the
 summary to `memory-sweep-log.jsonl` there, which the trial review reads.
@@ -404,7 +405,7 @@ def promotions(directories: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "file": memory["file"],
             "home": memory["home"],
             "tier": memory["tier"],
-            "counting_days": len(memory["counting_days"]),
+            "counting_days": None if memory["tier"] == "fact" else len(memory["counting_days"]),
         }
         for _, directory, memory in ready
     ]
