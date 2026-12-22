@@ -82,7 +82,9 @@ Close in this order. Each step names what it needs from the one before.
 2. Record each item with `coordination.py handoff <effort> --item "<item>" --kind <kind> --to <owner>`,
    with `--finding` and `--question` for what it carries. Then send it. The message states how the
    item is verified, that the requestor is closing, and the hand-off's ID. For a guardian it asks
-   the guardian to save the evidence and name the saved file in its reply.
+   the guardian to save the evidence and name the saved file in its reply. A guardian acknowledges
+   when it logs the request, per `guardian.md` "Requests From a Coordinator". Wait for that. A
+   declined or unanswered item goes to the user before the close.
 3. Record each owner's reply with `coordination.py ack <effort> <hand-off> --file <path>`. A reply
    that names no file, or one in a session scratchpad, is unanswered. The script refuses it. Give
    the item and its evidence to the user, then run `ack <effort> <hand-off> --to-user`.

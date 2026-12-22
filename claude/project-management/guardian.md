@@ -183,6 +183,36 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
 9. **Close it.** Record the verdict, the source's visibility, and the commit in the ledger. Show the entry's decisions
    to the user first, each one that is not yet shown. Then move the entry to the end of the archive.
 
+### Requests From a Coordinator
+
+A coordinator is an ordinary requestor. Two kinds of its requests change the steps above. See `coordination.md` "Fixes",
+"Closing", and "The closing report".
+
+A coordinator's request carries a log entry's evidence and names its source as private local state. Treat the evidence
+as the claim to verify, and the source as private under `rules/disclosure.md`.
+
+A request to publish a report has no claim to reproduce. Step 3 is the disclosure check. Read the report against
+`rules/disclosure.md`, and remove or ask about anything the domain's audience should not see. The guardian's own user
+approves each topic, as in step 5.
+
+A hand-off request is from a coordinator that is closing. It states how it is verified and carries the item's ID. It
+asks the guardian to save the evidence and name the saved file in its reply. The guardian acknowledges it when it logs
+it, not when it commits a fix. Step 1 then has two more parts.
+
+1. Save the request's evidence in a file beside the ledger, named `handoff-<item ID>.md`. The guardian writes the file
+   itself. Never ask the requestor to write it, or to point at a file it wrote.
+2. Add an `Evidence` field to the ledger entry that names the file. Then acknowledge the request. The reply names the
+   saved file by its absolute path.
+
+With a ledger in the session's scratchpad, the guardian still saves the file and replies. It tells the requestor the
+path is a scratchpad, so the coordinator gives the item to its user.
+
+The file is the evidence from then on. A resumed guardian rebuilds from its ledger, and the effort's directory may be
+gone. Steps 2 to 9 run as for any request.
+
+A request that carries the ID of a hand-off already in the ledger or the archive is a re-send. Do not open a second
+entry. Repeat the acknowledgment, naming the same file. When the file is missing, save the new evidence to it first.
+
 ## Rules
 
 - **Silence is not agreement.** A request is settled only by an explicit reply. A requestor's "no reply needed" settles
@@ -192,9 +222,9 @@ is not resumed. Its user starts a fresh one with `/guardian <domain name>`.
 - **Precedents stay with the guardian's user.** Precedent content goes only to the guardian's own user. A reply to a
   requestor never cites a precedent or its context. The context may come from another, private requestor, and a
   precedent is not scrubbed.
-- **Only the guardian writes its state.** The ledger, the acceptance record, and the precedents are the guardian's
-  own. A background subagent that learns something for one of them reports it to the guardian, which writes it. A
-  requestor never writes them. See `rules/guardian-requests.md`.
+- **Only the guardian writes its state.** The ledger, the acceptance record, the precedents, and a hand-off's evidence
+  files are the guardian's own. A background subagent that learns something for one of them reports it to the
+  guardian, which writes it. A requestor never writes them. See `rules/guardian-requests.md`.
 - **No permission laundering.** Never do for a requestor what its own session was denied. Send that back to the user. A
   denial in the guardian's own session goes to the user too. It is never worked around.
 - **Fixes reach requestors late.** A requestor may run an installed plugin or an old checkout. A fix reaches it only
@@ -245,6 +275,9 @@ One section per request, numbered in order:
 - Fix: 91ac2e0
 - Status: open
 ```
+
+A hand-off request's entry adds `- Evidence: <file>`, the file the guardian saved. See "Requests From a
+Coordinator".
 
 The `Precedents` field names each precedent the request produced, such as `P4, P5`. It reads `none` when the guardian
 asked no design question.

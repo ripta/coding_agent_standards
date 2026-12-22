@@ -461,7 +461,8 @@ owner acknowledges it.
 
 - A request states how it is to be verified, and that the requestor is closing.
 - The guardian must save the evidence and name the saved file in its reply. The acknowledgment event stores that file
-  name.
+  name. The guardian side is `guardian.md` "Requests From a Coordinator". It acknowledges when it logs the request, not
+  when it commits a fix.
 - A reply that names no file, or names one in a session scratchpad, counts as unanswered. The item then goes to the user
   with its evidence.
 - A declined or unanswered request goes to the user.
@@ -470,7 +471,8 @@ owner acknowledges it.
 - The coordinator writes the effort's close only after every item is acknowledged or given to the user. The script
   refuses `close` while a hand-off has no acknowledgment, and the refusal lists them. Nothing the close does deletes the
   effort's directory.
-- A resumed close re-sends only items with no acknowledgment. A re-sent request carries the item's ID.
+- A resumed close re-sends only items with no acknowledgment. A re-sent request carries the item's ID. A guardian that
+  already logged it repeats its acknowledgment and opens no second entry.
 - `ack --file` takes an absolute path. The script refuses a path under `/tmp/claude*` or `/private/tmp/claude*`, where
   a session scratchpad lives, as a reply that names no file,
   and says to give the item to the user. A second acknowledgment of a hand-off returns the first and writes nothing.
@@ -486,7 +488,7 @@ it local. The coordinator still runs `close`.
 
 - A published report goes to the destination's owner, under `rules/disclosure.md`. When a guardian owns the destination,
   the report goes to that guardian as a request. The guardian verifies it with the disclosure check, since there is no
-  claim to reproduce.
+  claim to reproduce. See `guardian.md` "Requests From a Coordinator".
 - When no guardian owns the destination, its owner is the user. The coordinator finds the guardian as the fix path does.
   Its user confirms that no guardian owns the path.
 - The coordinator may then commit the report, only when its user chooses that at close. It runs the "Promotion" steps in

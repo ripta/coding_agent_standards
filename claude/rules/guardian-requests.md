@@ -20,6 +20,7 @@ in `project-management/guardian.md`. This rule is the requestor's side.
   anything its domain's audience should not see.
 - Offer a fix. The guardian treats it as a suggestion.
 - Say whether you need a reply.
+- A coordinator's evidence, hand-off, or publish request follows `guardian.md` "Requests From a Coordinator".
 
 ## While You Wait
 

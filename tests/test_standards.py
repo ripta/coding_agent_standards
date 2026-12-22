@@ -539,7 +539,8 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
 #
 # `project-management/coordination.md` cites `guardian.md` by section for each rule the two share,
 # so the two documents cannot drift apart. Each cited section must exist, and `guardian.md` must
-# link back to the protocol. The cited list grows when the guardian path connects.
+# link back to the protocol. `/coordinate` cites the same sections, and `guardian.md` and
+# `rules/guardian-requests.md` cite the protocol's sections back.
 
 GUARDIAN_FILE = "project-management/guardian.md"
 COORDINATION_FILE = "project-management/coordination.md"
@@ -549,7 +550,11 @@ COORDINATION_CITED_HEADINGS = (
     "Rules",
     "Hooks",
     "Discovery Today",
+    "Requests From a Coordinator",
 )
+COORDINATE_FILE = "commands/coordinate.md"
+GUARDIAN_REQUESTS_FILE = "rules/guardian-requests.md"
+COORDINATION_HEADINGS_CITED_BY_GUARDIAN = ("Fixes", "Closing", "The closing report")
 
 
 @pytest.mark.parametrize("heading", COORDINATION_CITED_HEADINGS)
@@ -562,6 +567,31 @@ def test_coordination_cited_guardian_sections_exist(heading: str) -> None:
 def test_coordination_names_each_cited_guardian_section(heading: str) -> None:
     text = " ".join((CLAUDE / COORDINATION_FILE).read_text().split())
     assert f'`guardian.md` "{heading}"' in text, f"{COORDINATION_FILE} does not cite {GUARDIAN_FILE} {heading!r}"
+
+
+def test_coordinate_cites_guardian_sections_that_exist() -> None:
+    text = " ".join((CLAUDE / COORDINATE_FILE).read_text().split())
+    headings = [line.lstrip("# ") for line in (CLAUDE / GUARDIAN_FILE).read_text().splitlines() if line.startswith("#")]
+    cited = re.findall(r'`guardian\.md` "([^"]+)"', text)
+    assert cited, f"{COORDINATE_FILE} cites no {GUARDIAN_FILE} section"
+    for heading in cited:
+        assert heading in headings, f"{COORDINATE_FILE} cites {GUARDIAN_FILE} {heading!r}, which does not exist"
+    assert 'guardian.md` "Requests From a Coordinator"' in text
+
+
+def test_guardian_requests_cites_the_coordinator_section() -> None:
+    text = " ".join((CLAUDE / GUARDIAN_REQUESTS_FILE).read_text().split())
+    assert 'guardian.md` "Requests From a Coordinator"' in text
+
+
+@pytest.mark.parametrize("heading", COORDINATION_HEADINGS_CITED_BY_GUARDIAN)
+def test_guardian_cites_coordination_sections_that_exist(heading: str) -> None:
+    guardian = " ".join((CLAUDE / GUARDIAN_FILE).read_text().split())
+    citations = re.findall(r'`coordination\.md` "[^"]+"(?:, "[^"]+")*(?:,? and "[^"]+")?', guardian)
+    cited = {name for citation in citations for name in re.findall(r'"([^"]+)"', citation)}
+    assert heading in cited, f"{GUARDIAN_FILE} does not cite {COORDINATION_FILE} {heading!r}"
+    headings = [line.lstrip("# ") for line in (CLAUDE / COORDINATION_FILE).read_text().splitlines() if line.startswith("#")]
+    assert heading in headings, f"{COORDINATION_FILE} has no section {heading!r}"
 
 
 def test_guardian_links_to_coordination() -> None:
