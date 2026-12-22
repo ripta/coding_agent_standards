@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from heading_citations import RUN_DOCS, citations, prose_lines, unresolved_citations
+from heading_citations import RUN_DOCS, prose_lines, unresolved_citations
 
 ROOT = Path(__file__).resolve().parents[1]
 CLAUDE = ROOT / "claude"
