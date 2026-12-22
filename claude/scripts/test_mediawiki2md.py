@@ -96,6 +96,14 @@ def test_usage_error_exits_2():
     assert "mediawiki2md.py INPUT.mediawiki OUTPUT.md" in run.stderr
 
 
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help_prints_the_usage_and_succeeds(flag):
+    run = subprocess.run([sys.executable, str(SCRIPT), flag], capture_output=True, text=True)
+    assert run.returncode == 0
+    assert "mediawiki2md.py INPUT.mediawiki OUTPUT.md" in run.stdout
+    assert run.stderr == ""
+
+
 def test_missing_pandoc_says_how_to_fix(tmp_path, monkeypatch):
     monkeypatch.setattr(m.shutil, "which", lambda name: None)
     with pytest.raises(SystemExit) as e:

@@ -247,7 +247,10 @@ def convert(src, pandoc="pandoc"):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2 or args[0] in ("-h", "--help"):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if len(args) != 2:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     pandoc = shutil.which("pandoc")
