@@ -10,6 +10,9 @@ Compares two trees, on the source and on each build:
   reworded is not caught here, so only the review of its rows catches it
 - the map holds no row that matches nothing
 
+One map file holds the rows of every move. `--section` reads only the rows of one, since each move
+compares its own pair of trees.
+
 One-time tooling for the move of the run policy out of the commands. It is removed once the move
 is done.
 
@@ -241,18 +244,28 @@ def cell(text):
     return text.replace("|", "\\|")
 
 
+def section_of(text, title):
+    """Return the map's text under its level-2 heading `title`, or exit when it holds no such one."""
+    for part in re.split(r"^(?=## )", text, flags=re.MULTILINE):
+        if part.partition("\n")[0] == f"## {title}":
+            return part
+    sys.exit(f"error: the rule map has no section {title!r}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--before", type=Path, required=True, help="root of the tree the text moved from")
     parser.add_argument("--after", type=Path, required=True, help="root of the tree the text moved to")
     parser.add_argument("--map", type=Path, help="rule map holding one row per finding")
+    parser.add_argument("--section", help="read only the rows under this level-2 heading of the map")
     parser.add_argument("--surface", action="append", choices=SURFACES, help="surface to check, default all")
     parser.add_argument("--rows", action="store_true", help="print a table row for each finding the map lacks")
     args = parser.parse_args(argv)
 
     rows = {}
     if args.map:
-        for match in ROW.finditer(args.map.read_text()):
+        text = args.map.read_text()
+        for match in ROW.finditer(section_of(text, args.section) if args.section else text):
             rows[match.group(1)] = (match.group(2), match.group(3))
 
     seen, unmapped = set(), {}

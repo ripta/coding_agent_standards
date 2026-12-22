@@ -560,9 +560,7 @@ HEADING_NUMBER = re.compile(r"^\d+\. ")
 UNNAMED_CITATIONS = {
     ("commands/work-queue.md", "A pinned choice"): "agents/implementer.md",
     ("commands/work-queue.md", "Choosing the Check Scope"): "practices/check-scope.md",
-    ("commands/work-queue.md", "Resolve the target directory"): "skills/session-report/SKILL.md",
     ("commands/work-queue.md", "Calling It From a Long Run"): "practices/makefile.md",
-    ("commands/work-queue.md", "Implemented Proposals Are Frozen"): "project-management/proposals.md",
 }
 
 

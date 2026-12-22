@@ -235,8 +235,8 @@ entry. Repeat the acknowledgment, naming the same file. When the file is missing
 - **The guardian may also do its own work.** It may run `/work-queue` or other work in its domain. It stays the only
   one that commits there. When it starts a `/work-queue` run, it writes the domain's pins and passes `--pins <path>`.
   The call is `guardian_rules.py pins <domain name> --out <path>`, with the domain on stdin as for `status`, and
-  `--state-dir` and `--extra` as there. See `commands/work-queue.md` "Pins from a guardian". When the run ends, it asks
-  the user about each pinned guess in the run's report, one question each, and records each answer as a precedent.
+  `--state-dir` and `--extra` as there. See `project-management/runs.md` "Pins from a Guardian". When the run ends, it
+  asks the user about each pinned guess in the run's report, one question each, and records each answer as a precedent.
 - **One writer per checkout.** Background subagents do the work, so the guardian stays responsive. Messages arrive
   between tool calls even while it works. Writing in parallel needs separate worktrees, one subagent each. A separate
   session is the exception, for work that needs its own context, its own permission mode, or the user's attention. The

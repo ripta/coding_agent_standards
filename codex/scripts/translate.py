@@ -556,6 +556,9 @@ once that row is done. With one row in flight, `current` on the run or on the
 row reads the same. Send step `finished` on the run's own `current` only when
 the whole run is done.
 
+A rewritten history that the run recovers, per `runs.md` "The State File",
+changes its SHAs. Pass the new short SHAs at the next `work_queue_status` call.
+
 """,
          """If `update_plan` is available, show one checklist step per milestone after
 approval and update it when progress changes. Map QUEUED to pending,
@@ -568,8 +571,6 @@ is unavailable, report these transitions in commentary. The full statuses
 and reasons live in the run report, which remains the recovery source.
 
 """),
-        ("""   base. Pass the new short SHAs at the next `work_queue_status` call.""",
-         """   base."""),
         ("""Set that row's `current` to step `integrating` while it integrates,
 and call the status tool for that row as section 2 says. The coordinator does
 each step:""",

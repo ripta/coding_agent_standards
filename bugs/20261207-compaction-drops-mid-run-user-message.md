@@ -9,20 +9,20 @@ decisions:
   run's next turn. The run then never gets a turn in which to record the message. Recording works only when a turn
   lands between the message and the compaction. The "answer in the very next reply" option has the same gap.
 - Where the record lives. The run state file is machine-local and not shown to the user. It would also need a new
-  field, and `work-queue.md` section 2 says a command that does not recognize the state file's `version` stops and asks.
-  A new field means a version bump or a tolerated extension. The session report is visible, but it puts chat into a
-  committed doc.
-- Whether the post-compaction re-read in `work-queue.md` section 4 should list unanswered messages first, or only the
-  run answers them in its next reply.
+  field, and `claude/project-management/runs.md` "The State File" says a command that does not recognize the state
+  file's `version` stops and asks. A new field means a version bump or a tolerated extension. The session report is
+  visible, but it puts chat into a committed doc.
+- Whether the post-compaction re-read in `claude/project-management/runs.md` "Session Reports" should list unanswered
+  messages first, or only the run answers them in its next reply.
 - Whether to add the workaround at all, given that the harness fix is upstream and cannot be reproduced on demand.
 
 A regression test can pin only the text. A test in `tests/test_standards.py` could check that the command names the
-recorded-message step and that the re-read list in section 4 names the same file the record step writes. It cannot
-fail on the bug itself, because the bug is in a harness compaction that tests cannot trigger. Per `work-discipline.md`,
-that test pins the fix, not the bug. Whether to accept a text-only test is a design call too.
+recorded-message step and that the re-read list in `runs.md` "Session Reports" names the same file the record step
+writes. It cannot fail on the bug itself, because the bug is in a harness compaction that tests cannot trigger. Per
+`work-discipline.md`, that test pins the fix, not the bug. Whether to accept a text-only test is a design call too.
 
 **Component:** Claude Code harness (context compaction summary). The workaround belongs in
-`claude/commands/work-queue.md`.
+`claude/project-management/runs.md` "Session Reports", which holds the re-read list.
 
 **Reproduces on:** Claude Code 2.1.337, seen once in a `/work-queue` run. Not reproduced on demand.
 
@@ -44,8 +44,9 @@ doing what the user just objected to.
 The compaction summary is written by the harness, not this repo. Its "pending tasks" and "next step" come from the
 plan and the run's own last actions. A one-line user message that arrived just before compaction lost out to them.
 
-`claude/commands/work-queue.md` says to re-read the run state, the session reports, the proposals, `queue.md`, and
-`history.md` after a compaction. None of those holds a message the user sent mid-run, so the re-read cannot recover it.
+`claude/project-management/runs.md` "Session Reports" says to re-read the run state, the session reports, the
+proposals, `queue.md`, and `history.md` after a compaction. None of those holds a message the user sent mid-run, so
+the re-read cannot recover it.
 
 ## Repro
 
