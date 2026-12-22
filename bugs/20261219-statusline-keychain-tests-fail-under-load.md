@@ -29,6 +29,12 @@ a rerun, and alone:
 A later `make ci` in that run failed once on `test_the_keychain_wins_over_the_credentials_file`, with `[] == ['11']`,
 in the default Python run. It passed in a `-k keychain` run and in three later full runs. The load was not measured.
 
+Two more `make ci` runs in that run failed on 2026-12-22, and a third passed. The first failed in the default Python
+run, on the pair of `config_dir` tests named above. The second failed in the Python 3.9 run, on
+`test_a_hung_keychain_read_is_killed`, `test_another_accounts_recent_attempt_does_not_block_a_fetch`, and
+`test_a_login_in_the_credentials_file_fetches_usage[no keychain entry]`, with `[] == ['17']`. The one-minute load was
+near 8 before the passing run. It was not measured during the failing ones.
+
 Every one takes its login from the keychain stub, so the cause above covers them.
 
 ## Cause
