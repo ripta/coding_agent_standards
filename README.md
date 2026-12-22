@@ -19,7 +19,7 @@ coding_agent_standards/
 │   ├── personas/            Lens files the persona agent composes into a hat
 │   ├── practices/           Cross-cutting practices
 │   ├── profiles/            Composable project profiles
-│   ├── project-management/  Project management standards, with the guardian and coordination protocols
+│   ├── project-management/  Project management standards, the run policy, and the guardian and coordination protocols
 │   ├── rules/               Agent behavior rules
 │   ├── scripts/             Standalone scripts (statusline)
 │   ├── settings/            Permission whitelist templates per ecosystem

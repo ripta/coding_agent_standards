@@ -632,6 +632,9 @@ perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/a
 #
 # Only agents, commands, and skills are read. The copied docs and scripts stay raw.
 #
+# The run doc is the exception. It holds policy moved out of the commands, so it is scanned with the
+# token list both builds share.
+#
 # Items name their final output paths, so a cited path is looked up at the same place under the stage.
 #
 # The output path is cut out of each line before the other checks. Neither a token in it nor the
@@ -642,11 +645,13 @@ perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/a
 TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness'
 python3 - "$STAGE" "$OUT" "$REPO" "$TOKENS" <<'EOF'
 import re
+import runpy
 import sys
 from pathlib import Path
 
 stage, out, repo, tokens = sys.argv[1:]
 tokens = re.compile(tokens)
+shared = re.compile("|".join(runpy.run_path(str(Path(repo, "bin", "run_doc_tokens.py")))["PATTERNS"]))
 source = re.compile(re.escape(repo) + r"(?![\w-])|coding-standards-current|(?<![\w.-])(?:claude|codex)/")
 cited = re.compile(re.escape(out) + r"(?![\w-])([A-Za-z0-9_./-]*)")
 failures = {}
@@ -666,6 +671,11 @@ for path in sorted(items):
         for match in cited.finditer(line):
             if not Path(stage + match.group(1).rstrip(".")).exists():
                 failures.setdefault("built items cite a path the output does not hold", []).append(hit)
+
+run_doc = "project-management/runs.md"
+for number, line in enumerate(Path(stage, run_doc).read_text().splitlines(), 1):
+    if shared.search(line):
+        failures.setdefault("the run doc holds a Claude-only reference", []).append(f"{run_doc}:{number}:{line}")
 
 for reason, hits in failures.items():
     print(f"error: {reason}:", *hits, sep="\n", file=sys.stderr)

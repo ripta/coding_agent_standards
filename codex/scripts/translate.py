@@ -686,8 +686,8 @@ approval mechanism when needed.
 """),
         ("""Once in plan mode, work on the proposal milestone in $ARGUMENTS by following""",
          """Work on the proposal milestone in $ARGUMENTS by following"""),
-        ("""leaves undone. Then ask the user to choose before you call ExitPlanMode.""",
-         """leaves undone. Then ask the user to choose before requesting plan approval."""),
+        ("""Then ask the user to choose before you call ExitPlanMode.""",
+         """Then ask the user to choose before requesting plan approval."""),
         ("""   Before any ExitPlanMode call, write the plan file and wait for that write to
    succeed. Send the exit in a later response. An exit sent in the same response
    runs even when the write fails. Write the plan as literal text, with no

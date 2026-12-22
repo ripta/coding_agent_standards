@@ -300,6 +300,9 @@ clean -- say so plainly, and list what you verified. For each finding:
   clauses with no decision behind them), or `user` (an edit the work did not
   make, or an ADR clause that records an addition).
 
+`${CLAUDE_PLUGIN_ROOT}/project-management/runs.md` "Review Triage" says what the
+caller does with each disposition.
+
 After the findings, list notes, marked as not blocking. Each note names the
 failure it guards against, per "What Counts as a Finding". A point of taste that
 no convention backs is at most a note.

@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Account for every sentence that moves between the run commands and the docs they read.
+
+Compares two trees, on the source and on each build:
+
+- forward: each sentence of the old text is still read by every command that read it, or has a
+  rule-map row. A command reads itself, the run doc, and the parts of the docs it cites
+- reverse: each sentence of the new text traces to an old one, or has a rule-map row
+- scope: a sentence that changes which command reads it has a rule-map row. A sentence that is also
+  reworded is not caught here, so only the review of its rows catches it
+- the map holds no row that matches nothing
+
+One-time tooling for the move of the run policy out of the commands. It is removed once the move
+is done.
+
+A temporary directory holds the builds. It is left in place, and its path is printed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Sentences in these files are accounted for. Each value is the path on the source, in the Codex
+# bundle, and in the OpenCode output.
+ACCOUNTED = {
+    "work-queue": ("claude/commands/work-queue.md", "skills/work-queue/SKILL.md", "commands/work-queue.md"),
+    "work-on": ("claude/commands/work-on.md", "skills/work-on/SKILL.md", "commands/work-on.md"),
+    "runs": ("claude/project-management/runs.md", "project-management/runs.md", "project-management/runs.md"),
+    "reviewer": ("claude/agents/reviewer.md", "references/agents/reviewer.md", "agents/reviewer.md"),
+    "implementer": ("claude/agents/implementer.md", "references/agents/implementer.md", "agents/implementer.md"),
+}
+# The commands cite these, so a sentence may already be held by one. Their own sentences are not rows.
+DOCS = (
+    "practices/check-scope.md", "project-management/plans.md", "project-management/proposals.md",
+    "project-management/design.md", "project-management/tracking.md", "rules/decision-making.md",
+    "rules/precedence.md", "rules/found-bugs.md", "rules/git-workflow.md", "rules/work-discipline.md",
+    "rules/shell-discipline.md", "rules/long-waits.md",
+)
+# `/work-on` says to read these whole. A doc a command cites by heading alone is read in those sections.
+READ_WHOLE = ("practices/check-scope.md", "project-management/plans.md", "project-management/proposals.md")
+SURFACES = ("source", "codex", "opencode")
+CLASSES = ("mode or role", "same meaning", "drift", "kept anchor")
+SHARED_GROUP = "Shared"
+
+ROW = re.compile(r"^\| `([0-9a-f]{10})` \| ([a-z]+) \| ([^|]+?) \|", re.MULTILINE)
+FENCE = re.compile(r"^\s*(```|~~~)")
+ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
+QUOTED = re.compile(r'"([^"]+)"')
+HEADING_NUMBER = re.compile(r"^\d+\. ")
+BOUNDARY = re.compile(r"(?<=[.?!])\s+(?=[A-Z`\"*(\[])")
+BUILD_CODEX = (
+    "import pathlib, runpy, sys\n"
+    "script, out = sys.argv[1], pathlib.Path(sys.argv[2])\n"
+    "namespace = runpy.run_path(script)\n"
+    "namespace['main'].__globals__['OUTPUT'] = out\n"
+    "sys.argv = [script]\n"
+    "namespace['main']()\n"
+)
+
+
+def sentences(text):
+    """Yield (heading path, sentence) pairs. A paragraph, list item, or fenced line ends a sentence."""
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[-1]
+
+    headings, block, fenced = [], [], False
+
+    def flush():
+        joined = " ".join(" ".join(block).split())
+        block.clear()
+        path = tuple(title for _, title in headings)
+        return [(path, part) for part in BOUNDARY.split(joined) if part]
+
+    for line in text.splitlines():
+        if FENCE.match(line):
+            yield from flush()
+            fenced = not fenced
+        elif fenced:
+            yield from flush()
+            block.append(line)
+        elif line.startswith("#"):
+            yield from flush()
+            level = len(line) - len(line.lstrip("#"))
+            headings[:] = [pair for pair in headings if pair[0] < level] + [(level, line[level:].strip())]
+        elif not line.strip():
+            yield from flush()
+        elif ITEM.match(line):
+            yield from flush()
+            block.append(ITEM.sub("", line))
+        elif line.startswith("|"):
+            yield from flush()
+            block.append(line)
+            yield from flush()
+        else:
+            block.append(line)
+    yield from flush()
+
+
+def group(name, headings):
+    """Return which readers a sentence reaches.
+
+    Both commands read `/work-on`, the docs, and the run doc's preamble and shared part. Only a run
+    reads the rest.
+    """
+    if name == "work-queue":
+        return "run"
+    if name == "runs":
+        second = headings[1] if len(headings) > 1 else ""
+        return "shared" if not second or second.startswith(SHARED_GROUP) else "run"
+    if name in ("reviewer", "implementer"):
+        return name
+    return "shared"
+
+
+def index(texts):
+    """Map each sentence to the places that hold it, as (file name, heading path, reader group)."""
+    places = {}
+    for name, text in texts.items():
+        for headings, sentence in sentences(text):
+            places.setdefault(sentence, []).append((name, headings, group(name, headings)))
+    return places
+
+
+def cited(command, texts):
+    """Return the sentences a command reads in the docs it cites."""
+    read, citing = set(), [sentence for _, sentence in sentences(command)]
+    for doc in DOCS:
+        mention = re.compile(rf"`(?:[\w./-]*/)?{re.escape(Path(doc).name)}`")
+        mentions = [sentence for sentence in citing if mention.search(sentence)]
+        if not mentions:
+            continue
+
+        held = [({HEADING_NUMBER.sub("", title) for title in headings}, sentence)
+                for headings, sentence in sentences(texts.get(doc, ""))]
+        titles = set().union(*(path for path, _ in held)) if held else set()
+        named = {quoted for sentence in mentions for quoted in QUOTED.findall(sentence) if quoted in titles}
+        read.update(sentence for path, sentence in held
+                    if doc in READ_WHOLE or not named or path & named)
+    return read
+
+
+def readable(name, texts):
+    """Return the sentences whoever follows the accounted file `name` reads."""
+    command = texts.get(name, "")
+    read = {sentence for _, sentence in sentences(command)} | cited(command, texts)
+    if name in ("work-queue", "work-on"):
+        read.update(sentence for headings, sentence in sentences(texts.get("runs", ""))
+                    if name == "work-queue" or group("runs", headings) == "shared")
+    if name == "work-queue":
+        # It wraps `/work-on`.
+        read |= readable("work-on", texts)
+    return read
+
+
+def key(direction, sentence):
+    return hashlib.sha1(f"{direction}\0{sentence}".encode()).hexdigest()[:10]
+
+
+def compare(before, after):
+    """Compare two {file name: text} trees. Return the findings and the counts.
+
+    Names in ACCOUNTED are accounted for. Every other name only holds destinations.
+    """
+    old, new = index(before), index(after)
+    old_accounted = {s for s, places in old.items() if any(name in ACCOUNTED for name, _, _ in places)}
+    new_accounted = {s for s, places in new.items() if any(name in ACCOUNTED for name, _, _ in places)}
+    reads = {name: readable(name, after) for name in ACCOUNTED}
+
+    findings, kept_forward = [], 0
+    for sentence in sorted(old_accounted):
+        holders = {name for name, _, _ in old[sentence] if name in ACCOUNTED}
+        lost = {name for name in holders if sentence not in reads[name]}
+        # Lost to every reader is a forward miss. Still read by another one, it changed scope.
+        if lost and not any(sentence in read for read in reads.values()):
+            findings.append(("forward", sentence, old[sentence], []))
+            continue
+
+        left = {g for name, _, g in old[sentence] if name in ACCOUNTED}
+        kept = {g for name, _, g in new.get(sentence, []) if name in ACCOUNTED}
+        widened = "run" in left and "shared" not in left and "shared" in kept
+        if lost or widened:
+            findings.append(("scope", sentence, old[sentence], new.get(sentence, [])))
+        if not lost:
+            kept_forward += 1
+
+    for sentence in sorted(new_accounted - set(old)):
+        findings.append(("reverse", sentence, [], new[sentence]))
+
+    counts = {
+        "forward": (kept_forward, len(old_accounted)),
+        "reverse": (len(new_accounted & set(old)), len(new_accounted)),
+        "scope": sum(1 for direction, *_ in findings if direction == "scope"),
+    }
+    return findings, counts
+
+
+def where(places):
+    return "; ".join(sorted({f"{name}: {' > '.join(headings) or '(top)'}" for name, headings, _ in places}))
+
+
+def read_tree(root, surface):
+    """Return {name: normalized text} for one surface. A file the tree does not hold reads as empty."""
+    column = SURFACES.index(surface)
+    paths = {name: spellings[column] for name, spellings in ACCOUNTED.items()}
+    paths.update({doc: f"claude/{doc}" if surface == "source" else doc for doc in DOCS})
+
+    texts = {}
+    for name, relative in paths.items():
+        path = root / relative
+        text = path.read_text() if path.is_file() else ""
+        # Each build spells the plugin root its own way.
+        for prefix in (f"{root}/", "${CLAUDE_PLUGIN_ROOT}/", "../../"):
+            text = text.replace(prefix, "")
+        texts[name] = text
+    return texts
+
+
+def build(tree, surface, scratch):
+    """Build one surface from `tree`, with that tree's own build script, and return the output root."""
+    if surface == "source":
+        return tree
+    out = scratch / surface
+    if surface == "codex":
+        command = [sys.executable, "-c", BUILD_CODEX, str(tree / "bin" / "build-codex"), str(out)]
+    else:
+        command = [str(tree / "bin" / "build-opencode")]
+    result = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "OPENCODE_OUT": str(out)})
+    if result.returncode != 0:
+        sys.exit(f"error: the {surface} build of {tree} failed:\n{result.stderr}")
+    return out
+
+
+def cell(text):
+    return text.replace("|", "\\|")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--before", type=Path, required=True, help="root of the tree the text moved from")
+    parser.add_argument("--after", type=Path, required=True, help="root of the tree the text moved to")
+    parser.add_argument("--map", type=Path, help="rule map holding one row per finding")
+    parser.add_argument("--surface", action="append", choices=SURFACES, help="surface to check, default all")
+    parser.add_argument("--rows", action="store_true", help="print a table row for each finding the map lacks")
+    args = parser.parse_args(argv)
+
+    rows = {}
+    if args.map:
+        for match in ROW.finditer(args.map.read_text()):
+            rows[match.group(1)] = (match.group(2), match.group(3))
+
+    seen, unmapped = set(), {}
+    scratch = Path(tempfile.mkdtemp(prefix="account-sentences-"))
+    for surface in args.surface or SURFACES:
+        trees = []
+        for label, tree in (("before", args.before), ("after", args.after)):
+            (scratch / label).mkdir(exist_ok=True)
+            trees.append(read_tree(build(tree.resolve(), surface, scratch / label), surface))
+
+        findings, counts = compare(*trees)
+        for direction, sentence, left, landed in findings:
+            identifier = key(direction, sentence)
+            seen.add(identifier)
+            if identifier not in rows:
+                entry = unmapped.setdefault(identifier, (direction, sentence, left, landed, []))
+                entry[4].append(surface)
+
+        by_direction = {d: sum(1 for f in findings if f[0] == d) for d in ("forward", "reverse", "scope")}
+        print(f"{surface}: forward {counts['forward'][0]}/{counts['forward'][1]} matched, "
+              f"reverse {counts['reverse'][0]}/{counts['reverse'][1]} matched, "
+              f"findings {by_direction}")
+
+    stale = sorted(set(rows) - seen) if not args.surface or set(args.surface) == set(SURFACES) else []
+    wrong = sorted(k for k, (_, name) in rows.items() if name not in CLASSES)
+    totals = {name: sum(1 for _, c in rows.values() if c == name) for name in CLASSES}
+    print(f"map rows: {len(rows)} {totals}")
+    print(f"builds left in {scratch}")
+
+    if args.rows:
+        for identifier, (direction, sentence, left, landed, surfaces) in unmapped.items():
+            print(f"| `{identifier}` | {direction} | ? | {cell(sentence)} | {' '.join(surfaces)} | "
+                  f"{cell(where(left))} -> {cell(where(landed))} |")
+    for label, identifiers in (("findings with no map row", sorted(unmapped)), ("stale map rows", stale),
+                               ("rows with an unknown class", wrong)):
+        if identifiers:
+            print(f"{label}: {len(identifiers)}: {' '.join(identifiers)}", file=sys.stderr)
+    return 1 if unmapped or stale or wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

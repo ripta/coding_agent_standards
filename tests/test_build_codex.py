@@ -259,6 +259,23 @@ class BaselineBuildTests(unittest.TestCase):
                         self.builder["main"]()
                 self.assertEqual(marker.read_text(), "keep this build")
 
+    def test_a_claude_token_in_the_run_doc_preserves_previous_build(self):
+        """The run doc ships untranslated. Catches it going unscanned, with a token only the shared list holds."""
+        source = self.namespace["SOURCE"]
+        with tempfile.TemporaryDirectory() as temporary:
+            copied = Path(temporary) / "claude"
+            shutil.copytree(source, copied)
+            run_doc = copied / "project-management" / "runs.md"
+            run_doc.write_text(run_doc.read_text() + "\nStay in plan mode.\n")
+            output = Path(temporary) / "bundle"
+            output.mkdir()
+            marker = output / "previous"
+            marker.write_text("keep this build")
+            with patch.dict(self.namespace, SOURCE=copied, OUTPUT=output):
+                with patch("sys.argv", [str(BUILD)]), self.assertRaisesRegex(ValueError, "runs.md: untranslated"):
+                    self.builder["main"]()
+            self.assertEqual(marker.read_text(), "keep this build")
+
     def test_intake_and_drafting_skills_ship_with_their_dependencies(self):
         """Catch a missing skill or bundled file. Live workflows still need a Codex session."""
         with tempfile.TemporaryDirectory(prefix="codex drafting ") as temporary:

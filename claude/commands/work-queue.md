@@ -27,6 +27,10 @@ and it commits instead of only summarizing. The queue lives in
 `${CLAUDE_PLUGIN_ROOT}/project-management/plans.md`. Always defer to a
 project-specific deviation when one exists.
 
+The policy a run shares with `/work-on`, and the policy only a run follows, live
+in `${CLAUDE_PLUGIN_ROOT}/project-management/runs.md`. Read it whole, and stop
+if you cannot read it.
+
 Never leave a long wait on its completion notice alone. Follow
 `${CLAUDE_PLUGIN_ROOT}/rules/long-waits.md` for every long wait this session
 starts, such as a test suite, a CI run, or a background watcher. Arm a timer
@@ -161,44 +165,16 @@ pinned guess is kept:
    row's `awaiting_deploy`, and every `Live after` line under `live_after`.
    Run `proposals.py row --proposals-dir <dir>` on a later milestone to read
    its entry. Each is one of:
-   - Met: its state is `met`.
    - Awaiting deploy: its state is `awaiting deploy`. Its code is finished,
      and only the user can say the deploy is live. It is a question in item 7.
-   - In-run: its state is `unmet`, and every milestone it waits on is in this
-     run. The row waits for the run to finish them. A deploy dependency is
-     never in-run, since the run cannot deploy.
    - Blocked: its state is `blocked`. It needs the user, so it is a question in
      item 7. Never hold it silently.
-   - Unresolved: its state is `unresolved`. Another project's proposals cannot
-     be found, so the row is held. It is not a question. The plan names the
-     fix from its reason: an entry for the prefix under `## Other proposals`
-     in `queue.md`, or a `--proposals-for PREFIX=PATH` flag when the checkout
-     sits elsewhere on this machine. See `plans.md` "Other Projects'
-     Proposals".
-   - Unmet: anything else.
+   - Unresolved: its state is `unresolved`. It is not a question. The plan
+     names the fix from its reason, per `plans.md` "Other Projects' Proposals".
+   - Any other state: met, in-run, or unmet.
 
-   A row is held when the notes hold it, or when it has an unmet, blocked, or
-   unresolved dependency. It is also held when an earlier row of its proposal
-   is held, or when it depends on a held row. A row gate the user says is not
-   live holds its row too. A leftover row branch holds its row. See "Leftover
-   branches" in section 7. A held row stays in the plan, but no milestone of
-   it runs. Holding a row never blocks the other rows. A dependency cycle among rows in the run is a
-   blocker.
-
-   A `live_after` entry that is unmet, or that the user says is not live,
-   holds only its milestone and the milestones after it in the row. The
-   milestones before it still run. Mark the held ones HELD.
-
-   These are the only ways a row or milestone is held. A check only the user
-   can perform never holds one. Examples are a live trial, a test in the
-   user's browser, or the user's ruling on a trial's outcome.
-
-   Build everything up to that check. When the rest of the milestone's checks
-   pass, mark it `DONE` and say in its As built block which check is left to
-   the user. A parallel row's milestone stays `IN PROGRESS` until the row
-   integrates, as section 7 says. When the proposal makes that check a condition of `DONE`, split it
-   into a new milestone by amendment, as section 2 step 4 describes. Then run
-   everything before it.
+   `plans.md` "The Queue File" and `runs.md` "Dependencies and Holds in a Run"
+   define these, and say which rows and milestones are held.
 
 4. Read the design documents and ADRs the proposals cite. Explore the codebase
    enough to plan every milestone. Use Explore agents for this, so the
@@ -211,13 +187,10 @@ pinned guess is kept:
    in `${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`. Look at the CI
    config, pre-commit config, and the project's `CLAUDE.md` too. Every
    milestone runs the scope that item 8 picks before it commits. Read the
-   project's suite map and any check rule it states. A project's own stated
-   rule, such as `make ci`, wins over the heuristic, per
-   `${CLAUDE_PLUGIN_ROOT}/rules/precedence.md`. Take a suite's cost from the
-   sources in "Choosing the Check Scope" in `practices/check-scope.md` of the
-   coding standards repo. In a worktree, that section reads the history of
-   the main checkout. For a row the plan pairs with another, also find the
-   dependency install, as section 7 says.
+   project's suite map and any check rule it states, and pick by "Choosing the
+   Check Scope" in `practices/check-scope.md` of the coding standards repo. Its
+   "Where cost comes from" says how to take a suite's cost. For a row the plan
+   pairs with another, also find the dependency install, as section 7 says.
 
 6. Resolve the session report directory now, so the run never blocks on it.
    Follow the "Resolve the target directory" section of
@@ -271,8 +244,7 @@ pinned guess is kept:
    - Each command that needs the user's credentials, and the milestone that
      runs it
    - Each check left to the user, and the milestone it belongs to
-   - A short implementation approach for each milestone, and the files it
-     touches
+   - For each milestone, what `runs.md` "Plan Contents" lists, kept short
    - The check scope for each milestone, picked by "Choosing the Check
      Scope". Give the expected list with a reason for each suite, and the
      paths the milestone is expected to change, since the scope assumes them.
@@ -475,38 +447,24 @@ For each milestone picked:
    patch path to it too. When the row has a next QUEUED milestone, spawn a
    `Plan` agent for it in the same message, as "Lookahead" below says. Triage
    what the reviewer and `adr-impact` report, along with the two script
-   results:
-   - Mark comment, style, and plan-gap findings as fix. The exception is a
-     shortcut the plan did not approve. Mark it as trace, and have it fixed the
-     way the plan specified.
-   - Mark a `CONFIRMED` finding as fix.
-   - Mark a `PLAUSIBLE` finding as trace. The implementer fixes it only if the
-     trace confirms it.
-   - Mark an amendment finding, a `check` finding, and a freeze hunk with
-     origin `row` as fix. The exception is a text hunk in a proposal whose
-     `corrections_logged` is above zero. It may be a correction of fact, so
-     follow the reviewer's judgment on it.
+   results, by `runs.md` "Review Triage":
+   - Mark each finding it fixes as fix, and each one it traces first as trace.
    - A finding whose fix is to amend the proposal is still fix. This holds when
      the proposal contradicts itself, or when its check text cannot be met as
      written. The implementer amends the proposal per "Amending a Proposal" in
      `proposals.md`. It writes the plan's best guess into the amended text, and
      marks the Decision Log entry as a run best guess. It never escalates to
-     section 5. The exception is a decision whose `**Decided by:**` line says
-     `user`. The run never amends it. It adds a `**Pending override:**` line
-     with the best guess, per "A User's Decision" in `proposals.md`, and
-     blocks the row per section 5 when the work cannot honor the decision.
-     A finding that meets "Correctness Fixes" in `proposals.md` is not
-     such an amendment. The implementer applies it as a
-     `**Correctness fix:**` line, per that section, and the session
-     report lists it.
+     section 5.
+   - The run never amends a decision whose `**Decided by:**` line says `user`.
+     The `**Pending override:**` line carries the best guess. Block the row per
+     section 5 when the work cannot honor the decision.
+   - The session report lists each correctness fix.
    - Never send a freeze hunk with origin `other` or `unknown`, or a finding
-     with disposition `user`, to the implementer. Another session may have
-     made that edit. Record it in the session report for the user.
-   - Triage an ADR conflict the same way. When honoring the ADR would change
-     the approved plan, it is a blocker. Follow section 5. The options include
-     amending the ADR and documenting a deviation in the proposal, per
-     "Deviating from an ADR" in `${CLAUDE_PLUGIN_ROOT}/project-management/design.md`.
-   - Record an `ADVISORY` conflict in the session report. It never blocks.
+     with disposition `user`, to the implementer. Record it in the session
+     report for the user.
+   - When honoring the ADR would change the approved plan, it is a blocker.
+     Follow section 5.
+   - Record an `ADVISORY` conflict in the session report.
    - Check each uncovered decision `adr-impact` reports, and each ADR
      candidate the implementer names, against the bar in the "What Earns an
      ADR" section of `${CLAUDE_PLUGIN_ROOT}/project-management/design.md`.
@@ -594,18 +552,13 @@ For each milestone picked:
 
    Then compare the scope with the files. The actual changed files are the
    working tree plus every patch. Derive the list again from them, by
-   "Choosing the Check Scope". Take the larger of that list and the planned
-   one, since a run never runs less than the plan approved. A suite the
-   approved list named is never left to CI, even when the actual files make it
-   gated.
+   "Choosing the Check Scope". Add what it holds to the planned list, as
+   `practices/check-scope.md` "Output" and "Building the list" say.
 
    Run the reach check on those files. When the project names globs,
    match the files against them. Otherwise start a fresh `design-critic` agent
    (`coding-standards:design-critic`) for the reach check, per "The reach
-   check" in `practices/check-scope.md`, and give it the changed files. A reach
-   takes the full suite, unless the project's own stated check rule says
-   otherwise. A widening stays inside the worst case the plan
-   showed, so it asks nothing new.
+   check" in `practices/check-scope.md`, and give it the changed files.
 
    When the scope widens, send the widened scope to the same implementer, the
    way step 4 sends findings. It runs every patch prefix again, and reports
@@ -940,7 +893,7 @@ at a time, in number order.
 A run keeps at most two rows in flight. The plan pairs two rows only when all of
 these hold:
 
-- Both rows are ready, per `plans.md` "Readiness"
+- Both rows are ready, per the Readiness rule in `plans.md` "The Queue File"
 - Neither row depends on the other, directly or through a third row in the run
 - The plan's predicted file sets for the two rows share no path. A row's set is
   the union of the files its milestones are planned to touch

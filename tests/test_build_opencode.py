@@ -7,6 +7,7 @@ this proves that OpenCode follows the built text.
 
 import os
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -131,8 +132,11 @@ def append(path, line):
      lambda p: append(p, "Read ~/projects/coding_agent_standards/claude/rules/precedence.md."),
      "path in the source tree"),
     ("commands/summary.md", lambda p: append(p, "Read ../claude/rules/precedence.md."), "path in the source tree"),
+    # A token this build's own item list does not hold.
+    ("project-management/runs.md", lambda p: append(p, "Report it with `work_queue_status`."),
+     "the run doc holds a Claude-only reference"),
 ], ids=["counted-miss", "miss", "missing-rooted-path", "missing-bare-path", "source-path", "unlisted-directory",
-        "home-relative", "parent-relative"])
+        "home-relative", "parent-relative", "run-doc-token"])
 def test_failed_build_keeps_the_previous_output(tmp_path, source, change, message):
     """A build that deleted its output first would leave every linked item reading docs that are gone."""
     repo = copy_repo(tmp_path / "repo")
@@ -147,6 +151,32 @@ def test_failed_build_keeps_the_previous_output(tmp_path, source, change, messag
     assert message in result.stderr
     assert tree(out) == before
     assert [path.name for path in out.parent.iterdir()] == ["opencode"]
+
+
+def alternatives(pattern):
+    """Split a regex on its top-level `|`."""
+    parts, depth, escaped, current = [], 0, False, ""
+    for char in pattern:
+        if not escaped and char == "|" and depth == 0:
+            parts.append(current)
+            current = ""
+            continue
+        if not escaped:
+            depth += {"(": 1, ")": -1}.get(char, 0)
+        escaped = not escaped and char == "\\"
+        current += char
+    return [*parts, current]
+
+
+def test_the_shared_token_list_covers_each_build_list():
+    """The run doc ships untranslated in both builds. Catches a token added to one build's own list and
+    not to the list the run doc is scanned with."""
+    shared = set(runpy.run_path(str(REPO / "bin" / "run_doc_tokens.py"))["PATTERNS"])
+    codex = runpy.run_path(str(REPO / "bin" / "build-codex"))["UNSUPPORTED"].pattern
+    opencode = re.search(r"^TOKENS='(.*)'$", (REPO / "bin" / "build-opencode").read_text(), re.M).group(1)
+
+    assert set(alternatives(codex)) - shared == set()
+    assert set(alternatives(opencode)) - shared == set()
 
 
 def test_links_and_cited_paths_survive_a_rebuild(tmp_path, built):

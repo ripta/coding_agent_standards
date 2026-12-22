@@ -542,6 +542,188 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
     assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
 
 
+# -- heading citations ----------------------------------------------------------------------
+#
+# The two run commands hold steps and cite the rules by heading, so a renamed heading leaves a step
+# with no rule behind it. Every citation that names the run doc or either command must resolve, and so
+# must every citation those three files make.
+
+RUN_DOCS = ("project-management/runs.md", "commands/work-on.md", "commands/work-queue.md")
+
+CODE_OR_QUOTE = re.compile(r'(?P<code>`[^`]*`)|(?P<quote>"[^"]*")')
+DOC_TOKEN = re.compile(r"(?:\$\{CLAUDE_PLUGIN_ROOT\}/)?(?P<path>[\w./-]+\.md)|/(?P<command>[a-z][a-z-]*)")
+NAMED_AFTER = re.compile(r"(?:,)? (?:section )?(?:in|of) (?:the )?(`[^`]*`)")
+LISTED = re.compile(r",? (?:and )?")
+HEADING_NUMBER = re.compile(r"^\d+\. ")
+
+# A citation whose file the sentence does not name: (citing file, quoted heading) to the cited file.
+UNNAMED_CITATIONS = {
+    ("commands/work-queue.md", "A pinned choice"): "agents/implementer.md",
+    ("commands/work-queue.md", "Choosing the Check Scope"): "practices/check-scope.md",
+    ("commands/work-queue.md", "Resolve the target directory"): "skills/session-report/SKILL.md",
+    ("commands/work-queue.md", "Calling It From a Long Run"): "practices/makefile.md",
+    ("commands/work-queue.md", "Implemented Proposals Are Frozen"): "project-management/proposals.md",
+}
+
+
+def doc_file(root: Path, span: str) -> str | None:
+    """Return the file under `root` that a code span names, as a path relative to it."""
+    match = DOC_TOKEN.fullmatch(span.strip("`"))
+    if not match:
+        return None
+    if match["command"]:
+        name = f"commands/{match['command']}.md"
+        return name if (root / name).is_file() else None
+    if (root / match["path"]).is_file():
+        return match["path"]
+    found = [path for path in root.rglob(Path(match["path"]).name) if path.as_posix().endswith(f"/{match['path']}")]
+    return found[0].relative_to(root).as_posix() if len(found) == 1 else None
+
+
+def headings_of(root: Path, name: str) -> set[str]:
+    return {
+        HEADING_NUMBER.sub("", line.lstrip("#").strip())
+        for _, line in prose_lines(root / name)
+        if line.startswith("#")
+    }
+
+
+def citations(root: Path, name: str):
+    """Yield (quoted text, cited file or None) for each quoted string in one file.
+
+    The forms are tried in order. A listed exception comes first, then "H" in `file`. Next are
+    `file` "H" and lists of them, then the `name` agent's "H". Last are its "H", that command's "H",
+    and a bare heading of the citing file.
+    """
+    text = (root / name).read_text()
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+        prose = text.splitlines()
+    else:
+        prose = [line for _, line in prose_lines(root / name)]
+    text = " ".join(" ".join(prose).split())
+
+    own = headings_of(root, name)
+    tokens = list(CODE_OR_QUOTE.finditer(text))
+    last_doc = last_command = previous = None
+    for token in tokens:
+        if token["code"]:
+            found = doc_file(root, token["code"])
+            if found:
+                last_doc = found
+                last_command = found if found.startswith("commands/") else last_command
+            continue
+
+        quoted = token["quote"][1:-1]
+        before, after = text[: token.start()], text[token.end():]
+        target = UNNAMED_CITATIONS.get((name, quoted))
+
+        # "A", "B", and "C" in `file` names the file once, after the last of them.
+        rest = after
+        while target is None:
+            named = NAMED_AFTER.match(rest)
+            if named:
+                target = doc_file(root, named[1])
+                break
+            listed = re.match(LISTED.pattern + r'"[^"]*"', rest)
+            if not listed:
+                break
+            rest = rest[listed.end():]
+
+        if target is None:
+            # An agent is named, not its path, since each build ships it somewhere else.
+            agent = re.search(r"`([a-z-]+)` agent's $", before)
+            preceding = re.search(r"(`[^`]*`)(?:'s|, under)? $", before)
+            if agent:
+                target = doc_file(root, f"agents/{agent[1]}.md")
+            elif preceding:
+                target = doc_file(root, preceding[1])
+            elif previous and LISTED.fullmatch(text[previous[0]: token.start()]):
+                target = previous[1]
+            elif before.endswith("that command's "):
+                target = last_command
+            elif before.lower().endswith(" its "):
+                target = last_doc
+            elif quoted in own:
+                target = name
+
+        previous = (token.end(), target)
+        yield quoted, target
+
+
+def unresolved_citations(root: Path, name: str, targets: tuple[str, ...]):
+    """Return each citation that dangles.
+
+    A file in `targets` is held to every quoted string that starts with a capital. Any other file is
+    held only to its citations of a target.
+    """
+    headings = {}
+    for quoted, target in citations(root, name):
+        if target is None:
+            if name in targets and quoted[:1].isupper():
+                yield f'{name}: "{quoted}" names no heading'
+            continue
+        if name not in targets and target not in targets:
+            continue
+        if target not in headings:
+            headings[target] = headings_of(root, target)
+        if quoted not in headings[target]:
+            yield f'{name}: {target} has no heading "{quoted}"'
+
+
+@pytest.mark.parametrize("path", INSTRUCTION_FILES, ids=rel)
+def test_heading_citations_of_and_by_the_run_docs_resolve(path: Path) -> None:
+    assert list(unresolved_citations(CLAUDE, path.relative_to(CLAUDE).as_posix(), RUN_DOCS)) == []
+
+
+CITED = "# Cited\n\n## 1. Real Heading\n\n```\n## Fenced\n```\n"
+
+
+@pytest.mark.parametrize("citing", [
+    'Follow `cited.md` "{}" first.',
+    'Follow `${{CLAUDE_PLUGIN_ROOT}}/rules/cited.md`\n"{}" first.',
+    'Follow "{}" in `cited.md`.',
+    'Follow the "{}" section of `cited.md`.',
+    'See `cited.md` "Cited", "Real Heading", and "{}".',
+    'Read "{}" and "Real Heading" in `cited.md`.',
+    'Read `cited.md`. Apply what its "{}" names.',
+    'Wraps `/work-on`. Obey that command\'s "{}".',
+    '## Own\n\nAs "{}" says.',
+    'They live in `cited.md`, under "{}".',
+    "The `helper` agent's \"{}\" contract says so.",
+], ids=["file-first", "rooted", "file-after", "section-of", "list-after-file", "list-before-file", "its",
+        "that-commands", "same-file", "under", "agent"])
+def test_a_dangling_citation_is_reported_in_each_form(tmp_path: Path, citing: str) -> None:
+    """Catches the parser losing one citation form, which would let that form dangle unseen."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "rules" / "cited.md").write_text(CITED)
+    (tmp_path / "agents" / "helper.md").write_text(CITED)
+    (tmp_path / "commands" / "work-on.md").write_text(CITED)
+    target = "commands/citing.md"
+    heading = "Own" if citing.startswith("## Own") else "Real Heading"
+
+    (tmp_path / target).write_text(citing.format(heading) + "\n")
+    assert list(unresolved_citations(tmp_path, target, (target,))) == []
+
+    for dangling in ("Gone Heading", "Fenced"):
+        (tmp_path / target).write_text(citing.format(dangling) + "\n")
+        problems = list(unresolved_citations(tmp_path, target, (target,)))
+        assert len(problems) == 1 and f'"{dangling}"' in problems[0], problems
+
+
+def test_a_citation_of_a_run_doc_is_checked_from_any_file(tmp_path: Path) -> None:
+    """Catches the first direction: a heading renamed in a run doc while another doc still cites it."""
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "commands" / "work-on.md").write_text(CITED)
+    (tmp_path / "other.md").write_text('See `commands/work-on.md` "Gone Heading". It quotes "A word" too.\n')
+
+    problems = list(unresolved_citations(tmp_path, "other.md", ("commands/work-on.md",)))
+
+    assert problems == ['other.md: commands/work-on.md has no heading "Gone Heading"']
+
+
 # -- the coordination protocol --------------------------------------------------------------
 #
 # `project-management/coordination.md` cites `guardian.md` by section for each rule the two share,
