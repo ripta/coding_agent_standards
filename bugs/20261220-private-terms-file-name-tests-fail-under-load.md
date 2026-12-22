@@ -11,6 +11,10 @@
 "a repo whose visibility is unknown" where the test expects "a public repo". All five cases passed when the test ran
 alone minutes later.
 
+A work-queue run on 2026-12-21 saw `test_a_staged_term_is_denied_in_a_public_repo` fail the same way, in the Python 3.9
+run of `make ci`. The reason read "visibility is unknown". The file passed twice on rerun under Python 3.9. The test
+also stubs `gh`, so the cause below covers it, and the bug reaches beyond the file-name cases.
+
 ## Cause
 
 `host_visibility` in `claude/hooks/private-terms.py` runs `gh repo view` with `timeout=5`, a real-time cap. The test
