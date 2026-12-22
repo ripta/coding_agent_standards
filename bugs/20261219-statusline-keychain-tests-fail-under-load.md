@@ -35,6 +35,10 @@ run, on the pair of `config_dir` tests named above. The second failed in the Pyt
 `test_a_login_in_the_credentials_file_fetches_usage[no keychain entry]`, with `[] == ['17']`. The one-minute load was
 near 8 before the passing run. It was not measured during the failing ones.
 
+Later that day, one of four `make ci` runs in the same run failed on `test_a_hung_keychain_read_is_killed` in the
+default Python run, with `FileNotFoundError` for `security.pid`. A `-k keychain` run then passed 6 of 6, and the
+other three full runs passed. The one-minute load was 6.2 after the failing run. It was not measured during it.
+
 Every one takes its login from the keychain stub, so the cause above covers them.
 
 ## Cause
