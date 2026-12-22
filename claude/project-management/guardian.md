@@ -5,6 +5,10 @@ editing the domain themselves. The guardian checks each request, chooses a fix, 
 user's goes to the guardian's user, not to the requestor. `/guardian` starts one. The requestor's side is in
 `rules/guardian-requests.md`.
 
+A guardian owns changes to a domain. Work that spans several live scopes, such as accounts or clusters, is
+coordination, not guardianship. See `coordination.md`. A coordinator sends a code fix to a guardian as an ordinary
+request.
+
 ## Terms
 
 **Domain**: what a guardian owns. A list of entries. Each entry is a checkout and an optional list of path scopes. A

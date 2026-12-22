@@ -535,6 +535,40 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
     assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
 
 
+# -- the coordination protocol --------------------------------------------------------------
+#
+# `project-management/coordination.md` cites `guardian.md` by section for each rule the two share,
+# so the two documents cannot drift apart. Each cited section must exist, and `guardian.md` must
+# link back to the protocol. The cited list grows when the guardian path connects.
+
+GUARDIAN_FILE = "project-management/guardian.md"
+COORDINATION_FILE = "project-management/coordination.md"
+COORDINATION_CITED_HEADINGS = (
+    "Starting",
+    "Handling a Request",
+    "Rules",
+    "Hooks",
+    "Discovery Today",
+)
+
+
+@pytest.mark.parametrize("heading", COORDINATION_CITED_HEADINGS)
+def test_coordination_cited_guardian_sections_exist(heading: str) -> None:
+    headings = [line.lstrip("# ") for line in (CLAUDE / GUARDIAN_FILE).read_text().splitlines() if line.startswith("#")]
+    assert heading in headings, f"{GUARDIAN_FILE} has no section {heading!r}"
+
+
+@pytest.mark.parametrize("heading", COORDINATION_CITED_HEADINGS)
+def test_coordination_names_each_cited_guardian_section(heading: str) -> None:
+    text = " ".join((CLAUDE / COORDINATION_FILE).read_text().split())
+    assert f'`guardian.md` "{heading}"' in text, f"{COORDINATION_FILE} does not cite {GUARDIAN_FILE} {heading!r}"
+
+
+def test_guardian_links_to_coordination() -> None:
+    text = " ".join((CLAUDE / GUARDIAN_FILE).read_text().split())
+    assert "See `coordination.md`." in text
+
+
 # -- the build output cap ------------------------------------------------------------------
 #
 # `practices/makefile.md` holds the rules for calling `make clean-oversized` from a long run. The

@@ -17,7 +17,8 @@ projects.
   copies. The wiki tool itself is `claude/scripts/wiki.py`, beside its import helpers `mediawiki2md.py` and
   `obsidian2md.py`
 - `claude/project-management/` - Plans, proposals, design, tracking, and commit chunking standards, the eras
-  that name past styles, and the guardian protocol. Lives under `claude/` so it ships with the plugin
+  that name past styles, the guardian protocol, and the coordination protocol. Lives under `claude/` so it ships with
+  the plugin
 - `claude/practices/` - Cross-cutting practices (testing, error handling, security, Makefiles). Lives under `claude/`
   so it ships with the plugin
 - `claude/languages/` - Language-specific coding standards. Lives under `claude/` so it ships with the plugin

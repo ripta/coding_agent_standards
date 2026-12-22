@@ -18,7 +18,7 @@ coding_agent_standards/
 │   ├── languages/           Language-specific standards
 │   ├── practices/           Cross-cutting practices
 │   ├── profiles/            Composable project profiles
-│   ├── project-management/  Plans, proposals, design, tracking, and commit chunking standards
+│   ├── project-management/  Project management standards, with the guardian and coordination protocols
 │   ├── rules/               Agent behavior rules
 │   ├── scripts/             Standalone scripts (statusline)
 │   ├── settings/            Permission whitelist templates per ecosystem

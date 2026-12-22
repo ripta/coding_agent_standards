@@ -35,7 +35,7 @@ remote repo does not go there.
 - One JSON file per skill, named after the skill, such as `session-report.json`. A setting that several skills share
   through one script is named after what it configures, such as `branches.json`
 - A file that a hook reads may take a simpler form when the hook needs one. `private-terms.txt` is a plain list, and
-  `guardian-hooks/` is a directory of executables
+  `guardian-hooks/` and `coordination-hooks/` are directories of executables
 - Precedence: an explicit value in the user's request, then the file, then asking the user. After asking, write the
   answer to the file
 - Write the file with the Write or Edit tool, never through Bash. Keep entries you did not change. "Machine-local
@@ -91,4 +91,5 @@ setting this table does not list, or when the table lists one nothing names.
 | `~/.config/coding_agent_standards/walkthrough.json` | Where walkthrough pages are written | `walkthrough` |
 | `~/.config/coding_agent_standards/private-terms.txt` | Terms that must not reach a public repo | `private-terms.py` hook |
 | `~/.config/coding_agent_standards/guardian-hooks/` | Hooks a guardian runs at start and stop | `guardian_hooks.py` |
+| `~/.config/coding_agent_standards/coordination-hooks/` | Hooks a coordination session runs at start and stop | the hook runner factored out of `guardian_hooks.py`, not yet built |
 | `codingstandards.visibility` | A checkout's visibility, for a repo the host cannot answer for | `private-terms.py` hook |
