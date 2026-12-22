@@ -24,7 +24,7 @@ oldest open one.
 | [20261130-memory-sweep-ignores-hub-links](20261130-memory-sweep-ignores-hub-links.md) | fixed | `memory.py sweep` reports a memory linked from a hub file as having no index line |
 | [20261204-short-lease-name-push-rejected](20261204-short-lease-name-push-rejected.md) | open | A force-with-lease push with a short branch name was rejected though the lease matched; not confirmed |
 | [20261207-compaction-drops-mid-run-user-message](20261207-compaction-drops-mid-run-user-message.md) | open | A context compaction drops a user message sent mid-run, so `/work-queue` keeps doing what the user questioned |
-| [20261208-opencode-build-fails-when-out-path-says-scratchpad](20261208-opencode-build-fails-when-out-path-says-scratchpad.md) | open | The OpenCode build fails when its output path contains "scratchpad" |
+| [20261208-opencode-build-fails-when-out-path-says-scratchpad](20261208-opencode-build-fails-when-out-path-says-scratchpad.md) | fixed | The OpenCode build fails when its output path contains "scratchpad" |
 | [20261208-opencode-land-branch-reads-raw-pr-description](20261208-opencode-land-branch-reads-raw-pr-description.md) | fixed | OpenCode's `land-branch` reads the raw Claude `pr-description.md` instead of its OpenCode build |
 | [20261214-statusline-killed-refresh-leaves-files](20261214-statusline-killed-refresh-leaves-files.md) | open | A killed statusline refresh leaves its temp files and lock behind for good |
 | [20261219-statusline-keychain-tests-fail-under-load](20261219-statusline-keychain-tests-fail-under-load.md) | open | Statusline tests that read the keychain stub fail when the machine is busy |

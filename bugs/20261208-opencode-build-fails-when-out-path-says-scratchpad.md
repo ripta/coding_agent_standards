@@ -1,6 +1,11 @@
 # The OpenCode build fails when its output path contains "scratchpad"
 
-**Status:** open
+**Status:** fixed 2026-12-21
+
+**Fixed:** 2026-12-21. The leftovers check in `bin/build-opencode` cuts the output path from each line before it
+matches, and reports each file relative to that path. The regression test is in
+`tests/test_build_opencode.py`, whose shared build lands in a directory named `scratchpad`. The check failed on the
+unfixed script.
 
 ## Observed
 

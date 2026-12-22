@@ -2,12 +2,17 @@
 # Builds an OpenCode-compatible copy of a subset of the claude/ plugin into
 # opencode/. The output is generated and gitignored. Edit claude/ instead.
 #
+# The output holds its own snapshot of the standards and scripts the built items read, so a built item
+# never reads the checkout. The snapshot is copied as is. Only agents, commands, and skills are
+# translated.
+#
 # Usage: bin/build-opencode [--link]
 #   --link  also symlink the generated agents and commands into the OpenCode
 #           config directory, under a coding-standards/ namespace
 #
-# The build fails if a Claude-only token survives translation. That usually
-# means a source file changed under one of the file-specific rewrites below.
+# The build fails if a Claude-only token survives translation, if a rewrite misses, or if a built item
+# names a source path or an output path that does not exist. All of it happens in a staging directory
+# beside the output, so a failed build leaves the previous output as it was.
 #
 # OPENCODE_OUT overrides the output directory. `make test-opencode` builds into
 # a temporary one, so the check never replaces the opencode/ tree that a running
@@ -17,6 +22,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$REPO/claude"
 OUT="${OPENCODE_OUT:-$REPO/opencode}"
+# Built items name each other by these paths, so they must not depend on the working directory.
+[[ "$OUT" == /* ]] || OUT="$PWD/$OUT"
+while [[ "$OUT" == */ && "$OUT" != / ]]; do OUT="${OUT%/}"; done
 OPENCODE_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 
 MODEL_HAIKU=anthropic/claude-haiku-5-5
@@ -48,6 +56,10 @@ SKILLS=(
 # Claude skills marked disable-model-invocation. OpenCode skills cannot opt out
 # of model invocation, so these ship as commands, which only the user starts.
 EXPLICIT_SKILLS=(bug-sweep test-audit)
+# Copied raw, the same trees bin/build-codex ships, plus the language docs they cite.
+SNAPSHOT_DIRS=(rules project-management knowledge practices languages)
+# Marks an output directory as this script's own, so that a later build may delete it.
+MARKER=.build-opencode
 
 LINK=false
 for arg in "$@"; do
@@ -111,31 +123,52 @@ open(path, "w").write(text)
 ' "$1"
 }
 
+# Like rewrite, for regex spans and repeated matches.
+#
+# Stdin holds Python tuples of a match count, a pattern, and a literal replacement. In a pattern, `.`
+# matches newlines.
+#
+# `<SPAN>` is a lazy run that stops at a blank line. A span whose end moved then misses, instead of
+# swallowing the next section.
+rewrite_spans() {
+  python3 -c '
+import ast, re, sys
+path = sys.argv[1]
+text = open(path).read()
+for count, pattern, new in ast.literal_eval("[" + sys.stdin.read() + "]"):
+    regex = pattern.replace("<SPAN>", r"(?:(?!\n\n).)*?")
+    text, found = re.subn(regex, lambda _: new, text, flags=re.DOTALL)
+    if found != count:
+        sys.exit(f"error: {path}: rewrite matched {found} times, expected {count}: {pattern[:80]!r}")
+open(path, "w").write(text)
+' "$1"
+}
+
 # Joins names with `|`, for a regex alternation.
 alternation() {
   local IFS='|'
   echo "$*"
 }
 
-# Rewrites Claude-specific paths and tool names in the body. A path to a skill, command, or agent
-# that the build also writes points at the OpenCode copy, since the Claude copy holds paths and
-# frontmatter that OpenCode cannot resolve. The names end in `/` or `.md`, so one name never
-# matches a longer one that starts with it. The build fails when any such path survives.
+# Rewrites Claude-specific paths and tool names in the body.
+#
+# Every plugin path points into the output, which holds the built items and the snapshot under the
+# same names.
+#
+# A doc named without a root, such as `practices/testing.md`, gets one.
+#
+# An explicit-only skill ships as a command, so a path to its SKILL.md names that command.
 convert_body() {
   local file="$1"
-  SRC="$SRC" OUT="$OUT" \
-    SKILL_NAMES="$(alternation "${SKILLS[@]}")" \
-    COMMAND_NAMES="$(alternation "${COMMANDS[@]}")" \
+  OUT="$OUT" \
     EXPLICIT_NAMES="$(alternation "${EXPLICIT_SKILLS[@]}")" \
-    AGENT_NAMES="$(alternation "${AGENTS[@]}")" \
+    SNAPSHOT_NAMES="$(alternation "${SNAPSHOT_DIRS[@]}")" \
     perl -pi -e '
-    s{\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./}{$ENV{SRC}/}g;
+    s{\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./}{$ENV{OUT}/}g;
     s{\$\{CLAUDE_SKILL_DIR\}}{$ENV{SKILL_DIR}}g if $ENV{SKILL_DIR};
-    s{\$\{CLAUDE_PLUGIN_ROOT\}}{$ENV{SRC}}g;
-    s{\Q$ENV{SRC}\E/skills/($ENV{SKILL_NAMES})/}{$ENV{OUT}/skills/$1/}g;
-    s{\Q$ENV{SRC}\E/skills/($ENV{EXPLICIT_NAMES})/SKILL\.md}{$ENV{OUT}/commands/$1.md}g;
-    s{\Q$ENV{SRC}\E/commands/($ENV{COMMAND_NAMES})\.md}{$ENV{OUT}/commands/$1.md}g;
-    s{\Q$ENV{SRC}\E/agents/($ENV{AGENT_NAMES})\.md}{$ENV{OUT}/agents/$1.md}g;
+    s{\$\{CLAUDE_PLUGIN_ROOT\}}{$ENV{OUT}}g;
+    s{\Q$ENV{OUT}\E/skills/($ENV{EXPLICIT_NAMES})/SKILL\.md}{$ENV{OUT}/commands/$1.md}g;
+    s{`(?:claude/)?((?:$ENV{SNAPSHOT_NAMES})/[A-Za-z0-9_./-]+\.md)`}{`$ENV{OUT}/$1`}g;
     s{`?\bAskUserQuestion\b`? call}{question tool call}g;
     s{`?\bAskUserQuestion\b`?}{the question tool}g;
     s{\bAgent tool\b}{subagent tool}g;
@@ -145,38 +178,90 @@ convert_body() {
   ' "$file"
 }
 
-rm -rf "$OUT"
-mkdir -p "$OUT/agents" "$OUT/commands" "$OUT/skills"
+# Renames without ever nesting one directory inside another, which `mv` does when the target exists.
+rename() {
+  python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$1" "$2"
+}
+
+# The swap deletes the previous output, so refuse anything this script did not build. A build from
+# before the marker is known by holding exactly the three built directories.
+check_replaceable() {
+  [ -e "$OUT" ] || [ -L "$OUT" ] || return 0
+  if [ -d "$OUT" ] && [ ! -L "$OUT" ]; then
+    [ -f "$OUT/$MARKER" ] && return 0
+    [ -z "$(ls -A "$OUT")" ] && return 0
+    if [ -f "$OUT/agents/implementer.md" ] && [ -f "$OUT/commands/work-queue.md" ] && [ -d "$OUT/skills" ] &&
+      [ -z "$(find "$OUT" -mindepth 1 -maxdepth 1 ! -name agents ! -name commands ! -name skills ! -name .DS_Store)" ]; then
+      return 0
+    fi
+  fi
+  echo "error: $OUT is not a previous build, so it is not replaced. Remove it, or set OPENCODE_OUT elsewhere." >&2
+  exit 1
+}
+
+# Removes only what this run created. A swap cut short puts the previous output back.
+cleanup() {
+  if [ -d "$OLD" ]; then
+    if [ -e "$OUT" ]; then rm -rf "$OLD"; else rename "$OLD" "$OUT"; fi
+  fi
+  rm -rf "$STAGE"
+}
+
+check_replaceable
+mkdir -p "$(dirname "$OUT")"
+STAGE="$(mktemp -d "$OUT.staging.XXXXXX")"
+OLD="$STAGE.old"
+trap cleanup EXIT
+# mktemp makes a private directory, and the output takes the mode a plain mkdir would give it.
+chmod "$(printf '%o' $((0777 & ~$(umask))))" "$STAGE"
+touch "$STAGE/$MARKER"
+mkdir -p "$STAGE/agents" "$STAGE/commands" "$STAGE/skills" "$STAGE/scripts"
+
+for dir in "${SNAPSHOT_DIRS[@]}"; do
+  cp -R "$SRC/$dir" "$STAGE/$dir"
+done
+cp -R "$REPO/rumdl" "$STAGE/rumdl"
+cp "$SRC/skills/README.md" "$STAGE/skills/README.md"
+# Every script ships without its tests. test_cost.py is a tool despite its name. The fixtures stay,
+# since a copied doc cites them.
+for script in "$SRC"/scripts/*; do
+  case "$(basename "$script")" in
+    test_cost.py) ;;
+    test_* | __pycache__) continue ;;
+  esac
+  cp -R "$script" "$STAGE/scripts/"
+done
+find "$STAGE" -name __pycache__ -prune -exec rm -rf {} +
 
 for name in "${AGENTS[@]}"; do
-  file="$OUT/agents/$name.md"
+  file="$STAGE/agents/$name.md"
   cp "$SRC/agents/$name.md" "$file"
   convert_frontmatter agent "$file"
   convert_body "$file"
 done
 
 for name in "${COMMANDS[@]}"; do
-  file="$OUT/commands/$name.md"
+  file="$STAGE/commands/$name.md"
   cp "$SRC/commands/$name.md" "$file"
   convert_frontmatter command "$file"
   convert_body "$file"
 done
 
 for name in "${SKILLS[@]}"; do
-  cp -R "$SRC/skills/$name" "$OUT/skills/$name"
-  find "$OUT/skills/$name" \( -name __pycache__ -o -name 'test_*.py' \) -prune -exec rm -rf {} +
-  file="$OUT/skills/$name/SKILL.md"
+  cp -R "$SRC/skills/$name" "$STAGE/skills/$name"
+  find "$STAGE/skills/$name" \( -name __pycache__ -o -name 'test_*.py' \) -prune -exec rm -rf {} +
+  file="$STAGE/skills/$name/SKILL.md"
   convert_frontmatter skill "$file"
   # A skill's companion docs carry the same paths and tool names as its SKILL.md.
   while IFS= read -r doc; do
     SKILL_DIR="$OUT/skills/$name" convert_body "$doc"
-  done < <(find "$OUT/skills/$name" -name '*.md')
+  done < <(find "$STAGE/skills/$name" -name '*.md')
   # OpenCode skills take no arguments; the request itself carries them.
   perl -pi -e 's{`?\$ARGUMENTS`?}{the arguments in the user'"'"'s request}g' "$file"
 done
 
 for name in "${EXPLICIT_SKILLS[@]}"; do
-  file="$OUT/commands/$name.md"
+  file="$STAGE/commands/$name.md"
   cp "$SRC/skills/$name/SKILL.md" "$file"
   convert_frontmatter command "$file"
   convert_body "$file"
@@ -186,14 +271,33 @@ perl -0pi -e '
   s{This skill runs only when the user types `/test-audit`\. Its frontmatter sets `disable-model-invocation: true`\.}{This ships as a command, so it runs only when the user types it.}s;
   s{ may start it and then pause on it\. Keep that field\.}{ may start it and then pause on it. Keep it a command.}s;
   s{The scope is the argument:}{The scope is the argument, `\$ARGUMENTS`:}s;
-' "$OUT/commands/test-audit.md"
+' "$STAGE/commands/test-audit.md"
+
+# No project imports the snapshot's copy of a standard, so these sentences must not hang its authority
+# on importing the file they name.
+rewrite "$STAGE/commands/test-audit.md" <<'EOF2'
+When the project imports that file, it is the
+authority.
+--->
+When the project imports a copy of it, that copy is the
+authority.
+EOF2
+rewrite_spans "$STAGE/commands/test-audit.md" <<'EOF'
+(1, r"`[^`\n]*/practices/testing\.md` when imported", "the `testing.md` it imports, if any"),
+EOF
+rewrite "$STAGE/skills/testing-specialist/SKILL.md" <<'EOF2'
+When the project imports that file, it is the authority.
+--->
+When the project imports a copy of it, that copy is the authority.
+EOF2
 
 # /bug-sweep is a command, so its skill-relative paths resolve here. It reads
 # the translated bug-triage skill, whose paths are already absolute. OpenCode
 # picks a subagent's model from its agent config, not per call, and runs every
 # subagent in the background.
-perl -pi -e 's{\$\{CLAUDE_SKILL_DIR\}/\.\./bug-triage/}{'"$OUT"'/skills/bug-triage/}g' "$OUT/commands/bug-sweep.md"
-rewrite "$OUT/commands/bug-sweep.md" <<'EOF2'
+OUT="$OUT" perl -pi -e 's{\$\{CLAUDE_SKILL_DIR\}/\.\./bug-triage/}{$ENV{OUT}/skills/bug-triage/}g' \
+  "$STAGE/commands/bug-sweep.md"
+rewrite "$STAGE/commands/bug-sweep.md" <<'EOF2'
 Work the list oldest first. Run one subagent at a time, in the foreground.
 --->
 Work the list oldest first. Run one subagent at a time, and wait for its report before starting the next.
@@ -240,7 +344,7 @@ to `bug-sweep-run.md` under `$TMPDIR`.
   it. Keep it a command.
 EOF2
 
-rewrite "$OUT/skills/bug-triage/SKILL.md" <<'EOF2'
+rewrite "$STAGE/skills/bug-triage/SKILL.md" <<'EOF2'
 the `bug-sweep` skill is the caller.
 --->
 the `/bug-sweep` command is the caller.
@@ -250,7 +354,7 @@ Otherwise start a fresh `design-critic` agent for the reach check.
 Otherwise start a fresh `coding-standards/design-critic` subagent for the reach check.
 EOF2
 
-rewrite "$OUT/skills/session-report/SKILL.md" <<'EOF2'
+rewrite "$STAGE/skills/session-report/SKILL.md" <<'EOF2'
 The ID is `CLAUDE_CODE_SESSION_ID`. Read it with
 `printenv CLAUDE_CODE_SESSION_ID`. When it is empty, leave the line out.
 --->
@@ -260,11 +364,12 @@ EOF2
 
 # OpenCode has no plan mode tool. Its plan agent cannot edit, so /work-on stays
 # in the current agent and holds edits until the plan is approved.
-perl -0pi -e '
-  s{[ \t]*Before any ExitPlanMode call, write the plan file.*?to that file\.\n\n}{}s;
-  s{Start by calling the EnterPlanMode tool.*?plan mode\.\n\nOnce in plan mode, work on}{Plan before you change anything. Do not edit files until the user approves\nthe plan in step 10.\n\nWork on}s;
-  s{before you call\s+ExitPlanMode}{before you ask for plan approval}s;
-' "$OUT/commands/work-on.md"
+rewrite_spans "$STAGE/commands/work-on.md" <<'EOF'
+(1, r"[ \t]*Before any ExitPlanMode call, write the plan file<SPAN>to that file\.\n\n", ""),
+(1, r"Start by calling the EnterPlanMode tool<SPAN>plan mode\.\n\nOnce in plan mode, work on",
+ "Plan before you change anything. Do not edit files until the user approves\nthe plan in step 7.\n\nWork on"),
+(1, r"before you call\s+ExitPlanMode", "before you ask for plan approval"),
+EOF
 
 # /migrate-era plans the same way, and asks for approval before it edits.
 perl -0pi -e '
@@ -272,32 +377,44 @@ perl -0pi -e '
   s{Start by calling the EnterPlanMode tool.*?plan mode\.\n\n}{Plan before you change anything. Do not edit files until the user approves\nthe plan in step 4.\n\n}s;
   s{ in plan mode, reading and\s+planning only}{, reading and planning only}s;
   s{Call ExitPlanMode\. That approval}{Present the plan and ask the user to approve it with the question tool. That\n   approval}s;
-' "$OUT/commands/migrate-era.md"
+' "$STAGE/commands/migrate-era.md"
 
 # /work-queue gets the same plan-then-approve treatment as /work-on. Fix
 # rounds continue the implementer's subagent session instead of SendMessage.
-perl -0pi -e '
-  s{[ \t]*Before any ExitPlanMode call, write the plan file.*?to that file\.\n\n}{}s;
-  s{Start by calling the EnterPlanMode tool.*?plan mode\.\n\n}{Plan before you change anything. Do not edit files or commit until the user\napproves the plan at the end of section 1.\n\n}s;
-  s{## 1\. Plan mode:}{## 1. Plan:};
-  s{before calling\s+ExitPlanMode}{before asking\n   for plan approval}s;
-  s{Call ExitPlanMode\. That approval}{Present the plan and ask the user to approve it with the question tool. That\napproval}s;
-  s{right after\s+ExitPlanMode\.}{right after\nthe plan is approved.}s;
-  s{Its\s+plan mode and plan approval}{Its\nplanning and plan approval}s;
-  s{Do not schedule in plan mode\.\s+Plan mode\s+cannot write, and scheduling}{Do not schedule while planning. The plan holds\nedits until it is approved, and scheduling}s;
-  s{call ExitPlanMode with a plan that implements nothing\.}{present a plan that implements nothing, and ask the user to approve it with\nthe question tool.}s;
-  s{Approving it only leaves plan mode, so\s+`/schedule-proposal` can write\.}{Approving it only lets `/schedule-proposal`\nwrite.}s;
-  s{call EnterPlanMode and start section 1 again}{start section 1 again}s;
-  s{the built-in \`Plan\` agent}{the built-in \`explore\` subagent}g;
-  s{\`Plan\` agent}{\`explore\` subagent}g;
-  s{\`Plan\` has no Edit or Write tools\.}{The \`explore\` subagent cannot edit files.}s;
-  s{Do not\s+re-enter plan mode, and do not present a}{Do not plan again, and do not present a}s;
-  s{with SendMessage,\s+so it keeps its context\.}{through the\n   subagent tool, passing its sessionID, so it keeps its context.}s;
-  s{once with SendMessage\.}{once through the subagent tool, passing its\n   sessionID.}s;
-  s{stop it with TaskStop\.\s+Stopping an agent also kills every background command it started\.\s+Never\s+stop one}{abandon it.\n   Never abandon one}s;
-  s{   The agent.s transcript is the notification.s \`<output-file>\`\..*?The agent is dead\.\n}{   OpenCode gives the coordinator no transcript to read, so judge a quiet agent by its working tree. Compare\n   \`git diff --stat\` with the previous check, not \`git status\`. New edits to files that were already modified do\n   not show in \`git status\`. When the milestone touches a submodule, compare\n   \`git submodule foreach --recursive \x27git diff --stat\x27\` too, since the superproject shows the submodule as one\n   path. A change since the previous check means the agent is alive. Re-arm the timer. No change means it is stuck\n   or running a long check. Do not stop it on one quiet check.\n}s;
-  s{[ \t]*<!-- Workaround for bugs/20261005.*?\n\n}{}s;
-' "$OUT/commands/work-queue.md"
+rewrite_spans "$STAGE/commands/work-queue.md" <<'EOF'
+(1, r"[ \t]*Before any ExitPlanMode call, write the plan file<SPAN>to that file\.\n\n", ""),
+(1, r"Start by calling the EnterPlanMode tool<SPAN>plan mode\.\n\n",
+ "Plan before you change anything. Do not edit files or commit until the user\napproves the plan at the end of section 1.\n\n"),
+(1, r"## 1\. Plan mode:", "## 1. Plan:"),
+(1, r"before calling\s+ExitPlanMode", "before asking\n   for plan approval"),
+(1, r"Call ExitPlanMode\. That approval", "Present the plan and ask the user to approve it with the question tool. That\napproval"),
+(1, r"right after\s+ExitPlanMode\.", "right after\nthe plan is approved."),
+(1, r"Its\s+plan mode and plan approval", "Its\nplanning and plan approval"),
+(1, r"Do not schedule in plan mode\.\s+Plan mode\s+cannot write, and scheduling",
+ "Do not schedule while planning. The plan holds\nedits until it is approved, and scheduling"),
+(1, r"call ExitPlanMode with a plan that implements nothing\.",
+ "present a plan that implements nothing, and ask the user to approve it with\nthe question tool."),
+(1, r"Approving it only leaves plan mode, so\s+`/schedule-proposal` can write\.",
+ "Approving it only lets `/schedule-proposal`\nwrite."),
+(1, r"call EnterPlanMode and start section 1 again", "start section 1 again"),
+(1, r"the built-in `Plan` agent", "the built-in `explore` subagent"),
+(3, r"`Plan` agent", "`explore` subagent"),
+(1, r"`Plan` has no Edit or Write tools\.", "The `explore` subagent cannot edit files."),
+(1, r"Do not\s+re-enter plan mode, and do not present a", "Do not plan again, and do not present a"),
+(1, r"with SendMessage,\s+so it keeps its context\.",
+ "through the\n   subagent tool, passing its sessionID, so it keeps its context."),
+(1, r"once with SendMessage\.", "once through the subagent tool, passing its\n   sessionID."),
+(1, r"stop it with TaskStop\.\s+Stopping an agent also kills every background command it started\.\s+Never\s+stop one",
+ "abandon it.\n   Never abandon one"),
+(1, r"   The agent.s transcript is the notification.s `<output-file>`\.<SPAN>The agent is dead\.\n",
+ "   OpenCode gives the coordinator no transcript to read, so judge a quiet agent by its working tree. Compare\n"
+ "   `git diff --stat` with the previous check, not `git status`. New edits to files that were already modified do\n"
+ "   not show in `git status`. When the milestone touches a submodule, compare\n"
+ "   `git submodule foreach --recursive 'git diff --stat'` too, since the superproject shows the submodule as one\n"
+ "   path. A change since the previous check means the agent is alive. Re-arm the timer. No change means it is stuck\n"
+ "   or running a long check. Do not stop it on one quiet check.\n"),
+(1, r"[ \t]*<!-- Workaround for bugs/20261005<SPAN>\n\n", ""),
+EOF
 
 # land-branch and merge-fix-loop put worktrees under .claude/worktrees/, which
 # Claude projects ignore. An OpenCode project usually ignores nothing under
@@ -318,7 +435,7 @@ another tool started may record a worktree inside the checkout. Resume it where 
 EOF
 }
 
-rewrite "$OUT/commands/work-queue.md" <<EOF
+rewrite "$STAGE/commands/work-queue.md" <<EOF
 ## 7. Parallel rows
 --->
 $(worktrees_section "the state file")
@@ -326,7 +443,7 @@ $(worktrees_section "the state file")
 ## 7. Parallel rows
 EOF
 
-rewrite "$OUT/commands/work-queue.md" <<'EOF'
+rewrite "$STAGE/commands/work-queue.md" <<'EOF'
 range in lowercase, such as `proj-004-m3-m5`. `<toplevel>` is
 `git rev-parse --show-toplevel` in the main checkout.
 --->
@@ -345,7 +462,7 @@ in the state file. The worktree is outside the checkout, so no ignore entry is
 needed.
 EOF
 
-rewrite "$OUT/skills/land-branch/SKILL.md" <<EOF
+rewrite "$STAGE/skills/land-branch/SKILL.md" <<EOF
 ## Step 1: Detect, without asking
 --->
 $(worktrees_section "the run file")
@@ -353,7 +470,7 @@ $(worktrees_section "the run file")
 ## Step 1: Detect, without asking
 EOF
 
-rewrite "$OUT/skills/land-branch/SKILL.md" <<'EOF'
+rewrite "$STAGE/skills/land-branch/SKILL.md" <<'EOF'
 The user's next `/land-branch <branch>` is then
 --->
 The user's next `land-branch` run on
@@ -410,7 +527,7 @@ Use `$TMPDIR` when the
 directory cannot be written.
 EOF
 
-rewrite "$OUT/skills/merge-fix-loop/SKILL.md" <<EOF
+rewrite "$STAGE/skills/merge-fix-loop/SKILL.md" <<EOF
 ## Scripts
 --->
 $(worktrees_section "the \`.loop.json\` file")
@@ -418,7 +535,7 @@ $(worktrees_section "the \`.loop.json\` file")
 ## Scripts
 EOF
 
-rewrite "$OUT/skills/merge-fix-loop/SKILL.md" <<'EOF'
+rewrite "$STAGE/skills/merge-fix-loop/SKILL.md" <<'EOF'
 `gh` reads its credentials from `~/.config/gh`, which the Bash sandbox blocks. Run every `gh` and `pr_watch.py` command
 through `cg_run`, which runs outside the sandbox. Run them from the PR's worktree, so `gh` finds the repository. Without
 a checkout, pass the global `--repo OWNER/NAME` before the subcommand, as in `pr_watch.py --repo OWNER/NAME snapshot`.
@@ -489,7 +606,7 @@ EOF
 
 # OpenCode has no plan mode tool. debug-ci plans and holds edits until the user
 # approves, as /work-on does.
-rewrite "$OUT/skills/debug-ci/SKILL.md" <<'EOF'
+rewrite "$STAGE/skills/debug-ci/SKILL.md" <<'EOF'
 or enters plan mode to debug real failures.
 --->
 or plans a debug session for real failures.
@@ -509,22 +626,58 @@ EOF
 
 # The SendMessage fallback works around a Claude Code bug and has no OpenCode
 # equivalent.
-perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$OUT/agents/implementer.md"
+perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/agents/implementer.md"
 
-leftovers="$(grep -rnE 'CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness' \
-  --include='*.md' "$OUT" || true)"
-if [ -n "$leftovers" ]; then
-  echo "error: Claude-only references survived translation:" >&2
-  echo "$leftovers" >&2
-  exit 1
-fi
+# Fails the build on anything a built item must not say.
+#
+# Only agents, commands, and skills are read. The copied docs and scripts stay raw.
+#
+# Items name their final output paths, so a cited path is looked up at the same place under the stage.
+#
+# The output path is cut out of each line before the other checks. Neither a token in it nor the
+# checkout holding it is then a hit.
+#
+# A source path is the checkout's absolute root, the installed plugin's link, or anything under a
+# claude/ or codex/ directory. A .claude/ directory belongs to the reader's project.
+TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness'
+python3 - "$STAGE" "$OUT" "$REPO" "$TOKENS" <<'EOF'
+import re
+import sys
+from pathlib import Path
 
-raw_reads="$(grep -rnF -e "$SRC/skills/" -e "$SRC/commands/" -e "$SRC/agents/" --include='*.md' "$OUT" || true)"
-if [ -n "$raw_reads" ]; then
-  echo "error: built files still read the Claude copy of a skill, command, or agent:" >&2
-  echo "$raw_reads" >&2
-  exit 1
+stage, out, repo, tokens = sys.argv[1:]
+tokens = re.compile(tokens)
+source = re.compile(re.escape(repo) + r"(?![\w-])|coding-standards-current|(?<![\w.-])(?:claude|codex)/")
+cited = re.compile(re.escape(out) + r"(?![\w-])([A-Za-z0-9_./-]*)")
+failures = {}
+
+items = [path for kind in ("agents", "commands", "skills") for path in Path(stage, kind).rglob("*") if path.is_file()]
+for path in sorted(items):
+    name = path.relative_to(stage).as_posix()
+    if name == "skills/README.md":
+        continue
+    for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        hit = f"{name}:{number}:{line}"
+        bare = line.replace(out, "<out>")
+        if name.endswith(".md") and tokens.search(bare):
+            failures.setdefault("Claude-only references survived translation", []).append(hit)
+        if source.search(bare):
+            failures.setdefault("built items name a path in the source tree", []).append(hit)
+        for match in cited.finditer(line):
+            if not Path(stage + match.group(1).rstrip(".")).exists():
+                failures.setdefault("built items cite a path the output does not hold", []).append(hit)
+
+for reason, hits in failures.items():
+    print(f"error: {reason}:", *hits, sep="\n", file=sys.stderr)
+sys.exit(1 if failures else 0)
+EOF
+
+check_replaceable
+if [ -d "$OUT" ]; then
+  rename "$OUT" "$OLD"
 fi
+rename "$STAGE" "$OUT"
+rm -rf "$OLD"
 
 echo "Built $OUT"
 

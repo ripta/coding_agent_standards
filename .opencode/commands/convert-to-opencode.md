@@ -6,13 +6,26 @@ Convert these items from `claude/` for OpenCode: $ARGUMENTS
 
 Every conversion goes through `bin/build-opencode`. It copies items from
 `claude/` into the gitignored `opencode/` directory and rewrites them for
-OpenCode. Never edit `opencode/` by hand, because the next build overwrites it.
+OpenCode. Never edit `opencode/` by hand, because the next build replaces it.
 Do not change files in `claude/` to suit OpenCode. Put every rewrite in the
 build script. If a source change would honestly improve the Claude version as
 well, ask the user before you make it.
 
 Commits `4ba6496` (the initial build) and `c42e1fc` (/work-queue) are worked
 examples. Read `git show c42e1fc` before you start.
+
+## The snapshot
+
+The output carries its own copy of what the built items read, so no item reads
+the checkout. The build copies `rules/`, `project-management/`, `knowledge/`,
+`practices/`, `languages/`, `scripts/`, `rumdl/`, and `skills/README.md` into
+`opencode/`. The scripts ship without their tests. The copied files stay as they
+are in `claude/`. Only agents, commands, and skills are translated. An edit to a
+copied doc reaches OpenCode after a rebuild.
+
+The build works in a staging directory beside the output. It swaps the result in
+only after every check passes, so a failed build leaves the previous output in
+place.
 
 ## 1. Find the items
 
@@ -37,9 +50,9 @@ List what it depends on:
 
 If an agent, command, or skill it depends on has not been converted yet, ask
 the user whether to convert that one too. Without it, the converted item
-breaks in OpenCode. If it reads a file that has a converted copy, point it at
-the copy in `$OUT`, the same way /work-queue points at the converted
-/work-on.
+breaks in OpenCode. If it reads a file outside the snapshot and the built
+items, add that file to the output. The build fails on an output path that does
+not exist.
 
 ## 3. Audit for Claude-only behavior
 
@@ -51,7 +64,8 @@ Find every construct that OpenCode does not support or handles differently.
   `mode: subagent`. Turns `model` aliases into full model IDs. Drops `model`
   from skills.
 - Paths: `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` become absolute
-  paths.
+  paths into the output. So does a doc named in backticks without a root, such
+  as `practices/testing.md`.
 - Names: `AskUserQuestion` becomes `question`, "Agent tool" becomes "subagent
   tool", and `coding-standards:` becomes `coding-standards/`.
 - In skills, `$ARGUMENTS` becomes a phrase pointing at the user's request,
@@ -88,12 +102,13 @@ Edit `bin/build-opencode`:
 
 1. Add each item to its array. Keep `SKILLS` alphabetical.
 2. Put a rewrite in `convert_body` if it applies to any file. Otherwise add a
-   `perl -0pi -e` block for that file after the copy loops, next to the
-   /work-on and /work-queue blocks. Start it with a short comment saying why
-   OpenCode needs the change. Anchor each match on enough source text that it
-   fails loudly, not silently, when the source changes.
-3. Add every new Claude-only token to the `leftovers` grep, so a future source
-   edit that brings one back fails the build.
+   block for that file after the copy loops, next to the /work-on and
+   /work-queue blocks. Start it with a short comment saying why OpenCode needs
+   the change. Write it with `rewrite` for literal text, or `rewrite_spans` for
+   a regex span or a repeated match. Both fail the build on a miss. Write into
+   `$STAGE`, and name `$OUT` in any path the item carries.
+3. Add every new Claude-only token to `TOKENS`, so a future source edit that
+   brings one back fails the build.
 
 ## 5. Build and check
 
@@ -102,7 +117,8 @@ item:
 
 1. Run `diff -u` between the source and the generated copy. Confirm that every
    change was on purpose and that the rewritten text reads naturally.
-2. Confirm that every absolute path in the generated copy exists.
+2. Confirm that every path in the generated copy that the build could not
+   check exists. The build checks only paths under the output.
 3. Confirm that the frontmatter matches the OpenCode V2 field list for its
    kind: agents, commands, or skills.
 

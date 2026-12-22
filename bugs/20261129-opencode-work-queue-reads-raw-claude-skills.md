@@ -8,6 +8,11 @@ skills. A new check fails the build when any such path to the Claude copy surviv
 regression test: it failed on the unfixed script, naming the two `work-queue.md` lines and the `land-branch` line.
 The one-off `work-on.md` and `merge-fix-loop` redirects are gone, since the generic one covers them.
 
+**Update:** 2026-12-21. The build now copies the standards and scripts into its output, and points every plugin path
+there. That replaces the redirects, apart from the one for an explicit-only skill. A built command can no longer read a
+checkout path at all. `session-report` and `schedule-proposal` are read from the output. The check for Claude copies
+is now a check for any source-tree path, plus a check that every output path a built item cites exists.
+
 ## Observed
 
 OpenCode's built `/work-queue` tells the run to follow `claude/skills/session-report/SKILL.md` and
