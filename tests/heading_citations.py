@@ -46,9 +46,11 @@ def doc_file(root: Path, span: str) -> str | None:
     if match["command"]:
         name = f"commands/{match['command']}.md"
         return name if (root / name).is_file() else None
-    if (root / match["path"]).is_file():
-        return match["path"]
-    found = [path for path in root.rglob(Path(match["path"]).name) if path.as_posix().endswith(f"/{match['path']}")]
+    # A file outside the plugin root cites from the repo root, whatever the checkout calls that root.
+    wanted = match["path"].removeprefix("claude/")
+    if (root / wanted).is_file():
+        return wanted
+    found = [path for path in root.rglob(Path(wanted).name) if path.as_posix().endswith(f"/{wanted}")]
     return found[0].relative_to(root).as_posix() if len(found) == 1 else None
 
 
@@ -65,7 +67,8 @@ def citations(root: Path, name: str):
 
     The forms are tried in order. A listed exception comes first, then "H" in `file`. Next are
     `file` "H" and lists of them, then the `name` agent's "H". Last are its "H", that command's "H",
-    and a bare heading of the citing file.
+    and a bare heading of the citing file. The two pronoun forms count only before a capital, since
+    an "its" about something else can sit in front of any quoted words.
     """
     text = (root / name).read_text()
     if text.startswith("---\n"):
@@ -112,9 +115,9 @@ def citations(root: Path, name: str):
                 target = doc_file(root, preceding[1])
             elif previous and LISTED.fullmatch(text[previous[0]: token.start()]):
                 target = previous[1]
-            elif before.endswith("that command's "):
+            elif before.endswith("that command's ") and quoted[:1].isupper():
                 target = last_command
-            elif before.lower().endswith(" its "):
+            elif before.lower().endswith(" its ") and quoted[:1].isupper():
                 target = last_doc
             elif quoted in own:
                 target = name

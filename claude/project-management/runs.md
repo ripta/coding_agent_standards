@@ -52,7 +52,7 @@ The plan of each milestone holds these, among whatever else its command asks for
 
 ## Approved Runs Only
 
-Only an approved `/work-queue` run follows the rest of this document.
+Only a `/work-queue` run follows the rest of this document, from its planning on. `/work-on` does not.
 
 ### Dependencies and Holds in a Run
 
@@ -63,9 +63,9 @@ blocked, unresolved, and awaiting deploy dependency. A run sorts the others into
   them. A deploy dependency is never in-run, since the run cannot deploy.
 - Unmet: anything else.
 
-A row is held when the notes hold it, or when it has an unmet, blocked, or unresolved dependency. It is also held when
-an earlier row of its proposal is held, or when it depends on a held row. A row gate the user says is not live holds its
-row too. A leftover row branch holds its row. See "Leftover Branches".
+A row is held when the run's notes hold it, or when it has an unmet, blocked, or unresolved dependency. It is also
+held when an earlier row of its proposal is held, or when it depends on a held row. A row gate the user says is not
+live holds its row too. A leftover row branch holds its row. See "Leftover Branches".
 
 A held row stays in the plan, but no milestone of it runs. Holding a row never blocks the other rows. A dependency cycle
 among rows in the run is a blocker.
@@ -151,7 +151,7 @@ The plan of the run holds:
 - The run: every milestone in its expected run order, with its row and a one-line description
 - Each row's dependencies, and how each is met
 - Each held row, with the reason it is held, and the fix for each unresolved dependency
-- Each row `next` skipped, with its reasons
+- Each row `proposals.py next` skipped, with its reasons
 - Each command that needs the user's credentials, and the milestone that runs it
 - Each check left to the user, and the milestone it belongs to
 - For each milestone, what "Plan Contents" lists, kept short
@@ -290,7 +290,8 @@ says.
 For a parallel row, the row review's code range runs in the row's worktree, from the row's `base` in the state file to
 the row branch's tip.
 
-A proposal whose milestones are all finished becomes `implemented`, and the proposal index says so. The row moves from
+Finishing a row follows `project-management/plans.md` "Working a Milestone". A proposal whose milestones are all
+finished becomes `implemented`, and the proposal index says so. The row moves from
 `queue.md` to the end of `history.md`. Run `proposals.py check --proposals-dir <dir>`, and fix what it reports. Commit
 these edits by path, and record the specs commit. Writing `implemented` before the review's fixes land would freeze the
 proposal before its last amendment.
@@ -472,11 +473,11 @@ Integration step 1 replaces the record with the rebased commits, so the record m
 Without a record, find each milestone's commit on `HEAD` by the subject the session report names.
 
 When that holds and the specs are in a separate repo, the run may have stopped before `DONE` was written. For each
-milestone not yet `DONE`, write `DONE`. Then finish the row as "Integration" step 6 says, and remove the branch and
-worktree. Neither hold the row nor rebuild it.
+milestone not yet `DONE`, write `DONE`. Then finish the row as "Row and Final Reviews" says, in the main checkout, and
+remove the branch and worktree. Neither hold the row nor rebuild it.
 
 When that holds and the specs are in the code repo, the `DONE` commit rode the fast-forward. Only the finish remains.
-Do step 6, and remove the branch and worktree.
+Finish the row as "Row and Final Reviews" says, in the main checkout, and remove the branch and worktree.
 
 When it does not hold, the row is a leftover. Hold it.
 
@@ -583,7 +584,7 @@ step:
    whether it brought in a manifest or lockfile change. When it did, run the install in the main checkout before the
    next check there. Append the row's recorded commits to the run's commit list for the code repo, in order. When the
    specs are separate, write `DONE` in the specs repo and commit it by path
-6. Finish the row as `/work-queue` "Row and final reviews", step 3, says, in the main checkout. The row moves to the end
+6. Finish the row as "Row and Final Reviews" says, in the main checkout. The row moves to the end
    of `history.md` now, so `history.md` records integration order. Then remove the worktree and branch as "Branch and
    Worktree" says
 

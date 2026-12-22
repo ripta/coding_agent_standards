@@ -536,10 +536,86 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
 # The two run commands hold steps and cite the rules by heading, so a renamed heading leaves a step
 # with no rule behind it. Every citation that names the run doc or either command must resolve, and so
 # must every citation those three files make.
+#
+# A citation of the three can sit in any markdown in the repo, so the scan covers all of it. A closed
+# bug file is the one exception. It records the repo as it was when the bug closed, and may name a
+# heading that has since gone.
 
-@pytest.mark.parametrize("path", INSTRUCTION_FILES, ids=rel)
+
+def markdown_sources(root: Path) -> list[Path]:
+    """Return each markdown file git tracks, plus each new one it does not ignore."""
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return sorted(root / name for name in set(listed.split("\0")) if name and (root / name).is_file())
+
+
+def closed_bug_statuses() -> set[str]:
+    text = (CLAUDE / "project-management" / "tracking.md").read_text()
+    return set(SPAN.findall(re.search(r"^(.*) close a bug\.", text, re.M).group(1)))
+
+
+def is_closed_bug(root: Path, path: Path) -> bool:
+    if path.parent != root / "bugs":
+        return False
+    status = re.search(r"^\*\*Status:\*\* *([a-z-]+)", path.read_text(), re.M)
+    return bool(status) and status.group(1) in closed_bug_statuses()
+
+
+LIVE_MARKDOWN = [path for path in markdown_sources(ROOT) if not is_closed_bug(ROOT, path)]
+
+
+@pytest.mark.parametrize("path", LIVE_MARKDOWN, ids=rel)
 def test_heading_citations_of_and_by_the_run_docs_resolve(path: Path) -> None:
-    assert list(unresolved_citations(CLAUDE, path.relative_to(CLAUDE).as_posix(), RUN_DOCS)) == []
+    name = Path(os.path.relpath(path, CLAUDE)).as_posix()
+    assert list(unresolved_citations(CLAUDE, name, RUN_DOCS)) == []
+
+
+def test_the_heading_scan_reaches_the_markdown_outside_the_instructions() -> None:
+    """Catches the source list narrowing, which would leave a live citation outside it unchecked."""
+    scanned = {rel(path) for path in LIVE_MARKDOWN}
+    assert {
+        "README.md",
+        "CLAUDE.md",
+        "bugs/index.md",
+        ".opencode/commands/convert-to-opencode.md",
+        "codex/skills/expand-lore-wiki/SKILL.md",
+        "claude/settings/README.md",
+    } <= scanned
+    assert {rel(path) for path in INSTRUCTION_FILES} <= scanned
+
+
+@pytest.mark.parametrize("status, closed", [
+    ("open", False),
+    ("fixed 2026-01-02", True),
+    ("not-reproducible", True),
+    ("by-design", True),
+    ("wont-fix", True),
+])
+def test_only_a_closed_bug_file_is_historical(tmp_path: Path, status: str, closed: bool) -> None:
+    """Catches an open bug dropping out of the heading scan, or a closed one failing it."""
+    (tmp_path / "bugs").mkdir()
+    bug = tmp_path / "bugs" / "20260101-a-bug.md"
+    bug.write_text(f"# A bug\n\n**Status:** {status}\n")
+    assert is_closed_bug(tmp_path, bug) is closed
+
+    elsewhere = tmp_path / "notes.md"
+    elsewhere.write_text(bug.read_text())
+    assert is_closed_bug(tmp_path, elsewhere) is False
+
+
+@pytest.mark.parametrize("span", ["claude/rules/cited.md", "cited.md"])
+def test_a_citation_from_outside_the_plugin_root_is_checked(tmp_path: Path, span: str) -> None:
+    """Catches a repo-relative citation resolving only while the plugin root is named `claude`."""
+    root = tmp_path / "standards"
+    (root / "rules").mkdir(parents=True)
+    (root / "rules" / "cited.md").write_text(CITED)
+    (tmp_path / "bug.md").write_text(f'See `{span}` "Gone Heading".\n')
+
+    problems = list(unresolved_citations(root, "../bug.md", ("rules/cited.md",)))
+
+    assert problems == ['../bug.md: rules/cited.md has no heading "Gone Heading"']
 
 
 CITED = "# Cited\n\n## 1. Real Heading\n\n```\n## Fenced\n```\n"
@@ -588,6 +664,15 @@ def test_a_citation_of_a_run_doc_is_checked_from_any_file(tmp_path: Path) -> Non
     problems = list(unresolved_citations(tmp_path, "other.md", ("commands/work-on.md",)))
 
     assert problems == ['other.md: commands/work-on.md has no heading "Gone Heading"']
+
+
+def test_a_quoted_phrase_after_a_sentence_about_something_else_is_not_a_citation(tmp_path: Path) -> None:
+    """Catches "its" reaching back to a run doc for quoted words that are no heading."""
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "commands" / "work-on.md").write_text(CITED)
+    (tmp_path / "bug.md").write_text('`/work-on` ran. A summary came. Its "pending tasks" and "next step" are wrong.\n')
+
+    assert list(unresolved_citations(tmp_path, "bug.md", ("commands/work-on.md",))) == []
 
 
 # -- the coordination protocol --------------------------------------------------------------

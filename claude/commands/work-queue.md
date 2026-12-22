@@ -515,8 +515,7 @@ range runs and when the row finishes.
    own diff. The list comes from their changed files, and the reach check runs
    on those files. A project's stated check rule still wins.
 
-3. Only now finish the row, per `plans.md` "Working a Milestone".
-   `runs.md` "Row and Final Reviews" says what finishing a row does.
+3. Only now finish the row, as `runs.md` "Row and Final Reviews" says.
 
 4. Continue with the next ready row.
 
