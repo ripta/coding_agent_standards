@@ -101,6 +101,11 @@ Rules for the directory:
   directory holds numbered generations, `<effort>/<n>/`. A generation is made by an atomic `mkdir`, and the highest is
   current. Opening an effort whose current generation is closed makes the next one. Everything below lives in a
   generation.
+- An effort name that differs only by case from an existing one is refused, on every filesystem. Two such names would
+  share one directory on a case-insensitive filesystem. The check and the creation run under one lock on the root,
+  `coordination/_lock`, which is mode 0600. The `_` prefix keeps the lock and `_by-session/` outside the names an effort
+  can take. Every command that takes an effort name refuses a name that differs only by case, with exit status 3 and a
+  message that names the existing spelling.
 - Nothing deletes an effort's directory without its user's approval.
 - The directory is local to one machine. No open item may depend on it staying around. See "Closing".
 
@@ -124,9 +129,19 @@ publication.
 - The roster, the open questions, and each finding's status are derived when read, in sequence order. The readable view
   is rendered on demand.
 - An append after a crash adds a newline when the file does not end in one. A reader skips a torn final line. It reports
-  a torn line anywhere else. A torn line from a crash is reported once, as benign, and not on every later read.
-- Timestamps are stored with their UTC offset. Every time shown to the user, or written to the directory for the user,
-  is in the user's local zone, with the zone named.
+  a torn line anywhere else. A torn line from a crash is reported once, as benign, and not on every later read. The
+  append that repairs the line marks its own event with `repairs_line`, the number of the torn line. The writer reports
+  the repair once in its result. A reader skips a marked line silently, and warns on every read about a bad line that
+  no later event marks.
+- Timestamps are stored in UTC, with their offset. Every time shown to the user, or written to the directory for the
+  user, is in the user's local zone, with the zone named, as `2026-12-21 10:30 PST (-08:00)`. The script's `state` and
+  `render` show both.
+- A closed effort takes nothing but a `leave`. The script checks this under the lock, so a write that raced a close
+  cannot land after it.
+- A claim file that a crash left with no readable event is reported once, by the next claim, which marks it with
+  `skipped_files`. Until then every read warns.
+- Each append is checked under the lock against the derived state, and a refused one writes nothing. A write failure is
+  never a traceback. The script reports it with the grant hint, and exits with status 4.
 
 Each registration or reclaim opens a new event file named for the claim's sequence number. The script accepts an append
 to that file only from the session ID that made the claim. A fork or a `/clear` gets a new session ID, so it makes a new
@@ -155,6 +170,17 @@ The directory carries a format version, major and minor.
 The `leave`, `gone`, hand-off, acknowledgment, and dispute kinds, with the claim field, and the author rule in
 "Findings" are all in the first major.
 
+Format 1.0 holds these kinds: `claim`, `leave`, `gone`, `close`, `describe`, `finding`, `mark`, `query`, `ask`,
+`answer`, `settle`, `handoff`, and `ack`. The core that wrote `claim`, `leave`, `gone`, and `close` was never released,
+so the first core's kinds and the later ones share one version. The derivation rules in "Findings" and "Questions" are
+part of the major. A change to one is a major bump.
+
+The fixtures are stored trees, written by the version before. `scripts/fixtures/coordination/v1.0-core/` was written by
+the first core script, the one the commit "Add /coordinate, /participate, and /fixer, with their hooks" holds, with
+fixed session IDs. The tests copy it into a temporary home, check that it derives as it did, and check that the current
+script can join, add findings, and end in it. A version that changes the format stores the tree its predecessor wrote,
+and tests it the same way.
+
 ## Starting
 
 A coordinator, a participant, and a fixer each start the way a guardian does. They settle the name, check for a rival,
@@ -163,8 +189,9 @@ run the start hooks, and report to the user. See `guardian.md` "Starting". The d
 - A coordinator creates the effort's directory, or resumes an open effort. `/coordinate` on an open effort reclaims the
   coordinator claim and rebuilds from the events. On a closed effort it starts a fresh one. Only an explicit close marks
   an effort closed. A live rival stops it.
-- The roster opens with the effort's free-text description, written when the coordinator starts. A page link, if any,
-  goes there. A fresh coordinator reads the description when it rebuilds.
+- The roster opens with the effort's free-text description, written when the coordinator starts, with
+  `coordination.py open --description`. A page link, if any, goes there. The latest description wins. A reclaim with no
+  new description keeps the old one. A fresh coordinator reads the description from `state` when it rebuilds.
 - `/participate` and `/fixer` for an effort that is not open stop and tell the user to start it with `/coordinate`.
 - A session that comes back by resume, `/clear`, or fork re-runs its starting steps, as a guardian does. The plugin's
   `coordination-session-start.sh` hook tells it to, by its title. It takes the raw scope from the roster, since a title
@@ -177,7 +204,8 @@ status.
 Registration refuses a scope the roster already holds. The refusal is atomic, under the lock. Two concurrent
 registrations of one scope admit exactly one.
 
-- A repo-path scope is refused when it overlaps one the roster holds, not only on an exact match.
+- A repo-path scope is refused when it overlaps one the roster holds, not only on an exact match. Paths compare as
+  written. Two spellings that differ only by case go undetected on a case-insensitive filesystem. That gap is accepted.
 - Any other raw scope is refused only on an exact match. Two names for one cluster or account go undetected. Nothing
   stops a session from switching credentials later. These gaps are accepted.
 - Overlap refusal applies among participants. A fixer registers beside a participant that holds the same repo. Two
@@ -195,7 +223,12 @@ The coordinator sends each question to its addressees, and records it with the o
 - Each question stores its addressees. "Who has not answered" is computed against them, so a later joiner is not a gap
   for a question it never got.
 - A participant that joins later is sent every open question addressed to all participants. It is added to each such
-  question's addressees, so "who has not answered" counts it.
+  question's addressees, so "who has not answered" counts it. The derivation does the adding. A question addressed to
+  all gains every participant row whose claim, new or reclaim, comes after the question, while it is unsettled. The
+  `join` result lists the open questions addressed to the joiner.
+- A question stays open until the coordinator settles it. An answer does not end one, since "who has not answered" is
+  the coordinator's to judge. An answer counts only from an addressee, and only while the question is unsettled.
+- `ask` with `--about` naming a dispute, and no `--to`, goes to the owner of the finding that dispute names.
 
 A participant that has not answered shows as a gap in the synthesis, never as agreement. Silence is not agreement. See
 `guardian.md` "Rules".
@@ -243,7 +276,25 @@ corroborates.
 - The coordinator sends each dispute to the scope's owner as a question. See "The Owner Answers First".
 - When a replacement finding is retracted, the derived view shows what becomes of the finding it replaced.
 
-A fixer authors no findings or disputes. It makes a code fix, and its work is the PR.
+A fixer authors no findings or disputes. It makes a code fix, and its work is the PR. The script refuses a fixer's
+`finding`, `mark`, `query`, and `answer`.
+
+### How findings derive
+
+These rules are the derivation, and they are part of format major 1.
+
+| Rule | Derivation |
+| --- | --- |
+| Author | The scope name of the claim whose file holds the finding. Only a participant's claim counts. |
+| ID | `F`, `Q`, and `H` plus one more than the highest number of that letter in any parsed event, ignored ones included. An ID is never reused. A duplicate ID counts only its first event. |
+| Own status | The author's latest `mark`, in sequence order. With none, open. A `mark` counts only when its writer's scope is the author. |
+| Replaced | A finding is replaced while a replacement by the same author stands. A replacement stands while its author has not retracted it. One that is itself replaced stands while its own replacement stands. |
+| Retracted replacement | The original shows its own status again, and a note, "replacement Fn retracted". A dispute or corroboration that the replacement carried ends with it. It does not revive through the original. |
+| Dispute or corroboration | A finding names another participant's finding. It counts while its own effective status is neither retracted nor replaced. A self-dispute is ignored. A finding names at most one. |
+| Carry-over | A replacement inherits the replaced finding's dispute or corroboration target, unless it names its own. The replaced finding stops counting, so one dispute never counts twice. |
+| Ended dispute | A dispute stops counting when its author retracts it. The original stops showing as disputed when no dispute stands. |
+| Replacement writer | `replaces` must name a finding of the same author that has no standing replacement. A cross-author `replaces` is refused, and ignored on read. |
+| Writer | A finding, a mark, a query, and an answer need the participant's row's current, active claim. A superseded claim may write only `leave`. |
 
 ### Corrections
 
@@ -305,16 +356,28 @@ The commands are `/coordinate`, `/participate`, and `/fixer`. Each reads this do
 in order: settle the names, check the session name, check for a rival, and register with the script. A reclaim needs the
 user's confirmation, and the command passes `--reclaim` only after it.
 
-`scripts/coordination.py` has these subcommands. Each prints JSON on success. Its exit status is 0 for success and 1 for
-invalid input. It is 2 when the effort is not open, 3 when the script refuses, and 4 when the directory cannot be used.
+`scripts/coordination.py` has these subcommands. Each prints JSON on success, except `render`, which prints Markdown.
+Its exit status is 0 for success and 1 for invalid input. It is 2 when the effort is not open, 3 when the script
+refuses, and 4 when the directory cannot be used.
 
 - `coordination.py open` creates the effort's first or next generation and claims the coordinator row. The session that
-  holds the current coordinator claim gets it back. Another session needs `--reclaim`.
+  holds the current coordinator claim gets it back. Another session needs `--reclaim`. `--description` records the
+  effort's description.
 - `coordination.py join` registers a participant or a fixer with `--role`. It refuses a duplicate scope name, a
   duplicate raw scope, and an overlapping repo path, as "Starting" says. A fixer's raw scope is an absolute path. An
   effort that is not open exits with status 2 and the message "start it with /coordinate".
 - `coordination.py row` prints one roster row with its raw scope. A resumed session uses it to rebuild its command.
-- `coordination.py state` prints the roster, each row's status, and the coordinator claim.
+- `coordination.py state` prints the description, the roster, each row's status, the coordinator claim, the findings,
+  the questions, the hand-offs, and the time each was recorded in the user's zone.
+- `coordination.py render` prints the same as Markdown, for the closing report. `--generation` reads an earlier one.
+- `coordination.py finding` adds a finding, with `--text`, `--confidence`, and `--evidence` or `--evidence-file`. Its
+  `--replaces`, `--disputes`, and `--corroborates` name another finding. A participant writes it, and no one else.
+- `coordination.py mark` changes a finding's status. Only the finding's author may.
+- `coordination.py query` logs a read-only query that crosses scopes. `coordination.py answer` answers a question.
+- `coordination.py ask`, `settle`, and `questions` send a question, end it, and list each open question with the
+  participants that have not answered. The coordinator writes the first two.
+- `coordination.py handoff`, `ack`, and `close` record an item sent at close, its owner's acknowledgment, and the
+  effort's close. The coordinator writes all three.
 - `coordination.py gone` records a `gone` for a claim. Only the current coordinator claim writes it.
 - `coordination.py end` writes the session's `leave` and runs its stop hooks. `--detach` does that in a new session.
 
@@ -391,8 +454,10 @@ rows, and only the user schedules one.
   in the user's issue tracker. The coordinator runs the "Promotion" steps in `rules/disclosure.md` on that text first.
   It never files it itself.
 
-The coordinator records a hand-off event for each item it sends, with the item and its destination. It records an
-acknowledgment event when the owner replies. An item counts as handed off only once its owner acknowledges it.
+The coordinator records a hand-off event for each item it sends, with the item and its destination, using
+`coordination.py handoff`. An item has a kind: guardian, fixer-pr, mitigation, user, or other. It records an
+acknowledgment event when the owner replies, using `coordination.py ack`. An item counts as handed off only once its
+owner acknowledges it.
 
 - A request states how it is to be verified, and that the requestor is closing.
 - The guardian must save the evidence and name the saved file in its reply. The acknowledgment event stores that file
@@ -402,15 +467,22 @@ acknowledgment event when the owner replies. An item counts as handed off only o
 - A declined or unanswered request goes to the user.
 - An item for the user is acknowledged when the user has the item and its evidence in the coordinator's reply. It does
   not depend on the closing report.
-- The coordinator writes the effort's close only after every item is acknowledged or given to the user.
+- The coordinator writes the effort's close only after every item is acknowledged or given to the user. The script
+  refuses `close` while a hand-off has no acknowledgment, and the refusal lists them. Nothing the close does deletes the
+  effort's directory.
 - A resumed close re-sends only items with no acknowledgment. A re-sent request carries the item's ID.
+- `ack --file` takes an absolute path. The script refuses a path under `/tmp/claude*` or `/private/tmp/claude*`, where
+  a session scratchpad lives, as a reply that names no file,
+  and says to give the item to the user. A second acknowledgment of a hand-off returns the first and writes nothing.
 
 The request carries its own instructions, so a guardian on an older plugin handles it safely.
 
 ### The closing report
 
-The closing report is a synthesis of files that already exist. At close, the coordinator asks its user whether to
-publish it, and where. A "no" leaves it local.
+The closing report is a synthesis of files that already exist. `coordination.py render` prints its first draft, so the
+coordinator renders it after `close`. The report then shows the effort closed, and no finding appended between the
+render and the close is missed. At close, the coordinator asks its user whether to publish it, and where. A "no" leaves
+it local. The coordinator still runs `close`.
 
 - A published report goes to the destination's owner, under `rules/disclosure.md`. When a guardian owns the destination,
   the report goes to that guardian as a request. The guardian verifies it with the disclosure check, since there is no

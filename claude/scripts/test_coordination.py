@@ -89,7 +89,10 @@ def test_help_names_every_subcommand() -> None:
     result = subprocess.run([sys.executable, SCRIPT, "--help"], capture_output=True, text=True)
 
     assert result.returncode == 0
-    for command in ("open", "join", "row", "state", "gone", "end"):
+    for command in (
+        "open", "join", "row", "state", "render", "gone", "finding", "mark", "query", "ask", "answer",
+        "settle", "questions", "handoff", "ack", "close", "end",
+    ):
         assert command in result.stdout
 
 
@@ -491,7 +494,7 @@ def test_start_hooks_get_the_role_effort_name_and_raw_scope(home: Path) -> None:
     ]
 
 
-def test_an_append_after_a_crash_adds_the_missing_newline_and_a_torn_tail_is_skipped(home: Path) -> None:
+def test_an_append_after_a_crash_adds_the_newline_and_reports_the_torn_line_once(home: Path) -> None:
     open_effort(home)
     claim = ok(join(home, "participant", "prod", ARN, ALPHA))["claim"]
     path = gen_dir(home) / f"{claim}.jsonl"
@@ -499,13 +502,40 @@ def test_an_append_after_a_crash_adds_the_missing_newline_and_a_torn_tail_is_ski
 
     assert ok(run(home, "state", "inc"))["warnings"] == []
 
-    coordination.append(gen_dir(home), claim, "leave", ALPHA)
+    added = ok(run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=ALPHA))
 
+    assert added["repaired"] == f"{claim}.jsonl:2: a torn line from a crash, benign"
     lines = path.read_text().split("\n")
     assert lines[-1] == ""
-    assert json.loads(lines[-2])["kind"] == "leave"
-    assert roster(home)["prod"]["status"] == "left"
-    assert ok(run(home, "state", "inc"))["warnings"] == [f"{claim}.jsonl:2: unreadable line skipped"]
+    assert json.loads(lines[-2])["kind"] == "finding"
+    assert json.loads(lines[-2])["repairs_line"] == 2
+    assert ok(run(home, "state", "inc"))["warnings"] == []
+    assert "repaired" not in ok(run(home, "mark", "inc", "F1", "--status", "confirmed", session=ALPHA))
+
+
+def test_an_unmarked_bad_line_in_the_middle_still_warns_on_every_read(home: Path) -> None:
+    open_effort(home)
+    claim = ok(join(home, "participant", "prod", ARN, ALPHA))["claim"]
+    path = gen_dir(home) / f"{claim}.jsonl"
+    path.write_text(path.read_text() + "{not json}\n")
+    ok(run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=ALPHA))
+
+    expected = [f"{claim}.jsonl:2: unreadable line skipped"]
+
+    assert ok(run(home, "state", "inc"))["warnings"] == expected
+    assert ok(run(home, "state", "inc"))["warnings"] == expected
+
+
+def test_a_leave_after_a_crash_logs_the_repair_to_its_result(home: Path) -> None:
+    open_effort(home)
+    claim = ok(join(home, "participant", "prod", ARN, ALPHA))["claim"]
+    path = gen_dir(home) / f"{claim}.jsonl"
+    path.write_text(path.read_text() + '{"seq": 3, "ki')
+
+    result = ok(run(home, "end", session=ALPHA))
+
+    assert result["left"] is True
+    assert result["repaired"].endswith("a torn line from a crash, benign")
 
 
 def test_a_directory_in_a_newer_major_format_is_refused(home: Path) -> None:
@@ -589,4 +619,752 @@ def test_a_crashed_claim_file_never_has_its_number_reused(home: Path, content: s
     assert reclaimed.returncode == 0, reclaimed.stderr
     assert json.loads(reclaimed.stdout)["claim"] == 4
     assert "Traceback" not in joined.stderr + reclaimed.stderr
-    assert "2.jsonl: no readable claim event" in state["warnings"]
+    assert state["warnings"] == []
+
+
+# -- findings, questions, hand-offs, and the rendered view ---------------------------------
+
+
+def team(home: Path) -> None:
+    open_effort(home)
+    ok(join(home, "participant", "prod", ARN, ALPHA))
+    ok(join(home, "participant", "stage", "ctx-stage", BETA))
+
+
+def add_finding(home: Path, session: str, *flags: str, text: str = "a finding") -> str:
+    result = run(home, "finding", "inc", "--text", text, "--confidence", "high", "--evidence", "ev", *flags, session=session)
+    return ok(result)["id"]
+
+
+def mark(home: Path, session: str, finding: str, status: str) -> subprocess.CompletedProcess:
+    return run(home, "mark", "inc", finding, "--status", status, session=session)
+
+
+def findings(home: Path) -> dict[str, dict]:
+    return {f["id"]: f for f in ok(run(home, "state", "inc"))["findings"]}
+
+
+def questions(home: Path) -> dict[str, dict]:
+    return {q["id"]: q for q in ok(run(home, "state", "inc"))["questions"]}
+
+
+def states(question: dict) -> dict[str, str]:
+    return {a["scope"]: a["state"] for a in question["addressees"]}
+
+
+def test_the_description_is_written_at_start_and_survives_a_reclaim(home: Path) -> None:
+    ok(run(home, "open", "inc", "--description", "Checkout latency, see page 12", session=COORD))
+
+    assert ok(run(home, "state", "inc"))["description"] == "Checkout latency, see page 12"
+
+    reclaimed = ok(run(home, "open", "inc", "--reclaim", session=FORK))
+    assert reclaimed["description"] == "Checkout latency, see page 12"
+    assert ok(join(home, "participant", "prod", ARN, ALPHA))["description"] == "Checkout latency, see page 12"
+
+    ok(run(home, "open", "inc", "--description", "Checkout latency, now a rollback", session=FORK))
+    assert ok(run(home, "state", "inc"))["description"] == "Checkout latency, now a rollback"
+
+
+def test_a_finding_is_added_confirmed_and_retracted_and_the_original_stays(home: Path) -> None:
+    team(home)
+
+    added = ok(run(home, "finding", "inc", "--text", "5xx at the edge", "--confidence", "medium", "--evidence", "log line", session=ALPHA))
+    assert added["id"] == "F1"
+
+    ok(mark(home, ALPHA, "F1", "confirmed"))
+    assert findings(home)["F1"]["status"] == "confirmed"
+
+    ok(mark(home, ALPHA, "F1", "retracted"))
+    view = findings(home)["F1"]
+    assert (view["status"], view["text"], view["evidence"], view["scope"]) == ("retracted", "5xx at the edge", "log line", "prod")
+    assert [e["kind"] for e in events(home)] == ["claim", "claim", "claim", "finding", "mark", "mark"]
+
+
+def test_only_the_author_marks_a_finding(home: Path) -> None:
+    team(home)
+    ok(join(home, "fixer", "api", "/work/api", FORK))
+    add_finding(home, ALPHA)
+
+    other_participant = mark(home, BETA, "F1", "retracted")
+    fixer = mark(home, FORK, "F1", "retracted")
+    coordinator = mark(home, COORD, "F1", "retracted")
+
+    assert other_participant.returncode == 3 and "author" in other_participant.stderr
+    assert fixer.returncode == 3 and "fixer" in fixer.stderr
+    assert coordinator.returncode == 3
+    assert findings(home)["F1"]["status"] == "open"
+
+
+def test_a_forged_mark_from_another_scope_is_ignored_on_read(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    forged = {"seq": 99, "kind": "mark", "time": "2026-12-21T00:00:00+00:00", "session_id": BETA, "finding": "F1", "status": "retracted"}
+    with open(gen_dir(home) / "3.jsonl", "a") as out:
+        out.write(json.dumps(forged) + "\n")
+
+    assert findings(home)["F1"]["status"] == "open"
+
+
+def test_a_reclaimed_row_marks_its_earlier_findings_and_a_superseded_session_cannot(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+
+    not_yet = mark(home, FORK, "F1", "retracted")
+    ok(join(home, "participant", "prod", ARN, FORK, "--reclaim"))
+    reclaimed = mark(home, FORK, "F1", "confirmed")
+    superseded = mark(home, ALPHA, "F1", "retracted")
+
+    assert not_yet.returncode == 3 and "no roster row" in not_yet.stderr
+    assert reclaimed.returncode == 0, reclaimed.stderr
+    assert superseded.returncode == 3 and "superseded" in superseded.stderr
+    assert findings(home)["F1"]["status"] == "confirmed"
+
+    with pytest.raises(coordination.Refused, match="superseded"):
+        coordination.append(gen_dir(home), 2, "mark", ALPHA, finding="F1", status="retracted")
+    coordination.append(gen_dir(home), 2, "leave", ALPHA)
+    assert roster(home)["prod"]["status"] == "active"
+
+
+def test_a_fixer_and_the_coordinator_author_no_findings(home: Path) -> None:
+    team(home)
+    ok(join(home, "fixer", "api", "/work/api", FORK))
+
+    for session in (FORK, COORD):
+        result = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=session)
+        assert result.returncode == 3, result.stderr
+
+    assert findings(home) == {}
+
+
+def test_a_left_or_gone_participant_cannot_write_until_it_reclaims(home: Path) -> None:
+    team(home)
+    ok(run(home, "gone", "inc", "--claim", "3", session=COORD))
+
+    result = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=BETA)
+
+    assert result.returncode == 3 and "/participate" in result.stderr
+
+
+def test_a_dispute_and_a_corroboration_show_on_the_original_and_leave_its_status(home: Path) -> None:
+    team(home)
+    ok(join(home, "participant", "dev", "ctx-dev", FORK))
+    add_finding(home, ALPHA)
+
+    disputing = add_finding(home, BETA, "--disputes", "F1")
+    supporting = add_finding(home, FORK, "--corroborates", "F1")
+
+    original = findings(home)["F1"]
+    assert (original["status"], original["disputed"]) == ("open", True)
+    assert (original["disputed_by"], original["corroborated_by"]) == ([disputing], [supporting])
+    assert ok(mark(home, ALPHA, "F1", "confirmed"))["status"] == "confirmed"
+    assert findings(home)["F1"]["disputed"] is True
+
+
+def test_a_participant_neither_disputes_its_own_finding_nor_names_two_links(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    add_finding(home, BETA)
+
+    own = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", "--disputes", "F1", session=ALPHA)
+    both = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", "--disputes", "F2", "--corroborates", "F2", session=ALPHA)
+    missing = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", "--disputes", "F9", session=ALPHA)
+
+    assert own.returncode == 3
+    assert both.returncode == 1
+    assert missing.returncode == 1
+
+
+def test_a_dispute_carries_over_to_its_replacement_and_ends_when_retracted(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    dispute = add_finding(home, BETA, "--disputes", "F1")
+    replacement = add_finding(home, BETA, "--replaces", dispute)
+
+    carried = findings(home)
+    assert (dispute, replacement) == ("F2", "F3")
+    assert carried["F2"]["status"] == "replaced"
+    assert carried["F1"]["disputed_by"] == ["F3"]
+
+    ok(mark(home, BETA, "F3", "retracted"))
+    fallen_back = findings(home)
+    assert fallen_back["F2"]["status"] == "open"
+    assert fallen_back["F2"]["note"] == "replacement F3 retracted"
+    assert fallen_back["F1"]["disputed_by"] == []
+    assert fallen_back["F1"]["disputed"] is False
+
+
+def test_a_dispute_ends_when_its_author_retracts_it_directly(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    add_finding(home, BETA, "--disputes", "F1")
+    assert findings(home)["F1"]["disputed_by"] == ["F2"]
+
+    ok(mark(home, BETA, "F2", "retracted"))
+
+    assert findings(home)["F1"]["disputed"] is False
+
+
+def test_a_replacement_that_names_its_own_target_does_not_inherit(home: Path) -> None:
+    team(home)
+    ok(join(home, "participant", "dev", "ctx-dev", FORK))
+    add_finding(home, ALPHA)
+    add_finding(home, FORK)
+    add_finding(home, BETA, "--disputes", "F1")
+
+    add_finding(home, BETA, "--replaces", "F3", "--disputes", "F2")
+
+    view = findings(home)
+    assert (view["F1"]["disputed_by"], view["F2"]["disputed_by"]) == ([], ["F4"])
+
+
+def test_a_retracted_replacement_brings_the_original_back(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    ok(mark(home, ALPHA, "F1", "confirmed"))
+
+    add_finding(home, ALPHA, "--replaces", "F1")
+    assert findings(home)["F1"]["status"] == "replaced"
+    assert findings(home)["F1"]["replaced_by"] == ["F2"]
+
+    ok(mark(home, ALPHA, "F2", "retracted"))
+    assert (findings(home)["F1"]["status"], findings(home)["F1"]["note"]) == ("confirmed", "replacement F2 retracted")
+
+
+def test_a_replacement_that_is_itself_replaced_stands_while_its_replacement_stands(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    add_finding(home, ALPHA, "--replaces", "F1")
+    add_finding(home, ALPHA, "--replaces", "F2")
+    ok(mark(home, ALPHA, "F2", "retracted"))
+
+    assert findings(home)["F1"]["status"] == "replaced"
+
+    ok(mark(home, ALPHA, "F3", "retracted"))
+    assert (findings(home)["F1"]["status"], findings(home)["F2"]["status"]) == ("open", "retracted")
+
+
+def test_replacement_is_the_authors_alone_and_only_once(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    add_finding(home, ALPHA, "--replaces", "F1")
+
+    other = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", "--replaces", "F1", session=BETA)
+    twice = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", "--replaces", "F1", session=ALPHA)
+
+    assert other.returncode == 3 and twice.returncode == 3
+
+
+def test_concurrent_findings_get_unique_ids(home: Path) -> None:
+    team(home)
+    env = dict(os.environ, HOME=str(home))
+
+    procs = [
+        subprocess.Popen(
+            [sys.executable, SCRIPT, "finding", "inc", "--text", f"t{n}", "--confidence", "low", "--evidence", "e", "--session-id", ALPHA],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+        for n in range(6)
+    ]
+    outputs = [(p.communicate(), p.returncode) for p in procs]
+
+    assert [code for _, code in outputs] == [0] * 6
+    assert sorted(findings(home)) == [f"F{n}" for n in range(1, 7)]
+
+
+def test_an_id_is_never_reused_even_when_its_event_is_ignored(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    forged = {"seq": 50, "kind": "finding", "id": "F7", "time": "2026-12-21T00:00:00+00:00", "session_id": COORD,
+              "text": "t", "evidence": "e", "confidence": "low"}
+    with open(gen_dir(home) / "1.jsonl", "a") as out:
+        out.write(json.dumps(forged) + "\n")
+
+    assert add_finding(home, ALPHA) == "F8"
+    assert sorted(findings(home)) == ["F1", "F8"]
+
+
+def test_evidence_comes_from_a_file_or_stdin_and_is_capped(home: Path) -> None:
+    team(home)
+    big = home / "big.txt"
+    big.write_text("x" * (64 * 1024 + 1))
+    small = home / "small.txt"
+    small.write_text("from a file")
+
+    argv = [sys.executable, SCRIPT, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence-file", "-", "--session-id", ALPHA]
+    piped = subprocess.run(argv, input="from stdin", capture_output=True, text=True, env=dict(os.environ, HOME=str(home)))
+    filed = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence-file", str(small), session=ALPHA)
+    capped = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence-file", str(big), session=ALPHA)
+    neither = run(home, "finding", "inc", "--text", "t", "--confidence", "low", session=ALPHA)
+
+    assert piped.returncode == 0 and filed.returncode == 0
+    assert (findings(home)["F1"]["evidence"], findings(home)["F2"]["evidence"]) == ("from stdin", "from a file")
+    assert capped.returncode == 1 and "65536" in capped.stderr
+    assert neither.returncode == 1
+
+
+def test_a_query_is_logged_against_a_scope_on_the_roster(home: Path) -> None:
+    team(home)
+
+    ok(run(home, "query", "inc", "--scope", "stage", "--text", "kubectl get pods -n web", session=ALPHA))
+    unknown = run(home, "query", "inc", "--scope", "nope", "--text", "x", session=ALPHA)
+
+    [query] = ok(run(home, "state", "inc"))["queries"]
+    assert (query["scope"], query["target"], query["text"]) == ("prod", "stage", "kubectl get pods -n web")
+    assert unknown.returncode == 1
+
+
+def test_a_question_defaults_to_every_active_participant_and_stores_its_addressees(home: Path) -> None:
+    team(home)
+    ok(join(home, "fixer", "api", "/work/api", FORK))
+
+    asked = ok(run(home, "ask", "inc", "--text", "Who changed the route?", session=COORD))
+
+    assert asked["id"] == "Q1"
+    assert (asked["addressees"], asked["all"]) == (["prod", "stage"], True)
+    assert [e for e in events(home) if e["kind"] == "ask"][0]["addressees"] == ["prod", "stage"]
+    assert states(questions(home)["Q1"]) == {"prod": "pending", "stage": "pending"}
+
+
+def test_a_question_to_a_fixer_or_an_unknown_scope_is_refused(home: Path) -> None:
+    team(home)
+    ok(join(home, "fixer", "api", "/work/api", FORK))
+
+    fixer = run(home, "ask", "inc", "--text", "t", "--to", "api", session=COORD)
+    unknown = run(home, "ask", "inc", "--text", "t", "--to", "nope", session=COORD)
+    by_participant = run(home, "ask", "inc", "--text", "t", session=ALPHA)
+
+    assert fixer.returncode == 3 and "only participants" in fixer.stderr
+    assert unknown.returncode == 3
+    assert by_participant.returncode == 3
+
+
+def test_a_later_joiner_joins_only_the_questions_addressed_to_all(home: Path) -> None:
+    team(home)
+    ok(run(home, "ask", "inc", "--text", "to everyone", session=COORD))
+    ok(run(home, "ask", "inc", "--text", "to prod only", "--to", "prod", session=COORD))
+
+    late = ok(join(home, "participant", "late", "ctx-late", FORK))
+
+    assert [q["id"] for q in late["questions"]] == ["Q1"]
+    view = questions(home)
+    assert states(view["Q1"]) == {"prod": "pending", "stage": "pending", "late": "pending"}
+    assert states(view["Q2"]) == {"prod": "pending"}
+
+
+def test_a_later_joiner_is_not_added_to_a_settled_question(home: Path) -> None:
+    team(home)
+    ok(run(home, "ask", "inc", "--text", "to everyone", session=COORD))
+    ok(run(home, "settle", "inc", "Q1", session=COORD))
+
+    late = ok(join(home, "participant", "late", "ctx-late", FORK))
+
+    assert late["questions"] == []
+    assert "late" not in states(questions(home)["Q1"])
+
+
+def test_a_gap_is_labeled_left_or_gone_and_a_later_claim_clears_it(home: Path) -> None:
+    team(home)
+    ok(run(home, "ask", "inc", "--text", "to everyone", session=COORD))
+
+    ok(run(home, "gone", "inc", "--claim", "3", session=COORD))
+    ok(run(home, "end", session=ALPHA))
+    assert states(questions(home)["Q1"]) == {"prod": "left", "stage": "gone"}
+
+    ok(join(home, "participant", "prod", ARN, FORK, "--reclaim"))
+    assert states(questions(home)["Q1"]) == {"prod": "pending", "stage": "gone"}
+
+
+def test_an_answer_comes_only_from_an_addressee_to_an_open_question(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    ok(run(home, "ask", "inc", "--text", "to prod", "--to", "prod", session=COORD))
+    ok(run(home, "ask", "inc", "--text", "to everyone", session=COORD))
+
+    outsider = run(home, "answer", "inc", "Q1", "--text", "x", session=BETA)
+    given = ok(run(home, "answer", "inc", "Q1", "--text", "route unchanged", "--finding", "F1", session=ALPHA))
+    ok(run(home, "settle", "inc", "Q2", session=COORD))
+    late = run(home, "answer", "inc", "Q2", "--text", "x", session=BETA)
+    unknown = run(home, "answer", "inc", "Q9", "--text", "x", session=BETA)
+
+    assert outsider.returncode == 3 and given["findings"] == ["F1"]
+    assert late.returncode == 3 and "settled" in late.stderr
+    assert unknown.returncode == 1
+    assert states(questions(home)["Q1"]) == {"prod": "answered"}
+
+
+def test_a_question_ends_only_when_the_coordinator_settles_it(home: Path) -> None:
+    team(home)
+    ok(run(home, "ask", "inc", "--text", "to everyone", session=COORD))
+    ok(run(home, "answer", "inc", "Q1", "--text", "a", session=ALPHA))
+    ok(run(home, "answer", "inc", "Q1", "--text", "b", session=BETA))
+
+    assert questions(home)["Q1"]["settled"] is False
+
+    by_participant = run(home, "settle", "inc", "Q1", session=ALPHA)
+    first = ok(run(home, "settle", "inc", "Q1", session=COORD))
+    again = ok(run(home, "settle", "inc", "Q1", session=COORD))
+
+    assert by_participant.returncode == 3
+    assert "duplicate" not in first and again["duplicate"] is True
+    assert questions(home)["Q1"]["settled"] is True
+    assert [e["kind"] for e in events(home)].count("settle") == 1
+
+
+def test_questions_lists_each_open_question_with_who_has_not_answered(home: Path) -> None:
+    team(home)
+    ok(run(home, "ask", "inc", "--text", "first", session=COORD))
+    ok(run(home, "ask", "inc", "--text", "second", session=COORD))
+    ok(run(home, "answer", "inc", "Q1", "--text", "a", session=ALPHA))
+    ok(run(home, "settle", "inc", "Q2", session=COORD))
+    ok(run(home, "gone", "inc", "--claim", "3", session=COORD))
+
+    listed = ok(run(home, "questions", "inc"))["questions"]
+
+    assert [q["id"] for q in listed] == ["Q1"]
+    assert listed[0]["unanswered"] == ["stage"]
+    assert states(listed[0]) == {"prod": "answered", "stage": "gone"}
+
+
+def test_a_dispute_question_goes_to_the_disputed_findings_owner(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    add_finding(home, BETA, "--disputes", "F1")
+
+    asked = ok(run(home, "ask", "inc", "--text", "Does F2 hold?", "--about", "F2", session=COORD))
+
+    assert (asked["addressees"], asked["all"], asked["about"]) == (["prod"], False, "F2")
+
+
+def test_close_waits_on_every_handoff_acknowledgment_and_a_resumed_close_lists_only_the_rest(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    ok(run(home, "ask", "inc", "--text", "q", session=COORD))
+
+    first = ok(run(home, "handoff", "inc", "--item", "fix the route", "--kind", "guardian", "--to", "cas", "--finding", "F1", "--question", "Q1", session=COORD))
+    ok(run(home, "handoff", "inc", "--item", "revert the scale-up", "--kind", "mitigation", "--to", "prod user", session=COORD))
+    assert first["id"] == "H1"
+
+    refused = run(home, "close", "inc", session=COORD)
+    assert refused.returncode == 3 and "H1, H2" in refused.stderr
+
+    acked = ok(run(home, "ack", "inc", "H1", "--file", "/var/evidence/h1.json", session=COORD))
+    assert acked["file"] == "/var/evidence/h1.json"
+
+    resumed = run(home, "close", "inc", session=COORD)
+    assert resumed.returncode == 3 and "H2" in resumed.stderr and "H1" not in resumed.stderr
+
+    ok(run(home, "ack", "inc", "H2", "--to-user", session=COORD))
+    assert ok(run(home, "close", "inc", session=COORD))["closed"] is True
+    assert ok(run(home, "state", "inc"))["open"] is False
+
+
+def test_an_acknowledgment_in_a_scratchpad_counts_as_unanswered(home: Path) -> None:
+    team(home)
+    ok(run(home, "handoff", "inc", "--item", "x", "--kind", "guardian", "--to", "cas", session=COORD))
+
+    for path in (
+        "/private/tmp/claude-501/s/abc/scratchpad/e.json",
+        "/tmp/claude-1/e.json",
+        "relative/e.json",
+    ):
+        result = run(home, "ack", "inc", "H1", "--file", path, session=COORD)
+        assert result.returncode == 1, path
+
+    assert "scratchpad" in run(home, "ack", "inc", "H1", "--file", "/tmp/claude-1/e.json", session=COORD).stderr
+    assert run(home, "close", "inc", session=COORD).returncode == 3
+
+
+def test_a_repo_path_named_scratchpad_is_not_a_session_scratchpad(home: Path) -> None:
+    team(home)
+    ok(run(home, "handoff", "inc", "--item", "x", "--kind", "guardian", "--to", "cas", session=COORD))
+
+    acked = run(home, "ack", "inc", "H1", "--file", "/Users/x/work/docs/scratchpad/evidence.md", session=COORD)
+
+    assert acked.returncode == 0, acked.stderr
+    assert run(home, "close", "inc", session=COORD).returncode == 0
+
+
+def test_a_second_acknowledgment_is_a_no_op_that_returns_the_first(home: Path) -> None:
+    team(home)
+    ok(run(home, "handoff", "inc", "--item", "x", "--kind", "user", "--to", "the user", session=COORD))
+    first = ok(run(home, "ack", "inc", "H1", "--to-user", session=COORD))
+
+    again = ok(run(home, "ack", "inc", "H1", "--file", "/var/evidence/other.json", session=COORD))
+
+    assert again["duplicate"] is True and again["seq"] == first["seq"]
+    assert [e["kind"] for e in events(home)].count("ack") == 1
+
+
+def test_only_the_coordinator_hands_off_and_closes(home: Path) -> None:
+    team(home)
+
+    handoff = run(home, "handoff", "inc", "--item", "x", "--kind", "user", "--to", "u", session=ALPHA)
+    close = run(home, "close", "inc", session=ALPHA)
+
+    assert handoff.returncode == 3 and close.returncode == 3
+
+
+def test_close_deletes_nothing(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    before = {p: p.read_text() for p in state_dir(home).rglob("*") if p.is_file()}
+
+    ok(run(home, "close", "inc", session=COORD))
+
+    assert all(p.is_file() and p.read_text().startswith(text) for p, text in before.items())
+    assert (gen_dir(home) / "2.jsonl").read_text() == before[gen_dir(home) / "2.jsonl"]
+
+
+def test_times_are_stored_in_utc_and_shown_in_the_users_zone(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA)
+    env = dict(os.environ, HOME=str(home), TZ="America/Los_Angeles")
+
+    state = json.loads(subprocess.run([sys.executable, SCRIPT, "state", "inc"], capture_output=True, text=True, env=env).stdout)
+    rendered = subprocess.run([sys.executable, SCRIPT, "render", "inc"], capture_output=True, text=True, env=env).stdout
+
+    assert all(e["time"].endswith("+00:00") for e in events(home))
+    assert state["findings"][0]["time_shown"].endswith(("PST (-08:00)", "PDT (-07:00)"))
+    assert "PST (-08:00)" in rendered or "PDT (-07:00)" in rendered
+
+
+def test_shown_time_names_the_zone_and_the_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        assert coordination.shown_time("2026-12-21T18:30:00+00:00") == "2026-12-21 10:30 PST (-08:00)"
+        assert coordination.shown_time("2026-07-01T18:30:00+00:00") == "2026-07-01 11:30 PDT (-07:00)"
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+
+
+def test_render_prints_markdown_with_the_picture_a_report_needs(home: Path) -> None:
+    ok(run(home, "open", "inc", "--description", "Checkout latency", session=COORD))
+    ok(join(home, "participant", "prod", ARN, ALPHA))
+    ok(join(home, "participant", "stage", "ctx-stage", BETA))
+    add_finding(home, ALPHA, text="5xx at the edge")
+    add_finding(home, BETA, "--disputes", "F1", text="edge is healthy")
+    ok(run(home, "ask", "inc", "--text", "Who changed the route?", session=COORD))
+    ok(run(home, "gone", "inc", "--claim", "4", session=COORD))
+    ok(run(home, "handoff", "inc", "--item", "fix the route", "--kind", "guardian", "--to", "cas", session=COORD))
+
+    result = run(home, "render", "inc")
+
+    assert result.returncode == 0
+    text = result.stdout
+    assert text.startswith("# Effort inc\n")
+    for expected in (
+        "Checkout latency", "## Roster", "| prod | participant | inc_prod_participant | active |",
+        "### F1 from prod (high): open; disputed by F2", "5xx at the edge",
+        "### Q1: open", "- stage: a gap, gone", "- prod: pending",
+        "## Unchecked scopes", "- stage (participant): gone", "- H1 (guardian) to cas: fix the route. no acknowledgment yet.",
+    ):
+        assert expected in text, expected
+    assert not text.lstrip().startswith("{")
+
+
+def test_render_reads_an_earlier_generation(home: Path) -> None:
+    team(home)
+    add_finding(home, ALPHA, text="first effort")
+    ok(run(home, "close", "inc", session=COORD))
+    ok(run(home, "open", "inc", session=FORK))
+
+    first = run(home, "render", "inc", "--generation", "1").stdout
+    current = run(home, "render", "inc").stdout
+
+    assert "first effort" in first and "first effort" not in current
+    assert run(home, "render", "inc", "--generation", "9").returncode == 2
+
+
+def test_an_effort_name_that_differs_only_by_case_is_refused_everywhere(home: Path) -> None:
+    open_effort(home)
+
+    for argv in (["open", "Inc"], ["join", "Inc", "--role", "participant", "prod", ARN], ["state", "Inc"], ["render", "INC"]):
+        result = run(home, *argv, *(["--session-id", COORD] if argv[0] in ("open", "join") else []))
+        assert result.returncode == 3, argv
+        assert "differs only by case from the existing effort `inc`" in result.stderr
+
+    assert sorted(p.name for p in state_dir(home).iterdir() if not p.name.startswith("_")) == ["inc"]
+
+
+def test_creating_an_effort_takes_the_private_root_lock(home: Path) -> None:
+    open_effort(home)
+
+    assert oct((state_dir(home) / "_lock").stat().st_mode & 0o777) == "0o600"
+    assert oct(state_dir(home).stat().st_mode & 0o777) == "0o700"
+    assert ok(run(home, "state", "inc"))["open"] is True
+
+
+def test_two_creators_of_names_that_differ_by_case_admit_exactly_one(home: Path) -> None:
+    env = dict(os.environ, HOME=str(home))
+
+    procs = [
+        subprocess.Popen(
+            [sys.executable, SCRIPT, "open", name, "--session-id", f"s-{n}"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+        for n, name in enumerate(["inc", "Inc", "INC", "iNc"] * 2)
+    ]
+    codes = sorted(p.wait() for p in procs)
+    for p in procs:
+        p.stdout.close()
+        p.stderr.close()
+
+    assert codes.count(0) >= 1 and set(codes) <= {0, 3}
+    assert len([p for p in state_dir(home).iterdir() if not p.name.startswith("_")]) == 1
+
+
+def test_the_creator_writes_the_oldest_major_it_supports(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(coordination, "SUPPORTED_MAJORS", (1, 2))
+    target = home / "gen"
+    target.mkdir()
+
+    coordination.init_generation(target)
+
+    assert json.loads((target / "format.json").read_text()) == {"major": 1, "minor": 0}
+    assert coordination.check_format(target) == 1
+    (target / "format.json").write_text(json.dumps({"major": 3, "minor": 0}))
+    with pytest.raises(coordination.Unavailable, match="Update the plugin"):
+        coordination.check_format(target)
+    (target / "format.json").write_text(json.dumps({"major": 0, "minor": 0}))
+    with pytest.raises(coordination.Unavailable, match="no longer reads"):
+        coordination.check_format(target)
+
+
+def test_a_write_the_directory_refuses_exits_with_the_grant_hint(home: Path) -> None:
+    team(home)
+    path = gen_dir(home) / "2.jsonl"
+    path.chmod(0o400)
+    try:
+        result = run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=ALPHA)
+    finally:
+        path.chmod(0o600)
+
+    assert result.returncode == 4
+    assert "Grant" in result.stderr and "Traceback" not in result.stderr
+
+
+# -- fixtures written by the version before ------------------------------------------------------
+
+FIXTURES = Path(__file__).parent / "fixtures" / "coordination"
+
+
+def install_fixture(home: Path, name: str) -> None:
+    """Copy a stored tree into the state directory. Git keeps neither mode, so set them here."""
+    import shutil
+
+    shutil.copytree(FIXTURES / name / "coordination", state_dir(home))
+    for current, dirs, files in os.walk(state_dir(home)):
+        os.chmod(current, 0o700)
+        for file in files:
+            os.chmod(Path(current) / file, 0o600)
+
+
+V1_0_CORE_SESSIONS = {
+    "coordinator": "c0000000-0000-4000-8000-000000000001",
+    "stage": BETA,
+    "fixer": "d0000000-0000-4000-8000-000000000005",
+    "fork": FORK,
+}
+
+
+def test_the_stored_core_tree_derives_as_it_did_when_it_was_written(home: Path) -> None:
+    """The tree in fixtures/coordination/v1.0-core was written by the first core script.
+
+    The commit is "Add /coordinate, /participate, and /fixer, with their hooks". The sequence, with
+    fixed session IDs, was: open inc, join participant prod, join participant stage, join fixer api,
+    gone for claim 3, end for prod, a reclaim of prod from a fork, then open done and close it.
+    Later versions must read it as written, and must not need it rewritten.
+    """
+    install_fixture(home, "v1.0-core")
+
+    state = ok(run(home, "state", "inc"))
+
+    assert (state["format"], state["open"], state["generation"]) == (1, True, 1)
+    assert state["coordinator"]["claim"] == 1
+    assert {r["scope_name"]: (r["role"], r["status"], r["claim"]) for r in state["roster"]} == {
+        "prod": ("participant", "active", 7),
+        "stage": ("participant", "gone", 3),
+        "api": ("fixer", "active", 4),
+    }
+    assert (state["findings"], state["questions"], state["handoffs"], state["description"]) == ([], [], [], "")
+    assert state["warnings"] == []
+    assert ok(run(home, "state", "done"))["open"] is False
+
+
+def test_a_new_version_works_in_the_stored_core_tree(home: Path) -> None:
+    install_fixture(home, "v1.0-core")
+
+    joined = ok(join(home, "participant", "dev", "ctx-dev", ALPHA))
+    added = ok(run(home, "finding", "inc", "--text", "t", "--confidence", "low", "--evidence", "e", session=FORK))
+    asked = ok(run(home, "ask", "inc", "--text", "q", session=V1_0_CORE_SESSIONS["coordinator"]))
+    ended = ok(run(home, "end", session=FORK))
+
+    assert joined["claim"] == 8
+    assert added["id"] == "F1"
+    assert asked["addressees"] == ["prod", "dev"] and asked["all"] is True
+    assert ended["left"] is True
+    assert roster(home)["prod"]["status"] == "left"
+    assert ok(run(home, "close", "inc", session=V1_0_CORE_SESSIONS["coordinator"]))["closed"] is True
+    assert ok(run(home, "open", "done", session=ALPHA))["generation"] == 2
+
+
+def test_nothing_but_a_leave_is_written_once_the_effort_is_closed(home: Path) -> None:
+    """A write that read the effort as open before a close took the lock must not land after it."""
+    team(home)
+    path = gen_dir(home)
+    coordination.append(path, 1, "close", COORD)
+
+    with pytest.raises(coordination.NotOpen):
+        coordination.append(path, 2, "finding", ALPHA, text="t", evidence="e", confidence="low")
+    with pytest.raises(coordination.NotOpen):
+        coordination.append(path, 1, "handoff", COORD, item="x", item_kind="user", destination="u")
+    with pytest.raises(coordination.NotOpen):
+        coordination.append(path, 1, "close", COORD)
+    coordination.append(path, 2, "leave", ALPHA)
+
+    assert [e["kind"] for e in events(home)] == ["claim", "claim", "claim", "close", "leave"]
+
+
+def test_render_leaves_a_blank_line_before_every_heading(home: Path) -> None:
+    open_effort(home)
+
+    text = run(home, "render", "inc").stdout
+
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if line.startswith("## "):
+            assert lines[index - 1] == "", f"no blank line before {line!r}"
+    assert "No questions.\n\n## Unchecked scopes" in text
+
+
+def test_a_crashed_claim_file_is_reported_once_by_the_next_claim_and_then_reads_clean(home: Path) -> None:
+    open_effort(home)
+    (gen_dir(home) / "2.jsonl").write_text('{"seq": 2, "kind": "cla')
+
+    assert ok(run(home, "state", "inc"))["warnings"] == ["2.jsonl: no readable claim event"]
+
+    joined = ok(join(home, "participant", "p", "/x", BETA))
+
+    assert joined["repaired"] == ["2.jsonl: a claim file from a crash with no readable event, benign"]
+    assert ok(run(home, "state", "inc"))["warnings"] == []
+    assert ok(run(home, "state", "inc"))["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["state"], ["render"], ["row", "prod"], ["questions"], ["finding", "--text", "t", "--confidence", "low", "--evidence", "e"],
+        ["ask", "--text", "t"], ["close"], ["gone", "--claim", "1"], ["join", "--role", "participant", "prod", ARN],
+        ["open"],
+    ],
+    ids=lambda argv: argv[0],
+)
+def test_every_command_refuses_a_name_that_differs_only_by_case_with_one_status(home: Path, argv: list[str]) -> None:
+    open_effort(home)
+
+    result = run(home, argv[0], "Inc", *argv[1:], session=COORD) if argv[0] not in ("state", "render", "row", "questions") else run(home, argv[0], "Inc", *argv[1:])
+
+    assert result.returncode == 3, result.stderr
+    assert "differs only by case from the existing effort `inc`" in result.stderr

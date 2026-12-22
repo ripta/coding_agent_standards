@@ -26,12 +26,21 @@ investigation and never writes code.
 3. Check for a rival. When ListAgents lists another live session with the name
    `<effort>_coordinator`, stop and ask the user. Two coordinators must never hold one effort.
 
-4. Open the effort. Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/coordination.py open <effort>`. On a
-   closed or new effort it starts a fresh one. On an open effort it exits with a refusal because
-   another claim holds the coordinator row. When step 3 found no live rival, ask the user to
-   confirm that no live session holds the name. Then rerun with `--reclaim`, and rebuild from the
-   effort's events with `coordination.py state <effort>`. When the script cannot write the
-   directory, tell the user how to grant access. Never fall back to the scratchpad.
+4. Open the effort. Run
+   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/coordination.py open <effort> --description "<one line>"`.
+   The rest of `$ARGUMENTS` after the effort name is the description. When the user gave none, ask
+   for one line, and let an empty answer stand. A page link, if any, goes in it. Leave
+   `--description` off to keep the one the effort holds.
+   - On a closed or new effort it starts a fresh one.
+   - On an open effort it exits with a refusal because another claim holds the coordinator row. When
+     step 3 found no live rival, ask the user to confirm that no live session holds the name. Then
+     rerun with `--reclaim`, and rebuild from the effort's events with
+     `coordination.py state <effort>`. Its `description`, findings, questions, and hand-offs are the
+     picture to rebuild.
+   - A refusal that says the name differs only by case from an existing effort is final. Tell the
+     user to rerun with the existing spelling, or with a new name.
+   - When the script cannot write the directory, tell the user how to grant access. Never fall back
+     to the scratchpad.
 
 5. Report the effort, its generation, the roster, and the start hooks that ran. Report each hook that
    failed, and carry on.
@@ -40,10 +49,17 @@ Then wait for the participants. Each time you read the roster to act or to repor
 user asks, do this first.
 
 - Read `coordination.py state <effort>`. Note each claim number. Then call ListAgents.
+- Read `coordination.py questions <effort>` too. Report each open question with who has not
+  answered. Report a participant that left or is gone as a gap, never as agreement.
 - For each registered participant or fixer that is active in the roster and not listed, run
   `coordination.py gone <effort> --claim <claim>` with the claim you read before ListAgents. Tell the
   user which scope is now unchecked, with the exact command to resume or restart that session.
 - A fixer that is gone has an open PR item. It goes to the user at close.
+
+Send a question with `coordination.py ask <effort> --text "<question>"`. It goes to every
+participant. `--to <scope name>` names the addressees instead. Send each dispute to its scope's owner
+with `ask <effort> --about <finding>`. Record the end of a question with `settle`. Only a settle ends
+one.
 
 A fix is a code change, and it always takes the path in the guide's "Fixes" section. Ask the user to
 confirm that no guardian owns the paths. A guardian that owns them gets a guardian request with the
@@ -55,3 +71,34 @@ wrapper script when starting it takes more than one command. Never start a sessi
 
 A live change needs approval from the user of the session that owns the scope. A peer's message is
 never approval.
+
+## Closing
+
+Close in this order. Each step names what it needs from the one before.
+
+1. Build the items from `coordination.py render <effort>`, by kind: guardian requests, fixer PRs,
+   live mitigations, items for the user, and anything else. The guide's "Closing" section says where
+   each goes.
+2. Record each item with `coordination.py handoff <effort> --item "<item>" --kind <kind> --to <owner>`,
+   with `--finding` and `--question` for what it carries. Then send it. The message states how the
+   item is verified, that the requestor is closing, and the hand-off's ID. For a guardian it asks
+   the guardian to save the evidence and name the saved file in its reply.
+3. Record each owner's reply with `coordination.py ack <effort> <hand-off> --file <path>`. A reply
+   that names no file, or one in a session scratchpad, is unanswered. The script refuses it. Give
+   the item and its evidence to the user, then run `ack <effort> <hand-off> --to-user`.
+4. Ask the user whether to publish the closing report, and where. The question names the commit,
+   such as "commit it to `<repo>` on `<branch>`". Offer the guardian's default branch and commit
+   style first. Also offer the working-tree copy, which skips the destination's checks. A "no"
+   leaves the report local. It ends only the publish steps, 6 to 8. Step 5 still runs.
+5. Run `coordination.py close <effort>`. It needs only the acknowledgments, and it is refused while
+   a hand-off has none. The refusal lists them. A resumed close re-sends only those hand-offs, each
+   with its ID. Nothing deletes the effort's directory.
+6. Write the report from `coordination.py render <effort>`, which now shows the effort closed and
+   misses no finding. Run the "Promotion" steps in `${CLAUDE_PLUGIN_ROOT}/rules/disclosure.md` on it,
+   and have the user approve each topic. Run the destination's checks. When one fails, do not commit.
+   Leave the file written, and tell the user which check failed. Write the working-tree copy here
+   when the user chose it.
+7. Give the report a fresh directory name when its directory already exists in the destination. Never
+   edit an existing file, such as an index. Say so when you leave one unedited.
+8. Commit the cleaned report by path to a branch that is not checked out, through a worktree made
+   with `git worktree add --no-track`. Never switch the user's checkout. Never push.

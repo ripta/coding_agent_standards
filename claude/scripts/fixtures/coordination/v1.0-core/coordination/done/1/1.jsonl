@@ -1,0 +1,2 @@
+{"kind": "claim", "role": "coordinator", "seq": 1, "session_id": "e0000000-0000-4000-8000-000000000006", "session_name": "done_coordinator", "time": "2026-12-22T02:03:37+00:00"}
+{"kind": "close", "seq": 2, "session_id": "e0000000-0000-4000-8000-000000000006", "time": "2026-12-22T02:03:37+00:00"}

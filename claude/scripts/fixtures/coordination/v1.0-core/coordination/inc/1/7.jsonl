@@ -1,0 +1,1 @@
+{"kind": "claim", "raw_scope": "arn:aws:iam::123456789012:role/prod-ops", "role": "participant", "scope_name": "prod", "seq": 7, "session_id": "f0000000-0000-4000-8000-000000000004", "session_name": "inc_prod_participant", "time": "2026-12-22T02:03:37+00:00"}
