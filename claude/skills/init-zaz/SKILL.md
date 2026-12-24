@@ -66,6 +66,14 @@ Be specific:
 For monorepo groups, scope patterns to the service subdirectory:
 `services/api/**/*.go` not `**/*.go`.
 
+zaz v2026.7.1 and older test each glob against the absolute path of the
+changed file. There, a pattern or ignore matches only when it starts with
+`**/`, and `zaz check` does not warn about one that cannot match.
+
+Such a version needs the prefix on every entry: `**/src/**/*.ts`, `**/go.mod`,
+`**/dist/**`. The prefixed form also works on newer versions. `zaz --version`
+prints the installed version. The examples show the unprefixed form.
+
 ### 5. Write the file
 
 Emit the config as TOML. Add a one-line comment at the top describing the
