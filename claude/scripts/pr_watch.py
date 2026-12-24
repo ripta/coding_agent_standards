@@ -997,7 +997,24 @@ def gcloud_status() -> str:
         return "missing"
     if result.returncode != 0:
         return "error: " + (result.stderr.strip().splitlines() or ["unknown"])[-1]
-    return "ok" if result.stdout.strip() else "unauthenticated"
+    if not result.stdout.strip():
+        return "unauthenticated"
+
+    # A listed account says nothing about its credentials. gcloud lists an account whose refresh token has
+    # expired, and other commands answer from a cached access token until that expires too. Only a forced
+    # refresh shows whether the credentials will last the run.
+    #
+    # The format keeps the access token out of the output. Without a terminal on stdin, a reauthentication
+    # prompt fails instead of waiting.
+    refresh = subprocess.run(["gcloud", "config", "config-helper", "--force-auth-refresh",
+                              "--format=value(credential.token_expiry)"],
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if refresh.returncode == 0:
+        return "ok"
+
+    lines = refresh.stderr.strip().splitlines() or ["unknown"]
+    errors = [line for line in lines if line.startswith("ERROR:")]
+    return "error: " + re.sub(r"^ERROR: (\(gcloud[\w.-]*\) )?", "", (errors or lines[-1:])[0])
 
 
 def git_change(cwd: Path, *args: str) -> str | None:

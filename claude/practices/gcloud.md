@@ -35,3 +35,7 @@ These are verified `gcloud` behaviors. Each one costs a round trip when you assu
 - `gcloud` reads `~/.config/gcloud`. When the sandbox denies that path, gcloud fails with a Python traceback about
   `active_config` instead of a clean error. Run it through `cg_run`, or outside the sandbox.
 - A missing login shows as an auth error. The user runs `! gcloud auth login`.
+- `gcloud auth list` does not check credentials. It lists an account whose refresh token has expired. Other commands
+  answer from a cached access token until it expires, so one that works now can fail within the hour. To check a
+  login, force a refresh: `gcloud config config-helper --force-auth-refresh --format='value(credential.token_expiry)'`.
+  The format keeps the access token out of the output.

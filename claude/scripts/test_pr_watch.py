@@ -691,6 +691,47 @@ def test_ci_other_bases_takes_the_cloud_build_verdict(tmp_path):
     assert pr_watch.ci_other_bases(tmp_path, systems, unreadable)["reason"] == "gcloud is unauthenticated"
 
 
+def _fake_gcloud(monkeypatch, tmp_path, refresh):
+    """Put a gcloud on PATH that lists one account, and whose forced refresh runs the `refresh` shell lines."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "gcloud"
+    script.write_text(f"""#!/bin/sh
+case "$1 $2" in
+  "auth list") echo dev@example.com ;;
+  "config config-helper")
+    case "$*" in
+      *--force-auth-refresh*) ;;
+      *) echo 2026-01-01T00:00:00Z; exit 0 ;;
+    esac
+    {refresh}
+    ;;
+  *) echo "unexpected gcloud call: $*" >&2; exit 64 ;;
+esac
+""")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+
+
+def test_gcloud_status_is_not_ok_when_the_listed_account_cannot_refresh(monkeypatch, tmp_path):
+    """A listed account proves nothing about its credentials. gcloud lists an account whose refresh token
+    has expired, and it answers from a cached access token unless the refresh is forced.
+
+    This cannot prove that a real gcloud fails the same way. It pins the calls and how a failure reads.
+    """
+    _fake_gcloud(monkeypatch, tmp_path, """
+    echo "ERROR: (gcloud.config.config-helper) There was a problem refreshing your current auth tokens: reauth" >&2
+    echo "Please run:" >&2
+    echo "  $ gcloud auth login" >&2
+    exit 1""")
+    assert pr_watch.gcloud_status() == "error: There was a problem refreshing your current auth tokens: reauth"
+
+
+def test_gcloud_status_is_ok_when_the_forced_refresh_works(monkeypatch, tmp_path):
+    _fake_gcloud(monkeypatch, tmp_path, "echo 2026-01-01T00:00:00Z")
+    assert pr_watch.gcloud_status() == "ok"
+
+
 REPO_SLUG = "example-owner/example-repo"
 
 
