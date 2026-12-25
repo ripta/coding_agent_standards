@@ -12,7 +12,10 @@ The test failed the same way four times in a row, alone and in the full suite. I
 of HEAD, so no uncommitted change caused it.
 
 `codex --version` did not return within 20 seconds on the same machine, twice. It printed nothing. The CLI was
-`/opt/homebrew/bin/codex`. Why it hung is not known.
+`/opt/homebrew/bin/codex`.
+
+The CLI was waiting on a macOS quarantine prompt. The prompt shows only in the desktop UI, so a terminal session saw a
+silent hang. Once the user answered it, `codex --version` returned at once and `make ci` passed.
 
 ## Cause
 
@@ -30,7 +33,8 @@ Expected: the test passes, or is skipped because the CLI cannot be used. Actual:
 
 ## Fix
 
-Find out first why the CLI hangs. That may be a fault of the machine and not of this repo.
+The hang was the machine's, not this repo's. The test still gave no hint of that. It reported a timeout, with nothing
+to say the CLI never answered.
 
 Design call for the test: what it does when the CLI is installed but does not answer.
 
