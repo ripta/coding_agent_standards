@@ -33,7 +33,8 @@ A fix follows the usual rules:
 - Land the fix as its own commit on the same branch. Fold it into the work's commit only when the two cannot be
   separated. Commit only where `git-workflow.md` allows. Where it does not, keep the fix in separate files or hunks, and
   name them in your report.
-- A fixed bug gets no bug file. The fix commit's body says what the bug was and how it showed.
+- A fixed bug gets no bug file. The fix commit's body opens with the fix, then says in one sentence what the
+  bug was and how it showed.
 - A partial fix gets a bug file for the part that stays open. The file says what the fix already covers.
 
 ## File It

@@ -207,8 +207,8 @@ that file means that directory, since a subagent reads the file raw.
      file is in the same repo as the code, commit the fix, its test, the bug file, and the index together. When the
      bugs are in a specs repo, commit the fix and its test in the code repo, then the bug file and the index in the
      specs repo. A fix inside a submodule commits in the submodule first. The code repo's pointer bump is then a commit
-     of its own. The fix commit's body says what the bug was and how it showed, per
-     `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
+     of its own. The fix commit's body opens with the fix, then says in one sentence what the bug was and how it
+     showed, per `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
 
      Run no more tests after the commit. The sweep has no end-of-sweep run.
 
