@@ -27,7 +27,8 @@ project-specific deviation when one exists (see Step 1).
 2. Check the current project for deviations from the standard. Look in the project's `CLAUDE.md`, `AGENTS.md`, `README`,
    and any local proposals doc, and inspect an existing proposal in the proposals directory if one exists. A real
    example beats the template. Match the headings, numbering, and prose style the project actually uses. If a project
-   convention conflicts with the canonical format, follow the project.
+   convention conflicts with the canonical format, follow the project. Titles are the exception. Existing sentence
+   titles are not a convention to match. Only a title rule the project wrote down overrides the standard's.
 
 ### Step 2: Get the Description
 
@@ -90,7 +91,7 @@ the gaps exceed what fits, ask the ones that most shape the design and record th
 
 This is the one approval gate. Before writing the file, present a brief outline and confirm with AskUserQuestion:
 
-- The proposed ID (`PREFIX-NNN`) and title
+- The proposed ID (`PREFIX-NNN`) and title. The title follows the title rule in the standard's "Rules" section
 - One-line summary
 - The settled vs. open design decisions you plan to record
 - Any dependencies or cross-proposal impacts
@@ -168,7 +169,7 @@ Summarize:
 
 - Create exactly one proposal per invocation, in `draft` status.
 - Follow the format and rules in `${CLAUDE_SKILL_DIR}/../../project-management/proposals.md` exactly, unless the project
-  defines its own deviation. Then follow the project.
+  defines its own deviation. Then follow the project. For titles, only a written title rule is such a deviation.
 - Never invent decisions to fill gaps; unresolved questions go in Design Decisions (Open) with candidate options.
 - Detect before asking, then ask once. Directory, prefix, index, and design gaps share a single AskUserQuestion call in
   Step 4. The outline in Step 5 is the only later checkpoint, and it carries the choice to critique the draft.

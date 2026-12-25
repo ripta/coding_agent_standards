@@ -97,6 +97,9 @@ For each question in the round:
    itself wrote never outranks that pattern. The option that follows the
    convention is the default. A departure needs a traced correctness or
    robustness reason, and your reason line names the convention it breaks.
+   A standard may say a pattern is not a convention. "Titles" in
+   `${CLAUDE_PLUGIN_ROOT}/project-management/design.md` does, for ADR and
+   proposal titles written as sentences.
 4. **Attack the options you rank first and second.** A missing option you rank
    that high gets the same attack. Look for:
    - Correctness and security failures: data loss or corruption, unsafe

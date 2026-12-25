@@ -71,6 +71,23 @@ Leave out an empty Carve-outs or Amendments section. A new ADR has no Amendments
 A principle states the invariant or constraint first, then its reason. It never names the mechanism that meets it. See
 "Architecture" below. Rationale that spans several principles goes in Context.
 
+## Titles
+
+A title is for clarity. It names the subject the ADR governs. A reader scanning the index uses it to pick the ADR to
+open, and a reader who sees it cited can tell what it is about.
+
+- Write a short noun phrase of about two to five words, such as "Outbound Event Ordering" or "Failure Isolation"
+- Never write the principle as the title. "An Event Is Published Only After Its Change Commits" is a sentence, and it
+  belongs in P1. An ADR can hold several principles, and one sentence cannot name them all
+- A title has no subject with a verb. Words such as "is", "are", "never", "must", "owns", and "stays" mark a sentence
+- Dropping the verb does not fix it. "Events Published Only After Commit" still states the principle. A title fits the
+  blank in "this ADR governs ___"
+- Leave trailing qualifiers out. "Within Explicit Scope" and "Across Every Service" belong in Context or in a principle
+- The file name is the title in kebab-case
+- Sentence titles a project already has are not a convention, however many there are. Do not match them. This overrides
+  `rules/decision-making.md` "Conventions" for titles. Only a title rule the project wrote down overrides this one
+- Renaming an existing ADR is the user's call. Offer it, and leave the old titles alone until the user answers
+
 ## Rules
 
 - An accepted ADR is edited in place, including to strike parts of it. It is superseded only when a different decision
@@ -78,7 +95,7 @@ A principle states the invariant or constraint first, then its reason. It never 
 - Principle and carve-out handles (`P1`, `C1`) are permanent and never reused. A struck one keeps its handle
 - Sequential numbering with 2-digit zero-padding: `ADR-01`, `ADR-02`, etc. A project that already uses another width,
   such as `ADR-0001`, keeps it. Match the padding of existing ADR files
-- File naming: `ADR-NN-short-description.md` (kebab-case)
+- File naming: `ADR-NN-short-description.md` (kebab-case). The description is the title. See "Titles"
 - Numbers are permanent and never reused
 - Old ADRs stay in the repo marked as superseded, deprecated, or retracted, not deleted
 

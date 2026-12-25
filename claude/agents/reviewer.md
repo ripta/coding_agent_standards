@@ -216,7 +216,8 @@ Comment-craft findings are clear-cut; the caller fixes them directly.
 
 The ADR standard lives in `${CLAUDE_PLUGIN_ROOT}/project-management/design.md`.
 Read its "Principles, Not Implementation", "Lifecycle", "What Earns an ADR",
-"ADR Document Format", "Carve-outs", and "Changing an Accepted ADR" sections.
+"ADR Document Format", "Titles", "Carve-outs", and "Changing an Accepted ADR"
+sections.
 Check every ADR file the change adds or edits:
 
 - **A new ADR must pass all three tests.** It is architecture: it cuts across
@@ -233,6 +234,9 @@ Check every ADR file the change adds or edits:
   being measured or designed. It is new: no existing principle states it, and
   no ADR leaves the case out on purpose. See "Existing ADRs". Name the test
   it fails.
+- **A new ADR's title names its subject.** It is a short noun phrase, per
+  "Titles". A title written as a sentence, or one that states the principle,
+  is a finding, even when the project's older ADRs are titled that way.
 - **A new ADR is proposed.** Its status is `proposed` unless the user
   accepted it. An agent that wrote it `accepted` is a finding.
 - **An accepted ADR changes by amendment.** Read its status at the base of

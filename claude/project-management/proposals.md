@@ -108,7 +108,15 @@ outcome, per design.md "Recording ADR Candidates".
   chosen.
 - Numbers are permanent and never reused
 - One proposal per file
-- File naming: `<PREFIX>-NNN-short-description.md` (kebab-case), where `<PREFIX>` is the project-specific token
+- File naming: `<PREFIX>-NNN-short-description.md` (kebab-case), where `<PREFIX>` is the project-specific token. The
+  description is the title
+- The title is for clarity. It names the feature or the change in about two to six words, as a noun phrase or a short
+  imperative, such as "Export Presets" or "Shard the CI Tests". Never write it as a sentence that states a behavior or
+  an outcome, such as "The Export Never Blocks the Main Thread". That statement belongs in the Summary
+- An imperative title names the work to do. One that names a property to hold, such as "Never Block the Main Thread",
+  is the same sentence without its subject
+- Sentence titles a project already has are not a convention to match. `design.md` "Titles" says the same for ADRs, and
+  says who renames an old title
 - Milestones are plain ordinals counting from 1, and never carry the proposal number as a prefix. Refer to one as
   `PROJ-004 milestone 5`, or `PROJ-004 M5` for short. See `tracking.md` "Referring to Milestones"
 - A milestone's number is permanent once any queue row names it. Until then it may be renumbered

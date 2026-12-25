@@ -61,7 +61,8 @@ proposal.
 This is the one approval gate. Present the user with a summary before writing anything:
 
 - Number of proposals you plan to create
-- Proposed title for each
+- Proposed title for each. Read "Rules" in `${CLAUDE_SKILL_DIR}/../../project-management/proposals.md` first, and follow
+  its title rule
 - One-line description of each
 - Which research documents map to each proposal
 
@@ -72,8 +73,8 @@ Ask the user to confirm or adjust the split using AskUserQuestion. Do not procee
 Write to the directory, prefix, and starting number settled in Steps 1 and 2. Do not re-ask for any of them here.
 
 Read `${CLAUDE_SKILL_DIR}/../../project-management/proposals.md` and write each proposal following its "Proposal
-Document Format" section. That file is the only source for the format; this skill does not carry its own copy. If it
-cannot be read, stop and tell the user this skill is installed without its standards.
+Document Format" and "Rules" sections. That file is the only source for the format; this skill does not carry its own
+copy. If it cannot be read, stop and tell the user this skill is installed without its standards.
 
 Rules for drafting:
 

@@ -532,8 +532,8 @@ A candidate already in the log that now fails another test is `Declined`, with t
 none is asked about. A candidate that was noted and dropped leaves no entry unless it was already in the log.
 
 For each decision the user picks, read `${CLAUDE_SKILL_DIR}/../../project-management/design.md` and create an ADR
-following its "ADR Document Format" section. That file is the only source for the format; this skill does not carry its
-own copy. If it cannot be read, stop and tell the user this skill is installed without its standards.
+following its "ADR Document Format" and "Titles" sections. That file is the only source for the format; this skill does
+not carry its own copy. If it cannot be read, stop and tell the user this skill is installed without its standards.
 
 Determine the ADR number by scanning existing ADR files for the next sequential number. Match the zero-padding of the
 existing files (e.g. `ADR-01` vs `ADR-0001`). Use 2-digit padding only when no ADR exists yet. Place the ADR alongside
