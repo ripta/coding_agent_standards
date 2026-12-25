@@ -34,3 +34,4 @@ oldest open one.
 | [20261221-memory-sweep-log-omits-expired-and-promoted](20261221-memory-sweep-log-omits-expired-and-promoted.md) | open | The sweep log never records which memories a sweep expired or promoted |
 | [20261222-built-commands-keep-claude-only-wording](20261222-built-commands-keep-claude-only-wording.md) | open | The built `work-on` and `work-queue` keep Claude-only wording, and Codex `work-on` names an unbuilt command |
 | [20261222-codex-copied-docs-name-unshipped-files](20261222-codex-copied-docs-name-unshipped-files.md) | open | Docs the Codex bundle copies raw name files the bundle does not ship |
+| [20261224-codex-runtime-test-fails-when-codex-hangs](20261224-codex-runtime-test-fails-when-codex-hangs.md) | open | The Codex runtime-discovery test fails with a timeout when the installed `codex` CLI hangs |
