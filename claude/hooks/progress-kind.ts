@@ -6,18 +6,20 @@ import type { Band } from './progress-band'
 // A file the core read for a kind. `text` is null when the read failed.
 export type FileRead = { path: string; text: string | null }
 
-// One kind of run that draws a progress band, such as a /work-queue run. progress.tsx lists every
+// One kind of run that draws a progress band, such as a /work-queue run or a session's task list. progress.tsx lists every
 // kind and hooks the session's events once for all of them.
 //
 // A kind is pure: it turns a status call into its state, and its state into a band and a pane. The
 // core holds every kind's state and does all the work through `$`. The engine's validator lets `$`
 // reach only a function it can name, so it cannot follow `$` into a kind picked from a list.
 export type RunKind<S> = {
-  // The skill or command that runs it, without the slash. It keys the state, and labels the band
-  // and the denials.
+  // The skill or command that runs it, without the slash, or `tasks`. It keys the state, and labels
+  // the band.
   name: RunName
+  // What messages to the person call it, such as "/work-queue run".
+  subject: string
   // The status tool the coordinator calls. Only the main session may call it, and it never prompts,
-  // since approving the run authorized it.
+  // since it changes nothing but this display.
   tool: string
   toolDescription: string
   inputSchema: Record<string, unknown>
@@ -37,6 +39,13 @@ export type RunKind<S> = {
   isRunning: (s: S) => boolean
   band: (s: S, worker?: Worker) => Band
   drawPane: (s: S, ui: Pick<ElementTable, 'Box' | 'Text'>) => RenderElement
+
+  // Whether nothing is left to do or to show. The person's next prompt then clears the state. A kind
+  // without it keeps its band until the person clears it.
+  isSettled?: (s: S) => boolean
+  // Hide this band while another kind's run is going and has reported since this one did. A run that
+  // was cut short stops reporting, so it cannot hide the band for good.
+  yieldsToRuns?: boolean
 
   // After every other tool call, the file to read again, and the state it gives. `follow` answers
   // undefined when the state stands as it is.

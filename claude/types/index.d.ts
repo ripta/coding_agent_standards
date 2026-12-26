@@ -120,11 +120,31 @@ export type Sweep = {
   updatedAt: number
 }
 
+export type TaskStatus = 'pending' | 'in-progress' | 'done' | 'blocked' | 'dropped'
+
+// One of the separate changes the person asked a session for, outside any /work-queue run.
+export type Task = {
+  id: string
+  title?: string
+  status: TaskStatus
+  // The commit subject.
+  commit?: string
+  note?: string
+}
+
+export type TaskList = {
+  tasks: Task[]
+  // The step is free text, since these tasks follow no fixed workflow.
+  current?: { task?: string; step: string }
+  updatedAt: number
+}
+
 // Each run kind's last report, keyed by the kind's name. A kind with no report has no key.
 export type Runs = {
   'work-queue'?: Run
   'land-branch'?: Landing
   'bug-sweep'?: Sweep
+  tasks?: TaskList
 }
 
 export type RunName = keyof Runs

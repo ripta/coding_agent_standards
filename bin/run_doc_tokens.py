@@ -35,5 +35,5 @@ PATTERNS = (
     r"agent_liveness\.py",
     r"Skill tool",
     r"\bstatus tool\b",
-    r"\b(?:work_queue|bug_sweep|land_branch)_status\b",
+    r"\b(?:work_queue|bug_sweep|land_branch|task)_status\b",
 )

@@ -13,7 +13,7 @@ coding_agent_standards/
 │   ├── .claude-plugin/      Plugin manifest
 │   ├── agents/              Subagent definitions
 │   ├── commands/            Slash commands
-│   ├── hooks/               hooks.json, the guard scripts it wires up, and the work-queue progress mod
+│   ├── hooks/               hooks.json, the guard scripts it wires up, and the progress mod
 │   ├── knowledge/           LLM wiki standard and the templates a wiki copies
 │   ├── languages/           Language-specific standards
 │   ├── personas/            Lens files the persona agent composes into a hat
@@ -102,8 +102,9 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   it keeps the plugin link that profiles import through, and names any passed revisit hook. The `block-broad-find`,
   `block-rm-rf`, `block-gcloud-project-number`, `block-redirection`, and `cg-check` guard scripts ship alongside it,
   plus opt-in hooks for project-management references, golden files, and the Zig cache; see `claude/hooks/README.md` for
-  which are wired by default. `hooks.json` also loads `progress.tsx`, a mod that shows a `work-queue`, `land-branch`,
-  or `bug-sweep` run's progress above the prompt, and in a `/queue`, `/landing`, or `/sweep` pane
+  which are wired by default. `hooks.json` also loads `progress.tsx`, a mod that shows progress above the prompt. It
+  covers a `work-queue`, `land-branch`, or `bug-sweep` run, and any session working through several separate changes.
+  The `/queue`, `/landing`, `/sweep`, and `/progress` panes show the detail
 - **Settings** (`settings/`) -- permission whitelist templates to copy into a project's `.claude/settings.local.json`,
   one per language ecosystem
 - **Scripts** (`scripts/`) -- standalone scripts not tied to a hook. The statusline records each usage quota it
@@ -386,8 +387,9 @@ and installed copies catch up via `/plugin marketplace update`.
 ### Installing Mods
 
 `mods/` holds mods: plugins built from TypeScript function hooks that can draw UI inside Claude Code. Each is its own
-plugin in the same marketplace, so none of them ride along with `coding-standards`. The exception is the work-queue
-progress mod, which serves `/work-queue` and so ships inside `coding-standards`. Install a `mods/` plugin by name:
+plugin in the same marketplace, so none of them ride along with `coding-standards`. The exception is the progress
+mod, which serves `/work-queue` and the task-progress rule, and so ships inside `coding-standards`. Install a
+`mods/` plugin by name:
 
 ```text
 /plugin install gopher-spinner@coding-standards

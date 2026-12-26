@@ -8,6 +8,7 @@ import { drawBand } from './progress-band'
 import type { Band } from './progress-band'
 import { anyKind } from './progress-kind'
 import type { FileRead, RunKind } from './progress-kind'
+import { taskProgress } from './task-progress'
 import { workQueue } from './work-queue-progress'
 
 // Each file names the atoms it reads. The engine's validator reads an atom only where it is made.
@@ -16,7 +17,12 @@ const workers = atom({ plugin: 'coding-standards', key: 'workers' } as const, []
 
 // Every kind of run that draws a band, in the order the bands stack. When several runs are going,
 // the subagent line goes to the first.
-export const KINDS: readonly RunKind<unknown>[] = [anyKind(workQueue), anyKind(landBranch), anyKind(bugSweep)]
+export const KINDS: readonly RunKind<unknown>[] = [
+  anyKind(workQueue), anyKind(landBranch), anyKind(bugSweep), anyKind(taskProgress),
+]
+
+// The prompts that come from the person, not from a notification, a timer, or another session.
+const FROM_PERSON: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk'])
 
 // The pane lists this many recent subagents.
 const WORKER_HISTORY = 8
@@ -29,15 +35,29 @@ function stateOf(all: Runs, k: RunKind<unknown>): unknown {
   return all[k.name]
 }
 
+function updatedAt(s: unknown): number {
+  return (s as { updatedAt: number }).updatedAt
+}
+
+function isShown(all: Runs, k: RunKind<unknown>): boolean {
+  const s = stateOf(all, k)
+  if (s === undefined) return false
+  if (!k.yieldsToRuns) return true
+  return !KINDS.some(other => {
+    const o = stateOf(all, other)
+    return other !== k && o !== undefined && other.isRunning(o) && updatedAt(o) >= updatedAt(s)
+  })
+}
+
 function isAnyRunning(all: Runs): boolean {
   return KINDS.some(k => stateOf(all, k) !== undefined && k.isRunning(stateOf(all, k)))
 }
 
-// The kind whose band carries the subagent line: the first run still going, else the first that
-// reported.
+// The kind whose band carries the subagent line: the first shown run still going, else the first
+// shown.
 export function workerKind(all: Runs): RunKind<unknown> | undefined {
-  return KINDS.find(k => stateOf(all, k) !== undefined && k.isRunning(stateOf(all, k)))
-    ?? KINDS.find(k => stateOf(all, k) !== undefined)
+  const shown = KINDS.filter(k => isShown(all, k))
+  return shown.find(k => k.isRunning(stateOf(all, k))) ?? shown[0]
 }
 
 // A few words on what a subagent's tool call touched.
@@ -54,7 +74,7 @@ export const register: Register = on => {
       await $.tool.register({ name: k.tool, description: k.toolDescription, inputSchema: k.inputSchema })
       await $.command.register({
         name: k.command,
-        description: `Show the /${k.name} run in a pane (/${k.command} clear hides the band)`,
+        description: `Show the ${k.subject} in a pane (/${k.command} clear hides the band)`,
       })
     }
     return next(e)
@@ -67,7 +87,7 @@ export const register: Register = on => {
     const kind = kindOfTool(String(e.tool))
 
     if (kind !== undefined) {
-      if (e.agentId !== undefined) return { deny: `Only the /${kind.name} coordinator reports run status.` }
+      if (e.agentId !== undefined) return { deny: `Only the main session reports the ${kind.subject}.` }
 
       const path = kind.fileOf?.(input)
       let file: FileRead | undefined
@@ -134,6 +154,20 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('prompt.submit', async ($, e, next) => {
+    // A slash command may be the person opening the finished list's pane.
+    if (e.command === undefined && FROM_PERSON.has(e.origin.kind)) {
+      const all = await read($, runs)
+      const settled = KINDS.filter(k => stateOf(all, k) !== undefined && k.isSettled?.(stateOf(all, k)))
+      for (const k of settled) await update($, runs, now => ({ ...now, [k.name]: undefined }))
+      if (settled.length > 0) {
+        const left = await read($, runs)
+        if (KINDS.every(k => stateOf(left, k) === undefined)) await update($, workers, () => [])
+      }
+    }
+    return next(e)
+  })
+
   for (const k of KINDS) {
     on('command.run', { command: k.command }, async ($, e) => {
       if (e.args.trim() === 'clear') {
@@ -142,10 +176,10 @@ export const register: Register = on => {
         // The subagents belong to whichever runs are left. With none left, they go too.
         const left = await read($, runs)
         if (KINDS.every(other => stateOf(left, other) === undefined)) await update($, workers, () => [])
-        return { text: `Cleared the ${k.name} progress.` }
+        return { text: `Cleared the ${k.subject}.` }
       }
       if (stateOf(await read($, runs), k) === undefined) {
-        return { text: `No /${k.name} run has reported progress in this session.` }
+        return { text: `No ${k.subject} has reported progress in this session.` }
       }
       await $.ui.open({ id: k.pane, title: k.paneTitle, closeOnEscape: true })
       return { text: `${k.paneTitle} pane opened. Esc closes it.` }
@@ -155,7 +189,7 @@ export const register: Register = on => {
       const ui = $.ui.resolve(e)
       const { Box, Text } = ui
       const s = stateOf(await read($, runs), k)
-      if (s === undefined) return <Text dimColor>No run has reported progress.</Text>
+      if (s === undefined) return <Text dimColor>No {k.subject} has reported progress.</Text>
       const list = await read($, workers)
 
       return (
@@ -181,13 +215,12 @@ export const register: Register = on => {
   // would hide the others.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const all = await read($, runs)
-    if (e.props.hasSurvey || KINDS.every(k => stateOf(all, k) === undefined)) return next(e)
+    if (e.props.hasSurvey || !KINDS.some(k => isShown(all, k))) return next(e)
 
     const carrier = workerKind(all)
     const active = (await read($, workers)).filter(w => w.isActive).at(-1)
     const bands: Band[] = KINDS.flatMap(k => {
-      const s = stateOf(all, k)
-      return s === undefined ? [] : [k.band(s, k === carrier ? active : undefined)]
+      return isShown(all, k) ? [k.band(stateOf(all, k), k === carrier ? active : undefined)] : []
     })
 
     const ui = $.ui.resolve(e)

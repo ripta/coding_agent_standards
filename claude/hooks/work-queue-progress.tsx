@@ -256,6 +256,7 @@ function drawPane(r: Run, ui: Pick<ElementTable, 'Box' | 'Text'>): RenderElement
 
 export const workQueue: RunKind<Run> = {
   name: NAME,
+  subject: '/work-queue run',
   tool: TOOL,
   toolDescription: DESCRIPTION,
   inputSchema: INPUT_SCHEMA,

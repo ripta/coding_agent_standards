@@ -140,8 +140,14 @@ list:
 - A `/bug-sweep` run, from `bug-sweep-progress.tsx`. `/sweep` opens every bug
   and its outcome in a pane, and `/sweep clear` hides the band. The coordinator
   reports each change through the `bug_sweep_status` tool.
+- A session's own task list, from `task-progress.tsx`, when the user asks for two
+  or more separate changes. `rules/task-progress.md` says when a session reports
+  one, through the `task_status` tool. `/progress` opens the list in a pane, and
+  `/progress clear` hides the band. A finished list clears itself at the user's
+  next prompt, unless a task is blocked. The band hides while one of the runs
+  above is going and has reported more recently.
 
-Each kind is a `RunKind`, defined in `progress-kind.ts`. A kind is pure. It
+Each of these is a `RunKind`, defined in `progress-kind.ts`. A kind is pure. It
 turns a status call into its state, and its state into a band and a pane.
 `progress.tsx` holds every kind's state under one `runs` key, and does all the
 work that goes through `$`. The engine's validator lets `$` reach only a

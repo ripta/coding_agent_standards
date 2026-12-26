@@ -209,6 +209,6 @@ test('the session registers every kind\'s status tool and pane command', async (
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as never)
-  expect(tools).toEqual(['work_queue_status', 'land_branch_status', 'bug_sweep_status'])
-  expect(commands).toEqual(['queue', 'landing', 'sweep'])
+  expect(tools).toEqual(['work_queue_status', 'land_branch_status', 'bug_sweep_status', 'task_status'])
+  expect(commands).toEqual(['queue', 'landing', 'sweep', 'progress'])
 })

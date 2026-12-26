@@ -172,6 +172,7 @@ function drawPane(s: Sweep, ui: Pick<ElementTable, 'Box' | 'Text'>): RenderEleme
 
 export const bugSweep: RunKind<Sweep> = {
   name: NAME,
+  subject: '/bug-sweep run',
   tool: SWEEP_TOOL,
   toolDescription: DESCRIPTION,
   inputSchema: INPUT_SCHEMA,

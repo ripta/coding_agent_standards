@@ -313,7 +313,7 @@ class BaselineBuildTests(unittest.TestCase):
         self.assertIsNotNone(unsupported.search("call the status tool for that row"))
         self.assertIsNone(unsupported.search("exposed spawn, message, wait, and status tools"))
 
-        for name in ("work_queue_status", "bug_sweep_status", "land_branch_status"):
+        for name in ("work_queue_status", "bug_sweep_status", "land_branch_status", "task_status"):
             self.assertIsNotNone(unsupported.search(f"at the next `{name}` call"), name)
 
     def test_every_script_a_shipped_doc_names_is_in_the_bundle(self):

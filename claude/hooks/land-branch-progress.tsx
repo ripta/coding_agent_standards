@@ -257,6 +257,7 @@ function drawPane(l: Landing, ui: Pick<ElementTable, 'Box' | 'Text'>): RenderEle
 
 export const landBranch: RunKind<Landing> = {
   name: NAME,
+  subject: '/land-branch run',
   tool: LANDING_TOOL,
   toolDescription: DESCRIPTION,
   inputSchema: INPUT_SCHEMA,
