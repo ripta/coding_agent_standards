@@ -87,7 +87,7 @@ No question belongs in this step. A rebase conflict in item 10 is a stop, not a 
 
 8. Decide whether stacking is on offer. Stacked PRs need merge commits. All of these must hold:
    - The merge method this run will use is MERGE. Take it from the repository's guidance, else from
-     `viewerDefaultMergeMethod`, as `merge-fix-loop` Step 5.3 does. It applies to parents and children alike
+     `viewerDefaultMergeMethod`, as `merge-fix-loop` Step 5.4 does. It applies to parents and children alike
    - Preflight's `merge_methods.allowed` includes MERGE
    - Preflight reports no `merge_queue`
    - Preflight's `remotes.fork` is false. A PR's base must be a branch in the base repo, and a fork push never puts one
@@ -278,6 +278,9 @@ For each ready serial batch:
    the local checks' usual duration. It fetches the remotes and creates the batch branch from
    `<mainline-remote>/<mainline>` in its own worktree. Then it cherry-picks the batch's commits, runs the local checks,
    pushes to `<push-remote>`, opens the PR against the mainline, and writes the PR's `merge-fix-loop` `.loop.json`.
+   When the repo allows auto-merge and the base has required checks, it also turns auto-merge on, so the PR can land
+   while this session is away. Otherwise it reports `auto_merge` as `after-checks`, and `merge` does the merging below.
+   An `auto_merge_error` says why GitHub refused. Read it, and leave the merge to `merge`.
    `land_batch.py status --run <run>` lists the ready batches
 
 Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr M --state FILE --timeout T`, one
@@ -285,7 +288,8 @@ Then watch every open batch PR with one watcher: `pr_watch.py watch --pr N --pr 
 "Waiting". Delete it when the run ends or stops, not when one batch merges. Re-arm the watcher after every step below.
 Act on each event as `merge-fix-loop` Step 6 describes, in that batch's worktree, with these additions:
 
-- **`checks-done`.** Run `land_batch.py merge --run <run> --batch <name>`, whatever failed. It turns on merging only
+- **`checks-done`.** Run `land_batch.py merge --run <run> --batch <name>`, whatever failed. It is the merge step for a
+  batch whose auto-merge is not on yet, and it merges directly in a repo that does not allow auto-merge. It acts only
   when the PR's base is the mainline, its head is the one `open` pushed, and every check finished with no required
   check failed. Handle each check in its `failed_not_required` list, or in a `checks-failed` stop, as `merge-fix-loop`
   "A check failed" says
@@ -336,7 +340,7 @@ Act on each `stop` by its name:
   the user each one, and ask what to do with it. Pushing the commits and applying or dropping the stashes are the
   user's calls. Re-run `finish` once they are settled
 - `checks-failed` names required checks that failed. Fix them as above. `merge` runs again on the next `checks-done`
-- `checks-pending` and `not-clean` wait for the next event. `no-checks` follows `merge-fix-loop` Step 5.2
+- `checks-pending` and `not-clean` wait for the next event. `no-checks` follows `merge-fix-loop` Step 5.3
 - `not-ready`, `not-merged`, `not-open`, and `batch-done` mean the command came too early or too late. Check `status`
 - `pr-closed` means the PR closed without merging, and the batch is now stopped. Follow `merge-fix-loop` "The PR closed
   without merging". The batches after it cannot start
@@ -384,7 +388,7 @@ The rules here add to `merge-fix-loop`. They apply only to a run that stacked.
 
 - **Checks that never appear.** CI may not build a PR whose base is a batch branch. A stacked child whose required
   checks never appear, as `no-checks` or by missing names, waits for its parent. It does not stop as `merge-fix-loop`
-  Step 5.2 says. After the retarget, the rebase gives it a build against the mainline. That is a serial landing,
+  Step 5.3 says. After the retarget, the rebase gives it a build against the mainline. That is a serial landing,
   never a worse one. Never close and reopen a PR to start a build. The watcher treats closed as final
 
 - **A parent was pushed to.** Every push to a parent batch must reach each open child. That covers a fix, and a rebase

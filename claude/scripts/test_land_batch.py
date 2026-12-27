@@ -473,6 +473,7 @@ def test_open_adopts_the_pr_a_crashed_run_already_opened(world):
     """Catches a duplicate PR when a run died between gh pr create and the run-file write."""
     world["gh"].listed = [{"number": 7, "url": "u/7", "headRepositoryOwner": {"login": "elsewhere"}},
                           {"number": 9, "url": "u/9", "headRepositoryOwner": {"login": "someone"}}]
+    world["gh"].prs[9] = world["gh"].pr(9)
     code, result = open_one(world)
     assert code == 0 and result["pr"] == 9
     assert not any(c[:2] == ["pr", "create"] for c in world["gh"].calls)
@@ -980,6 +981,73 @@ def test_init_takes_the_per_batch_checks(world, tmp_path):
     assert batches["two"]["checks"] == [{"cwd": "apps/a", "command": "make ci"}]
 
 
+# -- auto-merge at open ------------------------------------------------------------------------
+
+
+def merge_calls(world: dict[str, Any]) -> list[list[str]]:
+    return [c for c in world["gh"].calls if c[:2] == ["pr", "merge"]]
+
+
+def set_run(world: dict[str, Any], **fields: Any) -> None:
+    world["run"].write_text(json.dumps({**run_state(world), **fields}))
+
+
+def test_open_turns_on_auto_merge_while_the_required_checks_are_still_to_run(world):
+    """Regression: a green PR stayed open until the session woke up to turn on its auto-merge.
+
+    The call pins the pushed head. GitHub can still show the last head right after a push, and `--auto` merges a
+    CLEAN head at once.
+    """
+    code, result = open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    assert code == 0 and result["event"] == "opened" and result["auto_merge"] == "on"
+    assert merge_calls(world) == [
+        ["pr", "merge", "40", "--repo", REPO, "--auto", "--merge", "--match-head-commit", head]]
+
+
+@pytest.mark.parametrize("fields", [{"required_checks": None}, {"required_checks": []}, {"auto_merge": False}])
+def test_open_leaves_merging_to_the_merge_step_when_github_would_not_wait(world, fields):
+    """Catches a PR merged with no check run, on a base with no required checks or whose protection is unreadable."""
+    set_run(world, **fields)
+    code, result = open_one(world)
+    assert code == 0 and result["event"] == "opened" and result["auto_merge"] == "after-checks"
+    assert merge_calls(world) == []
+
+
+def test_reopening_turns_auto_merge_back_on_only_when_it_is_off(world):
+    open_one(world)
+    world["gh"].calls.clear()
+    world["gh"].set(40, autoMergeRequest={"enabledAt": "t", "mergeMethod": "MERGE"})
+    assert open_one(world)[1]["auto_merge"] == "on" and merge_calls(world) == []
+
+    world["gh"].set(40, autoMergeRequest=None)
+    assert open_one(world)[1]["auto_merge"] == "on" and len(merge_calls(world)) == 1
+
+
+@pytest.mark.parametrize("fields", [{"baseRefName": "agent/work/zero"}, {"state": "CLOSED"}])
+def test_open_never_turns_on_auto_merge_for_a_pr_someone_retargeted_or_closed(world, fields):
+    """Catches a batch merged into another PR's branch instead of the mainline."""
+    open_one(world)
+    world["gh"].calls.clear()
+    world["gh"].set(40, **fields)
+    assert open_one(world)[1]["auto_merge"] == "after-checks" and merge_calls(world) == []
+
+
+def test_open_still_reports_its_pr_when_auto_merge_cannot_be_turned_on(world, monkeypatch):
+    """Catches a refused auto-merge that hides a PR which is already open."""
+    fake = world["gh"].gh
+
+    def refuse(args: list[str]) -> str:
+        if args[:2] == ["pr", "merge"]:
+            raise pr_watch.GhError("Head branch was modified")
+        return fake(args)
+
+    monkeypatch.setattr(pr_watch, "gh", refuse)
+    code, result = open_one(world)
+    assert code == 0 and result["event"] == "opened" and result["pr"] == 40
+    assert result["auto_merge"] == "after-checks" and "Head branch was modified" in result["auto_merge_error"]
+
+
 # -- merge -------------------------------------------------------------------------------------
 
 
@@ -995,6 +1063,7 @@ def test_merge_refuses_until_the_pushed_head_passed_its_checks(world, checks, fi
     open_one(world)
     head = run_state(world)["batches"]["one"]["pushed_head"]
     world["gh"].set(40, checks, **{"headRefOid": head, **fields})
+    world["gh"].calls.clear()
     code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
     assert code == 3 and result["stop"] == stop
     assert not any(c[:2] == ["pr", "merge"] for c in world["gh"].calls)
@@ -1050,6 +1119,7 @@ def test_merge_direct_refuses_a_pr_that_is_not_clean_or_sits_in_a_merge_queue(wo
     head = run_state(world)["batches"]["one"]["pushed_head"]
     world["gh"].set(40, [("ci", "COMPLETED", "SUCCESS")], headRefOid=head,
                     autoMergeRequest={"enabledAt": "t", "mergeMethod": "MERGE"}, **fields)
+    world["gh"].calls.clear()
     code, result = call("merge", "--run", str(world["run"]), "--batch", "one", "--direct")
     assert code == 3 and result["stop"] == stop
     assert not any(c[:2] == ["pr", "merge"] for c in world["gh"].calls)
@@ -1062,6 +1132,33 @@ def test_merge_turns_on_auto_merge_with_the_runs_method(world):
     code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
     assert code == 0 and result["event"] == "auto-merge-on"
     assert ["pr", "merge", "40", "--repo", REPO, "--auto", "--merge"] in world["gh"].calls
+
+
+@pytest.mark.parametrize("checks, merge_state", [
+    ([("ci", "COMPLETED", "SUCCESS")], "CLEAN"),
+    ([("ci", "COMPLETED", "SUCCESS"), ("lint-docs", "COMPLETED", "FAILURE")], "UNSTABLE"),
+])
+def test_a_repo_without_auto_merge_merges_directly_once_the_required_checks_pass(world, checks, merge_state):
+    """Regression: a red optional check makes the PR UNSTABLE, which held the batch forever without auto-merge."""
+    set_run(world, auto_merge=False)
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    world["gh"].set(40, checks, headRefOid=head, mergeStateStatus=merge_state)
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
+    assert code == 0 and result["event"] == "merge-requested"
+    assert merge_calls(world) == [["pr", "merge", "40", "--repo", REPO, "--merge"]]
+
+
+@pytest.mark.parametrize("required, merge_state", [(["ci"], "BLOCKED"), ([], "UNSTABLE")])
+def test_a_repo_without_auto_merge_never_merges_past_a_gate(world, required, merge_state):
+    """Catches a direct merge past a missing review, or past red CI on a base that requires no checks."""
+    set_run(world, auto_merge=False, required_checks=required)
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    world["gh"].set(40, [("ci", "COMPLETED", "SUCCESS"), ("lint-docs", "COMPLETED", "FAILURE")], headRefOid=head,
+                    mergeStateStatus=merge_state)
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
+    assert code == 3 and result["stop"] == "not-clean" and merge_calls(world) == []
 
 
 # -- finish ------------------------------------------------------------------------------------

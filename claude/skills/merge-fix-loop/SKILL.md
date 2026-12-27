@@ -228,21 +228,27 @@ When a PR is already open, skip to Step 5.
 2. Run `gh pr create --base <base> --head <head> --title <title> --body-file <file>`, with `<head>` from "Remotes"
 3. Write the `.loop.json` file: PR number, branch, worktree, base, review policy, and deadline
 
-## Step 5: Confirm the checks, then turn on merging
+## Step 5: Turn on merging, and confirm the checks
 
-1. Wait for the first checks: `pr_watch.py watch --pr N --state FILE --timeout T --until checks`. A head that reports no
+1. When the repo allows auto-merge and preflight reports required checks for `merge_into`, turn auto-merge on now, as
+   item 4 says. GitHub holds the PR until they pass, so it can land while this session is away. Otherwise wait for item
+   4. With no required checks, or protection preflight could not read, GitHub might merge before any check runs
+2. Wait for the first checks: `pr_watch.py watch --pr N --state FILE --timeout T --until checks`. A head that reports no
    check within `--appear-timeout` prints `no-checks`
-2. On `no-checks`, compare against the required checks of `merge_into`, as preflight reported them. When it requires
+3. On `no-checks`, compare against the required checks of `merge_into`, as preflight reported them. When it requires
    checks that never appeared, the CI did not trigger. Report it to the user and stop. When nothing is required,
    follow the user's "No CI" answer. A stacked `land-branch` batch waits for its parent instead. See `land-branch`
-3. When checks exist, turn on merging. Before every merge command here and in Step 6, read the PR's live
+4. When checks exist, turn on merging if it is not on. Before every merge command here and in Step 6, read the PR's live
    `baseRefName` with `pr_watch.py snapshot`. Act only when it equals `merge_into`. Otherwise do not merge, and do not
    enable auto-merge. `gh pr merge --auto` merges at once on a PR that is already `CLEAN`, so the gate covers it too:
-   - When the repo allows auto-merge, run `gh pr merge N --auto --<method>`. Use the method the repository's guidance
-     names. Otherwise use preflight's `viewerDefaultMergeMethod`, provided the repo allows it
+   - When the repo allows auto-merge, run `gh pr merge N --auto --<method> --match-head-commit <sha>`, with the head you
+     pushed. With no required checks, or unreadable protection, first wait for a `checks-done` with nothing failed. Use
+     the method the repository's guidance names. Otherwise use preflight's `viewerDefaultMergeMethod`, provided the repo
+     allows it
    - When the repo does not allow auto-merge, merge with `gh pr merge N --<method>` yourself, only once
-     `pr_watch.py snapshot` shows `merge_state` `CLEAN`
-4. Never merge past a failing required check, a missing required review, or a hold the repository's guidance names
+     `pr_watch.py snapshot` shows no check pending and `merge_state` `CLEAN`. `UNSTABLE` is also fine when the base has
+     required checks and only checks that are not required failed
+5. Never merge past a failing required check, a missing required review, or a hold the repository's guidance names
 
 ## Step 6: Loop until merged
 

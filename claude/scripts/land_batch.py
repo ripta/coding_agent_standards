@@ -21,11 +21,14 @@ script owns the steps between them, and it never waits on CI or reviews:
 - `open` creates the batch branch in its own worktree from the mainline, cherry-picks the batch,
   runs the local checks, pushes to the push remote, and opens the PR. Re-run it after any commit
   or rebase in the worktree: it reruns the checks on the new head and pushes it, with a lease
-  pinned to the head it last pushed when a rebase rewrote the branch
+  pinned to the head it last pushed when a rebase rewrote the branch. When the repo allows auto-merge
+  and the base has required checks, it turns auto-merge on right away. GitHub then holds the PR for
+  those checks. Its `auto_merge` is `on`, or `after-checks` when `merge` must do the merging, with
+  `auto_merge_error` when GitHub refused
 - `merge` turns on merging once every check on the pushed head finished and no required check
-  failed. It names the failed checks that are not required, for the coordinator to look at.
-  `--direct` merges a CLEAN PR now, through the same gates, for an auto-merge that stalled. It
-  refuses a PR in a merge queue
+  failed. In a repo that does not allow auto-merge, it merges the PR itself. It names the failed
+  checks that are not required, for the coordinator to look at. `--direct` merges a CLEAN PR now,
+  through the same gates, for an auto-merge that stalled. It refuses a PR in a merge queue
 - `finish` cleans up a merged batch and names the batches it made ready
 - `set-check-command` changes the run's local check command. The next `open` of each open batch
   that has no checks of its own reruns the checks on its head
@@ -889,12 +892,38 @@ def open_batch(args: argparse.Namespace, run_checks: Callable[[str, Path, Path],
             number = int(url.rstrip("/").rsplit("/", 1)[1])
         run = update(path, name, pr=number)
         write_loop(path, run, number, branch, worktree)
-        return {"event": "opened", "batch": name, "pr": number, "url": url, "head": head}
+        return {"event": "opened", "batch": name, "pr": number, "url": url, "head": head,
+                **turn_on_auto_merge(run, number, head)}
 
     # A run that died between recording the PR and writing its loop file would otherwise leave the
     # batch's merge-fix loop with no record for good.
     write_loop(path, run, state["pr"], branch, worktree, only_if_missing=True)
-    return {"event": "open", "batch": name, "pr": state["pr"], "head": head}
+    return {"event": "open", "batch": name, "pr": state["pr"], "head": head,
+            **turn_on_auto_merge(run, state["pr"], head)}
+
+
+def turn_on_auto_merge(run: dict[str, Any], pr: int, head: str) -> dict[str, Any]:
+    """Turn on auto-merge for a PR whose checks may still be running, when GitHub will wait for them.
+
+    With no required checks, or unreadable protection, nothing would hold the merge. `merge` then acts
+    once the checks finish, as it does when the repo does not allow auto-merge.
+    """
+    later = {"auto_merge": "after-checks"}
+    if not run["auto_merge"] or not run["required_checks"]:
+        return later
+
+    try:
+        snap = snapshot(run["repo"], pr)
+        if snap["state"] != "OPEN" or snap["base"] != run["mainline"]:
+            return later
+        if not snap["auto_merge"]:
+            # Right after a push, GitHub can still show the last head. `--auto` merges a CLEAN PR at once, so
+            # pin the head, or it could merge without the commit just pushed.
+            gh(["pr", "merge", str(pr), "--repo", run["repo"], "--auto", "--" + run["merge_method"].lower(),
+                "--match-head-commit", head])
+    except CommandFailed as e:
+        return {**later, "auto_merge_error": str(e)}
+    return {"auto_merge": "on"}
 
 
 def write_loop(path: Path, run: dict[str, Any], pr: int, branch: str, worktree: Path,
@@ -965,7 +994,11 @@ def merge(args: argparse.Namespace) -> dict[str, Any]:
     if run["auto_merge"] and not args.direct:
         gh(["pr", "merge", str(pr), "--repo", run["repo"], "--auto", method])
         return {"event": "auto-merge-on", **done}
-    if snap["merge_state"] != "CLEAN":
+
+    # UNSTABLE means mergeable with a check that is not required failing, which auto-merge would also merge past.
+    # With no required checks, UNSTABLE is the only sign of red CI, so it still holds the PR.
+    mergeable = ("CLEAN", "UNSTABLE") if required and not args.direct else ("CLEAN",)
+    if snap["merge_state"] not in mergeable:
         raise Stop("not-clean", merge_state=snap["merge_state"])
     gh(["pr", "merge", str(pr), "--repo", run["repo"], method])
     return {"event": "merge-requested", **done}
