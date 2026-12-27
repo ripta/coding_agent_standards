@@ -1134,6 +1134,33 @@ def test_merge_turns_on_auto_merge_with_the_runs_method(world):
     assert ["pr", "merge", "40", "--repo", REPO, "--auto", "--merge"] in world["gh"].calls
 
 
+@pytest.mark.parametrize("checks, merge_state", [
+    ([("ci", "COMPLETED", "SUCCESS")], "CLEAN"),
+    ([("ci", "COMPLETED", "SUCCESS"), ("lint-docs", "COMPLETED", "FAILURE")], "UNSTABLE"),
+])
+def test_a_repo_without_auto_merge_merges_directly_once_the_required_checks_pass(world, checks, merge_state):
+    """Regression: a red optional check makes the PR UNSTABLE, which held the batch forever without auto-merge."""
+    set_run(world, auto_merge=False)
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    world["gh"].set(40, checks, headRefOid=head, mergeStateStatus=merge_state)
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
+    assert code == 0 and result["event"] == "merge-requested"
+    assert merge_calls(world) == [["pr", "merge", "40", "--repo", REPO, "--merge"]]
+
+
+@pytest.mark.parametrize("required, merge_state", [(["ci"], "BLOCKED"), ([], "UNSTABLE")])
+def test_a_repo_without_auto_merge_never_merges_past_a_gate(world, required, merge_state):
+    """Catches a direct merge past a missing review, or past red CI on a base that requires no checks."""
+    set_run(world, auto_merge=False, required_checks=required)
+    open_one(world)
+    head = run_state(world)["batches"]["one"]["pushed_head"]
+    world["gh"].set(40, [("ci", "COMPLETED", "SUCCESS"), ("lint-docs", "COMPLETED", "FAILURE")], headRefOid=head,
+                    mergeStateStatus=merge_state)
+    code, result = call("merge", "--run", str(world["run"]), "--batch", "one")
+    assert code == 3 and result["stop"] == "not-clean" and merge_calls(world) == []
+
+
 # -- finish ------------------------------------------------------------------------------------
 
 

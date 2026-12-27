@@ -246,7 +246,8 @@ When a PR is already open, skip to Step 5.
      the method the repository's guidance names. Otherwise use preflight's `viewerDefaultMergeMethod`, provided the repo
      allows it
    - When the repo does not allow auto-merge, merge with `gh pr merge N --<method>` yourself, only once
-     `pr_watch.py snapshot` shows `merge_state` `CLEAN`
+     `pr_watch.py snapshot` shows no check pending and `merge_state` `CLEAN`. `UNSTABLE` is also fine when the base has
+     required checks and only checks that are not required failed
 5. Never merge past a failing required check, a missing required review, or a hold the repository's guidance names
 
 ## Step 6: Loop until merged

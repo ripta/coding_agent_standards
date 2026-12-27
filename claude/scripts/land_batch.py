@@ -994,7 +994,11 @@ def merge(args: argparse.Namespace) -> dict[str, Any]:
     if run["auto_merge"] and not args.direct:
         gh(["pr", "merge", str(pr), "--repo", run["repo"], "--auto", method])
         return {"event": "auto-merge-on", **done}
-    if snap["merge_state"] != "CLEAN":
+
+    # UNSTABLE means mergeable with a check that is not required failing, which auto-merge would also merge past.
+    # With no required checks, UNSTABLE is the only sign of red CI, so it still holds the PR.
+    mergeable = ("CLEAN", "UNSTABLE") if required and not args.direct else ("CLEAN",)
+    if snap["merge_state"] not in mergeable:
         raise Stop("not-clean", merge_state=snap["merge_state"])
     gh(["pr", "merge", str(pr), "--repo", run["repo"], method])
     return {"event": "merge-requested", **done}
