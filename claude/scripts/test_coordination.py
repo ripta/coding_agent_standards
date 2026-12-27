@@ -588,6 +588,7 @@ def test_the_effort_directory_never_collides_with_guardians(home: Path) -> None:
     assert not (home / ".local" / "state" / "coding_agent_standards" / "guardians").exists()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
 def test_a_directory_that_cannot_be_written_is_reported_and_never_replaced_by_a_scratchpad(home: Path) -> None:
     blocked = home / ".local" / "state" / "coding_agent_standards"
     blocked.mkdir(parents=True)
@@ -1232,6 +1233,7 @@ def test_the_creator_writes_the_oldest_major_it_supports(home: Path, monkeypatch
         coordination.check_format(target)
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
 def test_a_write_the_directory_refuses_exits_with_the_grant_hint(home: Path) -> None:
     team(home)
     path = gen_dir(home) / "2.jsonl"
