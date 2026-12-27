@@ -32,6 +32,7 @@ projects.
   `.claude-plugin/marketplace.json`, so projects using `coding-standards` do not get them. A mod that serves a
   `claude/` command ships inside `claude/` instead, so everyone who gets the command gets the mod. Its hooks module is
   `claude/hooks/<name>.tsx`, its state contract is `claude/types/index.d.ts`, and its tests are in `claude/tests/`
+- `ci/` - The toolchain image and the skip check that `cloudbuild.yaml` uses
 - `bugs/` - Bugs this repo works around, mostly in Claude Code. Each lists its repro and which workarounds to remove
   once it is fixed
 
@@ -83,8 +84,19 @@ fails, fix the prose or the code it points at. Change the check only when the ru
 ## Committing
 
 This repo grants commits without being asked, per `git-workflow.md`. When a task leaves finished changes, commit them
-by path at the end of the task, once `make ci` passes. Do not stop to offer the commit. Pushing still waits for the
+by path at the end of the task, once `make ci` passes. Do not stop to offer the commit. Landing still waits for the
 user.
+
+## Landing
+
+`main` on GitHub takes changes only through a PR whose Cloud Build check passed. Nobody can bypass that, so never push
+to `main`. When the user asks to push or land work, use `/land-branch`. Turn on auto-merge when the PR opens.
+
+- CI runs `make ci` as root on Linux. A test that needs file modes to refuse root carries the
+  `skipif(os.geteuid() == 0)` marker
+- A tool a test needs is installed in `ci/Dockerfile`, in the same PR
+- A build on `main` skips the checks when a PR build already passed on the same files. A full build there means that
+  PRs combined, or that the skip check could not tell. When it fails, fix `main` before landing anything else
 
 ## Python Floor
 

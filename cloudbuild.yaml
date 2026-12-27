@@ -1,15 +1,31 @@
 # GCB CI for coding_agent_standards. Triggers coding-agent-standards-pr and coding-agent-standards-main, us-central1.
 #
 # - The toolchain image is built fresh each run from ci/Dockerfile, so the pinned versions there are what CI tests.
+# - A main build skips the checks when a PR build already passed on exactly the same files. See ci/already_tested.py.
 
 steps:
+  - id: Already tested
+    name: 'python:3.13-slim'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        set -e
+        if [ "$TRIGGER_NAME" = coding-agent-standards-main ]; then
+          python3 ci/already_tested.py --repo ripta/coding_agent_standards --sha "$COMMIT_SHA" \
+            --check 'coding-agent-standards-pr (armada-dc-04)' --app 865529 --marker /workspace/.ci-already-tested
+        fi
+
   - id: Toolchain
     name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'cas-ci:$BUILD_ID', '-f', 'ci/Dockerfile', 'ci']
+    entrypoint: 'bash'
+    args: ['-c', '[ -e .ci-already-tested ] || docker build -t cas-ci:$BUILD_ID -f ci/Dockerfile ci']
 
   - id: CI
-    name: 'cas-ci:$BUILD_ID'
-    entrypoint: 'make'
-    args: ['ci']
+    name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - '[ -e .ci-already-tested ] || docker run --rm -v /workspace:/workspace -w /workspace cas-ci:$BUILD_ID make ci'
 
 timeout: 1800s
