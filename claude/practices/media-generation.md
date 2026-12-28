@@ -34,10 +34,16 @@ These come from one edit and one upscale. Treat them as hints until more work ba
 
 ## Waiting and Results
 
-These come from one session.
+These come from one session and one small test. The test ran each model once, on three images in one style. It had no
+photos and no text inside an image.
 
 - For a few images, poll for the result in the main session. A subagent loads its own setup before its first poll. In
   the one case measured, that setup was nearly all of the subagent's tokens, and the polling was a small part
+- For a long batch, reuse one subagent, so its setup loads once. In the test, each later image added far fewer tokens
+  than the first
+- Set that subagent's model. Use Haiku when it only fetches files for the user to judge. Use Sonnet when it checks
+  images against the prompt. In the test, Sonnet matched Opus with no errors, and Haiku raised one false alarm
+- Give the checker a numbered list of requirements, and have it enlarge small details before judging them
 - A preview attached to a result may be smaller than the file. Download the full file before judging fine detail
 - A sandboxed shell may need the output URL's host allowed before it can download
 
