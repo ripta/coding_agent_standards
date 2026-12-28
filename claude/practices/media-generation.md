@@ -22,12 +22,40 @@ A draft is any output made to explore or iterate. A final is one the user means 
 - Check the live catalog for the newest version of a model. A connector's suggested order can name older ones
 - Never quote a price from memory, or from this file. Prices and discounts change
 
+## Edits and Upscales
+
+These come from one edit and one upscale. Treat them as hints until more work backs them.
+
+- Fix a small problem by editing the draft, not by generating it again. Name each change, and list what must stay the
+  same. Then compare the result with the draft
+- Treat a model's upscale as a redraw, not an enlargement. One upscale kept the composition but invented fine detail
+- Settle the composition at the draft size first, then upscale once. Compare the result with the source at full size.
+  Look hardest at faces, text, logos, and anything that must stay exact
+
+## Waiting and Results
+
+These come from one session.
+
+- For a few images, poll for the result in the main session. A subagent loads its own setup before its first poll. In
+  the one case measured, that setup was nearly all of the subagent's tokens, and the polling was a small part
+- A preview attached to a result may be smaller than the file. Download the full file before judging fine detail
+- A sandboxed shell may need the output URL's host allowed before it can download
+
 ## Atlas Cloud
 
 - The cheaper edition is usually the one called Developer. Its model ID holds `developer`, either in the model name or
   at the end, such as `google/nano-banana-3-developer/text-to-image` and `google/nano-banana-2/text-to-image-developer`
 - `atlas_get_model_info` gives `estimated_price_at_defaults_usd`. Two editions can have different defaults, so read
   both schemas before comparing. The quote from a generation tool prices the exact request
+- An estimate of 0 does not mean free. On 2026-12-28, both Nano Banana 3 upscale editions showed 0 beside a base price
+  above 0. Get a quote instead
+- Request one quote per configuration when comparing sizes or editions. A call without `confirmed` normally only quotes,
+  but an auto-submit limit set on the deployment can start the job at once
+- A quote can be an estimate. Atlas Cloud holds an amount at submission and settles it on actual usage. The Developer
+  editions of Nano Banana 3 edit and upscale say that the request parameters alone set their price
+- Parameter names differ between models. Input images are `reference_images` on `google/nano-banana-3-developer/edit`
+  and `images` on `bytedance/seedream-v5.0-pro/edit`. A call that fails validation costs nothing, and its error lists
+  every accepted parameter
 - Developer is not always cheaper. On 2026-12-28, the estimate for GPT Image 2.5 Sunburst was higher on Developer than
   on the standard edition. It was lower on Developer for Nano Banana 3, MiniMax H3-Image, Grok Imagine Image 2.0, and
   MiniMax H3 video
