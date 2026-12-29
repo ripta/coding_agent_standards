@@ -18,7 +18,7 @@ const THEME_KEYS: ReadonlySet<ThemeKey> = new Set<ThemeKey>([
 
 const BUG_STATUSES: readonly BugStatus[] = [
   'pending', 'in-progress', 'fixed', 'closed', 'already-closed', 'needs-design', 'by-design-candidate',
-  'inconclusive', 'rolled-back', 'blocked',
+  'purpose-unknown', 'unreachable', 'inconclusive', 'rolled-back', 'blocked',
 ]
 const BATCH_STATUSES: readonly BatchStatus[] = ['not-started', 'open', 'merged', 'stopped']
 const MILESTONE_STATUSES: readonly MilestoneStatus[] = ['QUEUED', 'IN PROGRESS', 'DONE', 'DROPPED', 'HELD', 'BLOCKED']
