@@ -77,10 +77,12 @@ test('the headline names the step and counts what each bug came to', async () =>
       { id: 'c', status: 'blocked' },
       { id: 'd', status: 'by-design-candidate' },
       { id: 'e', status: 'inconclusive' },
+      { id: 'f', status: 'purpose-unknown' },
+      { id: 'g', status: 'unreachable' },
     ],
     current: { bug: 'c', step: 'stopped' },
   })
-  expect(sweepHeadline(ended)).toBe('stopped · 5/5 done · 1 closed · 2 for you · 1 rolled back · 1 blocked')
+  expect(sweepHeadline(ended)).toBe('stopped · 7/7 done · 1 closed · 4 for you · 1 rolled back · 1 blocked')
 })
 
 test('the band keeps the bug being worked in view, else the next one to work', async () => {
@@ -108,6 +110,16 @@ test('a report draws the band, each status with a glyph of its own', async ($, o
     expect(await ui.find({ type: 'Text', text: '○stale-cache' })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('every outcome a triage can end on is accepted, with a glyph no other status uses', async () => {
+  const statuses = [
+    'pending', 'in-progress', 'fixed', 'closed', 'already-closed', 'needs-design', 'by-design-candidate',
+    'purpose-unknown', 'unreachable', 'inconclusive', 'rolled-back', 'blocked',
+  ]
+  const s = parseSweep({ bugs: statuses.map(status => ({ id: status, status })) }, 0)
+  expect(typeof s).toBe('object')
+  expect(new Set(sweepBand(s as Sweep).chips.map(c => c.glyph)).size).toBe(statuses.length)
 })
 
 test('a bad report is refused', async ($, on) => {

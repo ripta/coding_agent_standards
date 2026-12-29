@@ -4,7 +4,8 @@ description: |
   Triage every open bug in the project's bugs directory, one after another,
   without stopping to ask. Runs bug-triage on each bug once. Closes the fixed
   ones, fixes and commits the ones with a small fix and no design calls, and
-  records an estimate on the ones that need design. Explicit-only: it commits
+  records an estimate on the ones that need design. Leaves a bug whose purpose
+  is unknown, or that nobody can reach, to the user. Explicit-only: it commits
   on the user's behalf once the user approves the run.
 argument-hint: "[build command]"
 disable-model-invocation: true
@@ -56,7 +57,8 @@ section when the tool is absent. Only you call it. A call from a subagent is den
   item 6, and `attributing` for item 7
 - Mark the bug in hand `in-progress`. When item 8 records its outcome, mark it `fixed` for a fix that landed,
   `rolled-back` for a fix left in a stash, or the outcome word it ended on: `closed`, `already-closed`,
-  `needs-design`, `by-design-candidate`, `inconclusive`, or `blocked`. A `fix-candidate` ends as one of the others
+  `needs-design`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `inconclusive`, or `blocked`. A
+  `fix-candidate` ends as one of the others
 - Put the commit subject, or the stash name of a rolled-back fix, in the bug's `commit`. Put a few words the user
   should see in its `note`, such as why the run stopped on it
 - Pass the number of known-red tests in `known_red`
@@ -167,21 +169,43 @@ that file means that directory, since a subagent reads the file raw.
    index row agree. When anything else changed, stop the run. Report the stray files, and leave them in place.
 
 3. **Act on the outcome.**
-   - `closed`, `by-design-candidate`, `needs-design`, `inconclusive`: commit the bug file, and the index when it
-     changed. Check that a `by-design-candidate` bug is still open. Only the user closes a bug as by design.
+   - `closed`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `inconclusive`: commit the bug file, and the
+     index when it changed. Check that a `by-design-candidate`, `purpose-unknown`, or `unreachable` bug is still open.
+     Only the user closes one of those.
+   - `needs-design`: commit the bug file with its estimate. Then go to step 4. A question about something that is not a
+     bug wastes the user's time.
    - `already-closed`: the index was right after all, or another session closed the bug mid-run. Note it and move on.
    - `blocked`: stop the run.
    - `fix-candidate`: commit the bug file with its estimate. When the bug file already has a `## Sweep Attempts` entry,
      an earlier sweep failed to fix it. Treat it as `needs-design`, and name that attempt in the final report. A person
      decides whether to try again. Otherwise go to step 4.
 
-4. **Check the estimate.** Start a `design-critic` agent. Give it the bug file with its estimate, the decisions the
-   triage agent judged trivial with its reasons, and the files the fix would touch. Give it the definition of trivial
-   and non-trivial from `bug-triage` Step 4. Ask it to find any decision that is non-trivial, missing, or more than a
-   medium fix. Do not tell it what verdict you expect.
-   - When it finds one, add it to the bug's `Estimate:` line by name. The bug is now `needs-design`. Commit the bug
-     file.
-   - When it finds none, go to step 5.
+4. **Challenge the report, then check the estimate.** Start a `design-critic` agent. Give it the bug file with its
+   estimate, the decisions the triage agent judged trivial with its reasons, and the files the fix would touch. Give it
+   "Purpose and Reach" in `${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`, the outcomes from `bug-triage`
+   Step 3, and the definition of trivial and non-trivial from `bug-triage` Step 4. Do not tell it what verdict you
+   expect. It works in this order:
+
+   First, it tries to show that the report is not a bug. It opens the source the `Purpose:` line cites, and checks that
+   the source says so. It looks for a control, doc, or recorded decision that the triage missed. It traces the `Reach:`
+   line's path itself. When the report describes a symptom of another defect, such as a control that nothing reads, it
+   names that defect.
+
+   Second, only when the report stands, it finds any decision that is non-trivial, missing, or more than a medium fix.
+   It checks that the triage judged no design call trivial that the bug file names, unless a recorded decision settles
+   it.
+
+   Act on its answer:
+   - When it shows that the report is not a bug, remove the `Estimate:` line and write its evidence into the bug file.
+     The bug is now `by-design-candidate` when a contract covers the behavior, `purpose-unknown` when no source supports
+     the purpose, or `unreachable` when the reach fails. Commit the bug file. Never close it.
+   - When it names another defect as the real one, write that into the bug file. The bug is now `needs-design`. Commit
+     the bug file.
+   - When the bug is `needs-design` and the report stands, add any decision it found, and commit. The bug stays
+     `needs-design`.
+   - When it finds a decision in a `fix-candidate`, add it to the bug's `Estimate:` line by name. The bug is now
+     `needs-design`. Commit the bug file.
+   - When it finds nothing in a `fix-candidate`, go to step 5.
 
 5. **Fix.** Take the status snapshot and keep it. Start a second fresh `general-purpose` agent with model
    `sonnet`. Tell it to read `bug-triage/SKILL.md` and run it as `unattended fix <bug file> <build command>`. Do not
@@ -264,7 +288,8 @@ that file means that directory, since a subagent reads the file raw.
    run file.
 
 A bug that a subagent reported is not on the list. File it after the bug in hand, per
-`${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. It waits for the next run.
+`${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. Run that rule's purpose and reach test yourself first. The subagent's
+report is a claim, not the test. A filed bug waits for the next run.
 
 ## Stopping early
 
@@ -286,6 +311,9 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
 - Every design call the run decided, with the triage agent's reason and the critic's verdict. These are the decisions
   the user did not see. `decision-making.md` requires that the user see each one.
 - Each `needs-design` bug with the decisions its estimate names. These are the bugs to take to `/bug-triage`.
+- Each `purpose-unknown` bug with the behavior and where the run looked. Ask what the feature is for. Do not ask which
+  fix the user wants.
+- Each `unreachable` bug with the paths traced, or the check that would settle its reach.
 - Each `by-design-candidate` bug with the contract it cites. `/bug-triage` asks the user whether to close it.
 - Each bug's check list: its suites with their reasons, the suites that went to CI, and what widened. Name the reach
   verdict, and say when the full suite was taken and why.
@@ -294,7 +322,7 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
   hidden, so the user should look at it.
 - Each stash, with its repo, and the bug it belongs to.
 - Each known-red test, and the bug that holds it.
-- Each bug filed during the run.
+- Each bug filed during the run, and each reported one that failed the purpose and reach test.
 - Why the run stopped, when it stopped early.
 
 ## Rules
@@ -304,7 +332,7 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
 - Never shield a skipped bug with a `Triaged:` line. `bug-triage` writes one only for `inconclusive`. The user's next
   interactive run must still find the rest.
 - A fix lands only with a regression test that failed before it, a scoped check that fails no test outside the known-red
-  ones, and a critic that found no non-trivial decision.
+  ones, and a critic that upheld the report and found no non-trivial decision.
 - The sweep has no end-of-sweep run. Each fix runs the scope that "Choosing the Check Scope" picks. A break that scoped
   checks miss waits for landing. `/land-branch` runs `merge-fix-loop`. Before it opens a PR, that runs each changed
   path's Makefile `ci` target, or else the project's documented test and lint commands. CI runs after. It fixes a

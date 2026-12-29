@@ -795,7 +795,8 @@ section when the tool is absent. Only you call it. A call from a subagent is den
   item 6, and `attributing` for item 7
 - Mark the bug in hand `in-progress`. When item 8 records its outcome, mark it `fixed` for a fix that landed,
   `rolled-back` for a fix left in a stash, or the outcome word it ended on: `closed`, `already-closed`,
-  `needs-design`, `by-design-candidate`, `inconclusive`, or `blocked`. A `fix-candidate` ends as one of the others
+  `needs-design`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `inconclusive`, or `blocked`. A
+  `fix-candidate` ends as one of the others
 - Put the commit subject, or the stash name of a rolled-back fix, in the bug's `commit`. Put a few words the user
   should see in its `note`, such as why the run stopped on it
 - Pass the number of known-red tests in `known_red`

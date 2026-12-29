@@ -2,7 +2,8 @@
 name: bug-triage
 description: |
   Verify the oldest open bug in the project's bugs directory. Reproduce it against
-  the current build, then close it if fixed. If it reproduces but a contract says
+  the current build, then close it if fixed. Find what the feature is for and who
+  can reach the bug before calling it one. If it reproduces but a contract says
   the behavior is intended, offer to close it as by design. If it is still a bug,
   estimate the fix's size and design decisions, then recommend fixing it now,
   opening a proposal, or closing it as won't fix. Reconciles the bug index when
@@ -87,30 +88,45 @@ that is the only question this step may raise.
 
 1. Read the whole bug file: the observed behavior, the repro, the files involved, any workaround, and any chosen or
    possible fix. A `Validation:` line means the filer could not confirm the bug. Once this run classifies it as FIXED
-   or STILL A BUG, remove that line. An INCONCLUSIVE outcome keeps it.
+   or STILL A BUG, remove that line. Every other outcome keeps it.
 2. **Look for an existing regression test first.** Search the test directories for one that exercises this bug. Grep
    for the repro's distinctive input, the error string, or the bug's short name. If such a test exists, run just that
    test against the current build. A passing regression test is strong evidence the bug is fixed.
 3. Build the project.
 4. Reproduce the bug best-effort, using the exact snippet, commands, and flags from the report.
-5. Shell discipline:
+5. When it reproduces, do "Purpose and reach" below. A claim that is true, or a function that can be made to misbehave,
+   is not yet a bug.
+6. Shell discipline:
    - When `cg_run` is available, run commands through it. It captures stdout and stderr separately, so you never need
      redirection such as `>` or `2>&1`.
    - Run each command as its own call. Do not chain commands with `&&`, `||`, or `;`.
    - Follow any stricter rule the project's hooks enforce.
-6. Classify the outcome:
+7. Classify the outcome. Take the first one that fits:
    - **FIXED.** It no longer reproduces, and the behavior is now correct.
-   - **BY DESIGN.** It reproduces, and a contract says the behavior is intended. The contract is a doc, an ADR, a test
-     that asserts the behavior, or a decision the user recorded. Name it by file and line. When the code disagrees
-     with its own docs, or the contract is only your reading of what the code does, it is STILL A BUG.
-   - **STILL A BUG.** It reproduces deterministically.
    - **INCONCLUSIVE.** It is flaky, race-dependent, slow, or environment-specific, and did not reproduce
      deterministically. Never close an inconclusive bug as fixed.
+   - **BY DESIGN.** It reproduces, and a contract says the behavior is intended. The contract is a doc, an ADR, a test
+     that asserts the behavior, or a decision the user recorded. Name it by file and line. Your own reading of what the
+     code does is not a contract. Code that disagrees with its own docs is not by design.
+   - **PURPOSE UNKNOWN.** It reproduces, and no source says what the feature is for. Whether the behavior is wrong then
+     rests on a guess.
+   - **NOT REACHABLE.** It reproduces only from a state or an input that nobody produces in normal use, or that nobody
+     can show anyone produces.
+   - **STILL A BUG.** It reproduces deterministically, it defeats the purpose you cited, and you can name who meets it.
+
+### Purpose and reach
+
+Answer both questions by "Purpose and Reach" in `${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`. Read that
+section now. Record each answer in the bug file, next to the status. The lines may already be there, from the filer or
+an earlier run. Check what they cite before you rely on them.
+
+Judge the bug against the purpose you cited. A case the feature was never meant to handle is BY DESIGN when a source
+says so. When no source does, it is PURPOSE UNKNOWN. A reach of `none` or `unproven` is NOT REACHABLE.
 
 ## Step 4: Act on the outcome
 
 The questions here come after verification, because they depend on its outcome. Each outcome asks at most once, in a
-single AskUserQuestion call.
+single AskUserQuestion call. An answer that moves the bug to another outcome lets that outcome ask its own question.
 
 ### FIXED: close it
 
@@ -133,6 +149,30 @@ the question text, with its file and line, so the user can check it. Offer three
 - **Amend the bug report.** Append the contract you found and the confirmed repro. Add a `Triaged:` line with today's
   date, such as `**Triaged:** 2026-11-27 (reproduces; may be by design)`. The bug stays open.
 
+### PURPOSE UNKNOWN: ask what it is for
+
+Never pick a purpose yourself, and never estimate a fix.
+
+Ask the user in one AskUserQuestion call. The question text says what the behavior is, and where you looked for its
+purpose. Give one option per purpose the evidence allows. Each option says whether the bug would then be real. Mark the
+one the evidence supports best, and name that evidence. Add an option that amends the report and leaves the bug open.
+
+Record the answer on the `Purpose:` line as the user's, with today's date. Then classify the bug again. That line is a
+decision the user recorded, so it can serve as the contract for BY DESIGN.
+
+When the user leaves it open, add a `Triaged:` line with today's date, such as
+`**Triaged:** 2026-11-27 (reproduces; purpose unknown)`.
+
+### NOT REACHABLE: offer to close
+
+Put the paths you traced in the question text. Offer three options in one AskUserQuestion call. Recommend the first when
+the trace shows that nobody reaches the bug. Recommend the second when reach is only unproven, and list it first.
+
+- **Close as won't fix.** Act as "Won't fix" below says. The resolution names the trace.
+- **Amend the bug report.** Act as "Amend the bug report" below says, without an estimate. Name the check that would
+  settle the reach.
+- **Fix it anyway.** The user accepts a fix for a case nobody meets today. Go to "STILL A BUG".
+
 ### STILL A BUG: estimate, then offer
 
 Estimate the fix before choosing what to offer. Read the code the fix would touch. Do not estimate from the bug report
@@ -152,9 +192,14 @@ alone.
    - **Non-trivial.** Two or more options are equally correct, equally robust, and equally performant, so picking one is
      a judgment call. Or an option changes behavior a user or caller can observe beyond the bug itself.
 
-   Judge each decision yourself. An `Estimate:` line already in the bug file is an earlier guess, not a verdict. When
-   you can name one option as the complete fix, the decision is trivial, whatever the bug file says. Options are not
-   equal when one fixes the behavior and another only rewrites the docs to match it.
+   A design call the bug file names is non-trivial, wherever the file names it. You may not judge it trivial, even when
+   one option looks complete. Only a recorded decision settles it: the user's answer, an accepted ADR, or a proposal's
+   Decision Log entry. Cite that decision by file and line. An As built note and a pattern elsewhere in the code are not
+   decisions. Give your ranking as the recommendation instead.
+
+   Judge every other decision yourself. The size on an `Estimate:` line already in the bug file is an earlier guess, not
+   a verdict. When you can name one option as the complete fix, a decision the file does not name is trivial. Options
+   are not equal when one fixes the behavior and another only rewrites the docs to match it.
 
    A constraint in the bug file, such as "do not edit the vendored file", is an earlier note, not a decision. When it
    rules out an option, list the option that drops it, and say what dropping it costs. A patch to carry, a new
@@ -185,6 +230,8 @@ When Fix now carries one option per approach, rank the approaches by "Choosing O
 `${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`. The recommended approach comes first. Before you mark it, answer
 the user's question for them: which approach is most correct and most robust? Mark that one. When your answer names an
 approach as the complete one, the decision was trivial. Go back to step 2 and resolve it there.
+
+A design call the bug file names is the exception. Ask about it, with that approach first.
 
 - **Fix now.** If the user accepts:
   1. Write the regression test first, in the suite and shape the project uses. Run it and confirm it fails for the
@@ -234,6 +281,8 @@ report in Step 6.
 |------------------------------------------------------|--------------------------------------------------------------------------|-----------------------|
 | FIXED                                                | Close it, as "FIXED: close it" says                                      | `closed`              |
 | BY DESIGN                                            | Append the contract and the repro. Leave it open. Add no `Triaged:` line | `by-design-candidate` |
+| PURPOSE UNKNOWN                                      | Record the `Purpose:` line. No estimate. Add no `Triaged:` line          | `purpose-unknown`     |
+| NOT REACHABLE                                        | Record the `Reach:` line. No estimate. Add no `Triaged:` line            | `unreachable`         |
 | STILL A BUG, small or medium, every decision trivial | Record the estimate. Write no fix yet                                    | `fix-candidate`       |
 | STILL A BUG, large, or any non-trivial decision      | Record the estimate. Add no `Triaged:` line                              | `needs-design`        |
 | INCONCLUSIVE                                         | Append Investigation Notes and a `Triaged:` line, as above               | `inconclusive`        |
@@ -242,9 +291,14 @@ Unattended mode never sets `by-design` or `wont-fix`. Only the user closes a bug
 report names the contract by file and line. Like `needs-design`, it gets no `Triaged:` line, so the user's next
 interactive run finds it.
 
+A `purpose-unknown` or `unreachable` bug is never fixed unattended, however small the fix looks. It gets no `Triaged:`
+line either, for the same reason. The report says where you looked for the purpose, or which paths you traced.
+
 A `needs-design` bug gets no `Triaged:` line on purpose. The line would also hide it from the user's interactive runs
 for a month, and those runs are where its design gets settled. The estimate keeps the next run from redoing the
 analysis.
+
+A `needs-design` or `fix-candidate` report quotes the `Purpose:` and `Reach:` lines. The caller has both challenged.
 
 A `fix-candidate` report lists each design decision and why it is trivial, and the files the fix would touch. The
 caller has the estimate checked. Then it may run you again as `unattended fix <bug file> [build command]`. In that run,
@@ -290,8 +344,9 @@ Summarize concisely:
 
 - Which bug was selected, and any index rows reconciled or bugs skipped along the way.
 - The verification outcome, and how you reached it: what you built and ran.
-- The action taken: closed as fixed, closed as by design with its contract, closed as won't fix, fix offered and its
-  result, proposal opened, or inconclusive.
+- The purpose and the reach you recorded, with their sources.
+- The action taken: closed as fixed, closed as by design with its contract, closed as won't fix, purpose asked and the
+  answer, fix offered and its result, proposal opened, or inconclusive.
 - Each commit subject. Or the files left uncommitted, and why.
 
 In unattended mode, the first line of the report is the outcome word from "Unattended outcomes", alone. Follow it with
@@ -304,6 +359,7 @@ the bug file's path and every file this run edited.
   the ask-once flow in `skills/README.md`. Step 1 asks only for a component when `locate` finds several, and for a
   build command it cannot find. Unattended mode asks nothing.
 - Never push. Commit by Step 5. A run that may commit and ends with its edits uncommitted is not done.
+- Never fix or estimate a bug whose purpose you cannot cite, or whose reach you cannot show, unless the user says to.
 - Resolve a trivial design decision yourself and state why in the question. Ask about every non-trivial one. Never
   break a tie between equally good options on your own.
 - A fix always lands with a regression test that failed before it.

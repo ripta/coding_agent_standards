@@ -164,6 +164,10 @@ A bug the filer could not confirm stays `open`. A `**Validation:**` line under t
 it did not confirm the bug, such as `**Validation:** not confirmed; the repro needs a second node`. `bug-triage`
 reproduces it later.
 
+Two more lines under the status, `**Purpose:**` and `**Reach:**`, say why the behavior is a bug. The filer writes both,
+and `bug-triage` checks them. See "Purpose and Reach" below. A bug filed before these lines existed may lack them.
+`bug-triage` adds them.
+
 `fixed`, `not-reproducible`, `by-design`, and `wont-fix` close a bug. The others leave it open. Two of the closed
 statuses need a `**Resolution:**` line under the status, which says why the bug closed:
 
@@ -178,6 +182,42 @@ A bug the filer finds to be by design before filing gets no file. See `rules/fou
 The directory's index opens with a short note on the format, then a table with one row per bug. The columns are Bug,
 Status, and Summary. The Bug cell links the file. The file's `**Status:**` line is the authority, and the index mirrors
 it. Change both in the same commit.
+
+### Purpose and Reach
+
+A claim that is true, or a function that can be made to misbehave, is not yet a bug. Answer two questions from evidence.
+
+**Purpose: what is the feature for?** Cite the source by file and line. The sources are a doc, a proposal or an ADR, a
+decision the user recorded, and the control that sets the behavior, with its label and its default.
+
+- Find the control before you call the intent unknown. Look for the form field, flag, setting, or API field that governs
+  the behavior. Search for what writes the value, and for what reads it. A control that nothing reads is itself the
+  bug, and its label and default state the intent. Correct the report to say so, and check every other place the
+  control should govern.
+- Quote any text that describes the current behavior, an As built note included. A fix that contradicts it is a
+  non-trivial decision.
+- A name, a commit subject, and the shape of the code are hints, not sources. Never infer a purpose from the kind of
+  feature it resembles. A check that refuses some input is not a security barrier because such checks often are.
+
+Record it as `**Purpose:** <one sentence>, per <source>`, or `**Purpose:** unknown; searched <where>`.
+
+**Reach: who meets this in normal use?** Trace each path that produces the state or the input. Name the person or the
+program that takes one, and the steps.
+
+- Failures that happen to a running system are normal use. Those include a database error, a timeout, a crash, a
+  cancelled request, and two requests at once.
+- A person who runs a documented command, a build, or the test suite counts.
+- An attacker counts when the feature takes input across a trust boundary. Name the boundary and what the attacker
+  gains.
+- A direct database write, a hand-made call to an internal service, and a probe test's fake do not count. Neither does
+  a response that a third party has never been seen to send.
+- When a stored state is the trigger, list every writer. Say whether each one can produce it.
+
+Record it as `**Reach:** <who, and by what steps>`, `**Reach:** none; <the paths traced>`, or
+`**Reach:** unproven; <the check that would settle it>`.
+
+The rule in `rules/decision-making.md` that a named failure mode is current ranks the options for a fix. It does not
+show that anyone can reach the bug.
 
 ## Ideas
 

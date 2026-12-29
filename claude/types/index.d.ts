@@ -88,6 +88,8 @@ export type BugStatus =
   | 'already-closed'
   | 'needs-design'
   | 'by-design-candidate'
+  | 'purpose-unknown'
+  | 'unreachable'
   | 'inconclusive'
   | 'rolled-back'
   | 'blocked'
