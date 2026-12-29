@@ -293,6 +293,33 @@ What the user has stated about who may see and do what in this project.
 - When the user changes a statement, replace its line and give it the new date. When the user settles a line under
   `## Not Stated`, move it.
 
+### Topics
+
+These are the topics a threat model covers. Use them to see which topic a harm claim falls under, and to phrase the
+question when the file is silent. `/threat-model` interviews the user on each one.
+
+A harm claim cannot be judged without the first six:
+
+- **Users and roles:** who signs in, and what each role may read and change
+- **Outsiders:** whether anyone unauthenticated reaches the service, and from which network
+- **Operators:** who reads the logs, databases, backups, and metrics, and whether they may see user content
+- **Sensitive data:** which stored data is private, and which is a credential that works for whoever holds it
+- **Second copies:** whether logs, caches, backups, and outside services may hold that data
+- **Deletion:** whether a deleted item must also leave those copies, and by when
+
+The rest apply only when the project has the feature:
+
+- **Tenancy:** whether one user or tenant may see another's data
+- **Untrusted input:** which inputs come from someone other than the signed-in user, such as uploads, fetched pages,
+  and webhooks
+- **Shared links:** what a link holder can do, and for how long
+- **Third parties:** which outside services receive user data
+- **Clients:** whether a browser extension, a CLI, or a mobile app is trusted as much as the server
+- **Out of scope:** the adversaries the user has decided not to defend against, such as someone with access to the
+  host
+
+A project may state more than these. The list is where to start, not a limit.
+
 ### Recording an Answer
 
 When the user answers a question about a harm or the threat model, write the answer to the file at once. This holds
