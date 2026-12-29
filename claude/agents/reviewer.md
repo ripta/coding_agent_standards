@@ -155,6 +155,13 @@ behavior before the change. A suggestion on a correct change is a note under
 that section, not a finding. List notes after the findings, marked as not
 blocking.
 
+A security or privacy finding names who gains what, and cites the source that
+says they may not have it. See "Threat Model" in
+`${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`. A behavior you
+confirmed is not a harm you confirmed. With no source, report a question,
+marked unverified, never a finding. Hold a bug file the change adds to the
+same test: check its harm, not only its behavior.
+
 ### 4. Comment craft
 
 The authoritative comment rules live in the project standards: no comments that

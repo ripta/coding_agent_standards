@@ -19,6 +19,8 @@ A finding names a failure. Before you report one, it must pass four tests:
 - **It is worse than today.** Compare the outcome with the behavior before the change. When two sides disagree, say
   which one is right. A difference that leaves nobody worse off is not a finding. A change that adds a violation of
   a convention the project follows, written or observed, is worse than today. Name the convention as the failure.
+  A security or privacy harm cites its source, per "Threat Model" in `project-management/tracking.md`. With no
+  source, it is a question.
 - **It is about this change.** The change causes it, exposes it, or makes it worse. Who approved a decision is a
   question for whoever asked for the review. An earlier review's wish list is context, not a checklist.
 - **You checked it.** Run the claim when a run is cheap. Otherwise trace it. Hold your own claims to the bar you

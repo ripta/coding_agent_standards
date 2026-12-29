@@ -133,6 +133,9 @@ new permission". It also covers a missing benefit, such as "it adds nothing the 
 before ranking on it: read the code or the docs, or run a probe. An unchecked claim moves nothing, however likely it
 seems.
 
+A harm that an option avoids is such a claim. It needs a source, per "Threat Model" in
+`project-management/tracking.md`. With no source, ask whether the harm is real before you rank on it.
+
 When a claim cannot be checked before the decision, rank on the checked facts alone. If the claim would change the
 recommendation were it true, make the recommendation conditional on it. Name the check that settles it, and schedule
 that check first, such as the first item of the first milestone.
