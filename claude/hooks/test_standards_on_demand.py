@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -186,6 +187,60 @@ def test_an_unusable_session_id_names_the_docs_without_state(env: dict, tmp_path
         payload["session_id"] = session
     assert call(env, payload) is not None
     assert not (Path(env["HOME"]) / ".local" / "state" / "coding_agent_standards" / "escape").exists()
+
+
+MEDIA_TOOLS = [
+    "mcp__atlas-cloud__atlas_list_models",
+    "mcp__atlas-cloud__atlas_get_model_info",
+    "mcp__atlas-cloud__atlas_quick_generate",
+    "mcp__atlas-cloud__atlas_generate_video",
+    "mcp__plugin_studio_images__generate_image",
+    "mcp__painter__generate-images",
+    "mcp__painter__edit_image",
+    "mcp__voices__text_to_speech",
+    "mcp__clips__image-to-video",
+]
+
+
+def mcp(env: dict, name: str, *, session: str = "s1") -> str | None:
+    payload = {"hook_event_name": "PreToolUse", "session_id": session, "tool_name": name, "tool_input": {}}
+    return call(env, payload)
+
+
+@pytest.mark.parametrize("name", MEDIA_TOOLS)
+def test_media_generation_tools_of_any_vendor_name_the_media_practice(env: dict, name: str) -> None:
+    assert named(mcp(env, name)) == ["media-generation.md"]
+
+
+def test_media_generation_is_named_once_per_session(env: dict) -> None:
+    assert mcp(env, MEDIA_TOOLS[0]) is not None
+    assert mcp(env, MEDIA_TOOLS[3]) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mcp__atlas-cloud__atlas_get_balance",
+        "mcp__compute__create_image",
+        "mcp__reports__generate_report",
+        "mcp__images__generate_report",
+        "generate_image",
+    ],
+)
+def test_other_tools_add_nothing(env: dict, name: str) -> None:
+    assert mcp(env, name) is None
+
+
+@pytest.mark.parametrize("name", MEDIA_TOOLS)
+def test_the_registered_matcher_admits_every_media_tool(name: str) -> None:
+    """A tool the matcher leaves out never reaches the hook, whatever the hook would say."""
+    config = json.loads((HOOK.parent / "hooks.json").read_text())
+    matchers = [
+        entry["matcher"]
+        for entry in config["hooks"]["PreToolUse"]
+        if any(HOOK.name in hook["command"] for hook in entry["hooks"])
+    ]
+    assert any(re.fullmatch(matcher, name) for matcher in matchers)
 
 
 @pytest.mark.parametrize("payload", ["not json", "[]", {"tool_name": "Bash", "tool_input": {"command": "ls"}}])

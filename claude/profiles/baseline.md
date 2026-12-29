@@ -25,7 +25,8 @@ Minimal standards applied to all projects.
 ## On Demand
 
 Most sessions never touch these, so they stay out of startup context. The plugin's `standards-on-demand.py` hook names
-them the first time a session reads or changes a matching file. Read them before that work when no hook runs.
+them the first time a session reads or changes a matching file, or calls a matching tool. Read them before that work
+when no hook runs.
 
 - `~/.claude/coding-standards-current/project-management/glossary.md` before working on proposals, ADRs, or the queue
 - `~/.claude/coding-standards-current/project-management/proposals.md` before working on proposals, ADRs, or the queue
@@ -35,3 +36,4 @@ them the first time a session reads or changes a matching file. Read them before
 - `~/.claude/coding-standards-current/practices/makefile.md` before working on a Makefile
 - `~/.claude/coding-standards-current/practices/check-scope.md` before choosing which tests a change runs
 - `~/.claude/coding-standards-current/practices/published-artifacts.md` before publishing an image or package
+- `~/.claude/coding-standards-current/practices/media-generation.md` before generating media with a paid service

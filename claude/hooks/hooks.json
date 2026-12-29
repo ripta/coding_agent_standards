@@ -119,6 +119,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*(generate|edit|[_-]to[_-]|atlas_).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/standards-on-demand.py",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [

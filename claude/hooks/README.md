@@ -120,6 +120,11 @@
   docs to read. A build file that can publish is a `cloudbuild*.yaml`, a `.goreleaser.yaml`, a Dockerfile or
   Containerfile, or a GitHub Actions workflow. It matches a file's resolved path too, so a symlinked `spec/`
   directory counts. It never blocks a call.
+- `PreToolUse` on MCP tools that generate media also runs `standards-on-demand.py`, which names
+  `practices/media-generation.md` once per session. It goes by the tool's name, such as `generate_image` or
+  `text_to_speech`, so it covers any vendor that uses such names. It also knows the Atlas Cloud tools that list and
+  describe models. Add a vendor whose tools have other names to `MEDIA_TOOL` in the script, and check that the matcher
+  in `hooks.json` admits them.
 - `PostToolUse` on `Edit|Write` runs `format-edited-file.sh`. It runs `make fmt-select FILES=<path>` on the edited
   file, in the repo that holds it, when that repo has the target. See "Formatting Edited Files" in
   `practices/makefile.md`.
