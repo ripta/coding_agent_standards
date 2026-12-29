@@ -2,9 +2,10 @@
 name: bug-triage
 description: |
   Verify the oldest open bug in the project's bugs directory. Reproduce it against
-  the current build, then close it if fixed. Find what the feature is for and who
-  can reach the bug before calling it one. If it reproduces but a contract says
-  the behavior is intended, offer to close it as by design. If it is still a bug,
+  the current build, then close it if fixed. Find what the feature is for, who
+  can reach the bug, and who it harms before calling it one. If it reproduces
+  but a contract says the behavior is intended, offer to close it as by design.
+  If it is still a bug,
   estimate the fix's size and design decisions, then recommend fixing it now,
   opening a proposal, or closing it as won't fix. Reconciles the bug index when
   a bug file is already closed. Works one bug per run.
@@ -94,8 +95,8 @@ that is the only question this step may raise.
    test against the current build. A passing regression test is strong evidence the bug is fixed.
 3. Build the project.
 4. Reproduce the bug best-effort, using the exact snippet, commands, and flags from the report.
-5. When it reproduces, do "Purpose and reach" below. A claim that is true, or a function that can be made to misbehave,
-   is not yet a bug.
+5. When it reproduces, do "Purpose, reach, and harm" below. A claim that is true, or a function that can be made to
+   misbehave, is not yet a bug.
 6. Shell discipline:
    - When `cg_run` is available, run commands through it. It captures stdout and stderr separately, so you never need
      redirection such as `>` or `2>&1`.
@@ -112,16 +113,23 @@ that is the only question this step may raise.
      rests on a guess.
    - **NOT REACHABLE.** It reproduces only from a state or an input that nobody produces in normal use, or that nobody
      can show anyone produces.
-   - **STILL A BUG.** It reproduces deterministically, it defeats the purpose you cited, and you can name who meets it.
+   - **NO HARM SHOWN.** It reproduces, and someone meets it, but no source shows that anyone is worse off. The harm
+     rests on a threat model or a sensitivity that somebody assumed.
+   - **STILL A BUG.** It reproduces deterministically, and it defeats the purpose you cited. You can name who meets it,
+     and what they lose.
 
-### Purpose and reach
+### Purpose, reach, and harm
 
-Answer both questions by "Purpose and Reach" in `${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`. Read that
-section now. Record each answer in the bug file, next to the status. The lines may already be there, from the filer or
-an earlier run. Check what they cite before you rely on them.
+Answer the three questions by "Purpose, Reach, and Harm" in
+`${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`. Read that section now. Record each answer in the bug file,
+next to the status.
+
+The lines may already be there, from the filer or an earlier run. Check what they cite before you rely on them. A harm
+the filer stated is a claim like any other. Open its source.
 
 Judge the bug against the purpose you cited. A case the feature was never meant to handle is BY DESIGN when a source
-says so. When no source does, it is PURPOSE UNKNOWN. A reach of `none` or `unproven` is NOT REACHABLE.
+says so. When no source does, it is PURPOSE UNKNOWN. A reach of `none` or `unproven` is NOT REACHABLE. A harm of
+`unknown` is NO HARM SHOWN.
 
 ## Step 4: Act on the outcome
 
@@ -172,6 +180,29 @@ the trace shows that nobody reaches the bug. Recommend the second when reach is 
 - **Amend the bug report.** Act as "Amend the bug report" below says, without an estimate. Name the check that would
   settle the reach.
 - **Fix it anyway.** The user accepts a fix for a case nobody meets today. Go to "STILL A BUG".
+
+### NO HARM SHOWN: ask whether it matters
+
+Never pick a threat model yourself. Never estimate a fix, and never offer one. The user has not yet said that anything
+is wrong.
+
+Ask the user in one AskUserQuestion call. The question text says what the behavior is, and that you confirmed it. It
+says that no source shows a harm, and where you looked. Offer these options:
+
+- **It harms nobody.** Close the bug, as "Won't fix" below says, without an estimate. The resolution records the
+  user's answer, and the conditions that would reopen it.
+- **One option per condition that would make it a harm**, two at most. Each states the condition as a fact about the
+  project, such as who can read a log. Picking one says that it holds.
+- **Amend the bug report.** Append the confirmed repro and the conditions. Add a `Triaged:` line with today's date,
+  such as `**Triaged:** 2026-11-27 (reproduces; harm unknown)`. The bug stays open.
+
+Mark the option the evidence supports best, and name that evidence. With no evidence either way, mark the first.
+
+When the user says a condition holds, record it on the `Harm:` line as the user's, with today's date. Then classify
+the bug again.
+
+When the user asks why it would matter, answer with what you checked and what nobody has shown. See "When a Bug Is
+Challenged" in `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
 
 ### STILL A BUG: estimate, then offer
 
@@ -283,6 +314,7 @@ report in Step 6.
 | BY DESIGN                                            | Append the contract and the repro. Leave it open. Add no `Triaged:` line | `by-design-candidate` |
 | PURPOSE UNKNOWN                                      | Record the `Purpose:` line. No estimate. Add no `Triaged:` line          | `purpose-unknown`     |
 | NOT REACHABLE                                        | Record the `Reach:` line. No estimate. Add no `Triaged:` line            | `unreachable`         |
+| NO HARM SHOWN                                        | Record the `Harm:` line. No estimate. Add no `Triaged:` line             | `harm-unknown`        |
 | STILL A BUG, small or medium, every decision trivial | Record the estimate. Write no fix yet                                    | `fix-candidate`       |
 | STILL A BUG, large, or any non-trivial decision      | Record the estimate. Add no `Triaged:` line                              | `needs-design`        |
 | INCONCLUSIVE                                         | Append Investigation Notes and a `Triaged:` line, as above               | `inconclusive`        |
@@ -291,14 +323,16 @@ Unattended mode never sets `by-design` or `wont-fix`. Only the user closes a bug
 report names the contract by file and line. Like `needs-design`, it gets no `Triaged:` line, so the user's next
 interactive run finds it.
 
-A `purpose-unknown` or `unreachable` bug is never fixed unattended, however small the fix looks. It gets no `Triaged:`
-line either, for the same reason. The report says where you looked for the purpose, or which paths you traced.
+A `purpose-unknown`, `unreachable`, or `harm-unknown` bug is never fixed unattended, however small the fix looks. It
+gets no `Triaged:` line either, for the same reason. The report says where you looked for the purpose, which paths you
+traced, or what would have to be true for the behavior to harm someone.
 
 A `needs-design` bug gets no `Triaged:` line on purpose. The line would also hide it from the user's interactive runs
 for a month, and those runs are where its design gets settled. The estimate keeps the next run from redoing the
 analysis.
 
-A `needs-design` or `fix-candidate` report quotes the `Purpose:` and `Reach:` lines. The caller has both challenged.
+A `needs-design` or `fix-candidate` report quotes the `Purpose:`, `Reach:`, and `Harm:` lines. The caller has all three
+challenged.
 
 A `fix-candidate` report lists each design decision and why it is trivial, and the files the fix would touch. The
 caller has the estimate checked. Then it may run you again as `unattended fix <bug file> [build command]`. In that run,
@@ -344,9 +378,9 @@ Summarize concisely:
 
 - Which bug was selected, and any index rows reconciled or bugs skipped along the way.
 - The verification outcome, and how you reached it: what you built and ran.
-- The purpose and the reach you recorded, with their sources.
-- The action taken: closed as fixed, closed as by design with its contract, closed as won't fix, purpose asked and the
-  answer, fix offered and its result, proposal opened, or inconclusive.
+- The purpose, the reach, and the harm you recorded, with their sources.
+- The action taken: closed as fixed, closed as by design with its contract, closed as won't fix, purpose or harm asked
+  and the answer, fix offered and its result, proposal opened, or inconclusive.
 - Each commit subject. Or the files left uncommitted, and why.
 
 In unattended mode, the first line of the report is the outcome word from "Unattended outcomes", alone. Follow it with
@@ -359,7 +393,8 @@ the bug file's path and every file this run edited.
   the ask-once flow in `skills/README.md`. Step 1 asks only for a component when `locate` finds several, and for a
   build command it cannot find. Unattended mode asks nothing.
 - Never push. Commit by Step 5. A run that may commit and ends with its edits uncommitted is not done.
-- Never fix or estimate a bug whose purpose you cannot cite, or whose reach you cannot show, unless the user says to.
+- Never fix or estimate a bug whose purpose you cannot cite, whose reach you cannot show, or whose harm no source
+  shows, unless the user says to.
 - Resolve a trivial design decision yourself and state why in the question. Ask about every non-trivial one. Never
   break a tie between equally good options on your own.
 - A fix always lands with a regression test that failed before it.

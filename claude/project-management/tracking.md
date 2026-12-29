@@ -164,9 +164,9 @@ A bug the filer could not confirm stays `open`. A `**Validation:**` line under t
 it did not confirm the bug, such as `**Validation:** not confirmed; the repro needs a second node`. `bug-triage`
 reproduces it later.
 
-Two more lines under the status, `**Purpose:**` and `**Reach:**`, say why the behavior is a bug. The filer writes both,
-and `bug-triage` checks them. See "Purpose and Reach" below. A bug filed before these lines existed may lack them.
-`bug-triage` adds them.
+Three more lines under the status, `**Purpose:**`, `**Reach:**`, and `**Harm:**`, say why the behavior is a bug. The
+filer writes all three, and `bug-triage` checks them. See "Purpose, Reach, and Harm" below. A bug filed before these
+lines existed may lack them. `bug-triage` adds them.
 
 `fixed`, `not-reproducible`, `by-design`, and `wont-fix` close a bug. The others leave it open. Two of the closed
 statuses need a `**Resolution:**` line under the status, which says why the bug closed:
@@ -183,9 +183,10 @@ The directory's index opens with a short note on the format, then a table with o
 Status, and Summary. The Bug cell links the file. The file's `**Status:**` line is the authority, and the index mirrors
 it. Change both in the same commit.
 
-### Purpose and Reach
+### Purpose, Reach, and Harm
 
-A claim that is true, or a function that can be made to misbehave, is not yet a bug. Answer two questions from evidence.
+A claim that is true, or a function that can be made to misbehave, is not yet a bug. Answer three questions from
+evidence.
 
 **Purpose: what is the feature for?** Cite the source by file and line. The sources are a doc, a proposal or an ADR, a
 decision the user recorded, and the control that sets the behavior, with its label and its default.
@@ -208,13 +209,37 @@ program that takes one, and the steps.
   cancelled request, and two requests at once.
 - A person who runs a documented command, a build, or the test suite counts.
 - An attacker counts when the feature takes input across a trust boundary. Name the boundary and what the attacker
-  gains.
+  gains. That gain is the harm, and it needs the source that Harm asks for.
 - A direct database write, a hand-made call to an internal service, and a probe test's fake do not count. Neither does
   a response that a third party has never been seen to send.
 - When a stored state is the trigger, list every writer. Say whether each one can produce it.
 
 Record it as `**Reach:** <who, and by what steps>`, `**Reach:** none; <the paths traced>`, or
 `**Reach:** unproven; <the check that would settle it>`.
+
+**Harm: who is worse off, and what do they lose?** Name the person or the program, and the loss. A loss is a wrong
+result, lost data, lost time or money, or access that someone should not have.
+
+- When the behavior defeats the purpose you cited, the harm is that purpose lost. Say what its user no longer gets.
+  The purpose's source covers it.
+- A harm that the purpose does not state needs a source of its own. An exposure, a privacy loss, and a security hole
+  are of this kind.
+- For an exposure, name what is exposed and who can now read it. Then show that this reader could not read it before,
+  and should not. Cite a source for each. A copy of data in a second place is not a harm. A log, a cache, a backup,
+  and a browser's history are such places.
+- The threat model is the user's to state. It says who the adversaries are, who may read what, which data is
+  sensitive, and what a deletion promises. Its sources are a doc, an ADR, a decision the user recorded, and an access
+  rule in the code or the deployment's config.
+- Never infer a threat model from the kind of data or feature involved, or from an earlier fix. A fix that kept one
+  value out of a log does not make every value in that log a secret.
+- Data that could be sensitive is not shown to be. Name a stored instance, or the source that says so. An example you
+  made up is not evidence.
+
+Record it as `**Harm:** <who loses what>, per <source>`, or
+`**Harm:** unknown; <what would have to be true for it to harm someone>`.
+
+An unknown harm is a question for the user. Ask whether those conditions hold. Never ask which fix to take, and never
+list fixes, until the user has said that one does.
 
 The rule in `rules/decision-making.md` that a named failure mode is current ranks the options for a fix. It does not
 show that anyone can reach the bug.

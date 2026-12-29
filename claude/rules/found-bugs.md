@@ -9,11 +9,13 @@ A bug here includes a suspected one. Code that disagrees with its docs, its help
 
 - Check every bug against the code before acting on it. Reproduce it when that is cheap: run the command, or write the
   failing test. Otherwise trace the code path.
-- Cite what the feature is for, and name who meets the bug in normal use, per "Purpose and Reach" in
-  `project-management/tracking.md`. A control that nothing reads is itself the bug.
+- Cite what the feature is for, name who meets the bug in normal use, and name who it harms. See
+  "Purpose, Reach, and Harm" in `project-management/tracking.md`. A control that nothing reads is itself the bug.
+- A harm needs a source. Never assume a threat model. A behavior you confirmed is not a harm you confirmed.
 - When the code is right, there is nothing to file. When a trace shows that nobody can reach the bug, report the trace,
   and neither fix nor file it.
-- When the purpose is unknown or the reach is unproven, never fix it. Ask the user the purpose, or file it so marked.
+- When the purpose is unknown, the reach is unproven, or the harm is unknown, never fix it. Ask the user what the
+  feature is for, or whether anyone is harmed. Never ask which fix to take. Or file it so marked, with no fix listed.
 - When the check neither confirms nor refutes the bug, file it anyway, marked as not confirmed.
 
 ## Fix It or File It
@@ -47,6 +49,16 @@ A fix follows the usual rules:
   directory lives there.
 - A subagent that cannot commit, or may not edit outside its brief, reports the bug to its coordinator instead. The
   coordinator fixes it or files it.
+
+## When a Bug Is Challenged
+
+The user may ask why a bug is a problem. That asks for your evidence. It does not ask you to drop the bug, or to defend
+it.
+
+- Answer once: what you checked, what you assumed, and what follows from the checked part alone.
+- Change your conclusion only on new evidence, and name it. The user's doubt is not evidence.
+- Never argue from examples you made up. Say what would have to be true, and that nobody has shown it.
+- When an assumption carried the bug, correct the bug file. Then ask the question the assumption skipped.
 
 ## Report It
 

@@ -11,17 +11,17 @@ const NAME = 'bug-sweep'
 
 const STATUSES: readonly BugStatus[] = [
   'pending', 'in-progress', 'fixed', 'closed', 'already-closed', 'needs-design', 'by-design-candidate',
-  'purpose-unknown', 'unreachable', 'inconclusive', 'rolled-back', 'blocked',
+  'purpose-unknown', 'unreachable', 'harm-unknown', 'inconclusive', 'rolled-back', 'blocked',
 ]
 const STEPS: readonly SweepStep[] = [
   'baseline', 'approving', 'triaging', 'critiquing', 'fixing', 'checking', 'attributing', 'finished', 'stopped',
 ]
 const ENDED: ReadonlySet<SweepStep> = new Set(['finished', 'stopped'])
 const OPEN: ReadonlySet<BugStatus> = new Set(['pending', 'in-progress'])
-// The bugs left for a person: a design call, a by-design or purpose question, a bug that nobody seems to reach, or a
-// result to look at again.
+// The bugs left for a person: a design call, a by-design or purpose question, or a result to look at again. A bug
+// that nobody seems to reach, or that harms nobody a source names, is left too.
 const FOR_PERSON: ReadonlySet<BugStatus> = new Set([
-  'needs-design', 'by-design-candidate', 'purpose-unknown', 'unreachable', 'inconclusive',
+  'needs-design', 'by-design-candidate', 'purpose-unknown', 'unreachable', 'harm-unknown', 'inconclusive',
 ])
 
 // Each status has a glyph of its own, so the color never carries it alone.
@@ -35,6 +35,7 @@ const GLYPH: Record<BugStatus, string> = {
   'by-design-candidate': '◇',
   'purpose-unknown': '◈',
   unreachable: '⊘',
+  'harm-unknown': '≈',
   inconclusive: '?',
   'rolled-back': '↺',
   blocked: '✗',
@@ -47,6 +48,7 @@ const COLOR: Partial<Record<BugStatus, ThemeKey>> = {
   'by-design-candidate': 'warning',
   'purpose-unknown': 'warning',
   unreachable: 'warning',
+  'harm-unknown': 'warning',
   'rolled-back': 'error',
   blocked: 'error',
 }
