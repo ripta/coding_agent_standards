@@ -22,28 +22,41 @@ A draft is any output made to explore or iterate. A final is one the user means 
 - Check the live catalog for the newest version of a model. A connector's suggested order can name older ones
 - Never quote a price from memory, or from this file. Prices and discounts change
 
-## Edits and Upscales
+## Iterating
 
-These come from one edit and one upscale. Treat them as hints until more work backs them.
+These come from two image projects in one illustration style, on one model family. Expect other styles and models to
+differ.
 
-- Fix a small problem by editing the draft, not by generating it again. Name each change, and list what must stay the
-  same. Then compare the result with the draft
-- Treat a model's upscale as a redraw, not an enlargement. One upscale kept the composition but invented fine detail
-- Settle the composition at the draft size first, then upscale once. Compare the result with the source at full size.
-  Look hardest at faces, text, logos, and anything that must stay exact
+- Show the user a draft before redoing it. They may like one that misses the brief
+- Fix a problem by editing the draft, not by generating it again. Name the change, and list what must stay the same. In
+  the edits compared pixel by pixel, the rest of the image stayed as it was
+- Make one change per edit. An edit that asked for four changes left two of them undone. When an object keeps its size,
+  ask to remove it and draw a new one at the size you want
+- After an edit, check every change it asked for. A skipped change is easy to miss when another one worked
+- For a set of images, pass one approved draft as the style reference for the rest. Tell the model to copy its style,
+  and not its objects or layout
 
-## Waiting and Results
+## Upscales
 
-These come from one session and one small test. The test ran each model once, on three images in one style. It had no
-photos and no text inside an image.
+- Treat a model's upscale as a redraw, not an enlargement. Every upscale compared so far kept the composition, and
+  invented fine detail. One added wheels to a small cart
+- Settle the composition at the draft size first, then upscale once
+- Compare the result with the draft at full size. Look hardest at faces, small objects, text, logos, and anything that
+  must stay exact. Faint marks can come out looking more like writing
+- A comparison at the draft size does not show these changes. The upscaled image can match the draft there and still
+  differ up close
+
+## Waiting and Checking
 
 - For a few images, poll for the result in the main session. A subagent loads its own setup before its first poll. In
   the one case measured, that setup was nearly all of the subagent's tokens, and the polling was a small part
-- For a long batch, reuse one subagent, so its setup loads once. In the test, each later image added far fewer tokens
-  than the first
+- For a long batch, reuse one subagent, so its setup loads once
 - Set that subagent's model. Use Haiku when it only fetches files for the user to judge. Use Sonnet when it checks
-  images against the prompt. In the test, Sonnet matched Opus with no errors, and Haiku raised one false alarm
-- Give the checker a numbered list of requirements, and have it enlarge small details before judging them
+  images against the prompt. In two small tests on illustrations, Sonnet made no errors. Haiku made a few, and passed
+  one image that broke a requirement. Neither test had photos or readable text
+- Give the checker a numbered list of requirements, each with only one reading. "Upright" is unclear for a tilted pen.
+  Have it enlarge small details before judging them
+- A checker says whether an image meets the brief. Only the user says whether it is good
 - A preview attached to a result may be smaller than the file. Download the full file before judging fine detail
 - A sandboxed shell may need the output URL's host allowed before it can download
 
@@ -59,6 +72,8 @@ photos and no text inside an image.
   but an auto-submit limit set on the deployment can start the job at once
 - A quote can be an estimate. Atlas Cloud holds an amount at submission and settles it on actual usage. The Developer
   editions of Nano Banana 3 edit and upscale say that the request parameters alone set their price
+- Pass a result's output URL straight into the next edit or upscale. A new result can be missing from the asset library
+  for a while
 - Parameter names differ between models. Input images are `reference_images` on `google/nano-banana-3-developer/edit`
   and `images` on `bytedance/seedream-v5.0-pro/edit`. A call that fails validation costs nothing, and its error lists
   every accepted parameter
