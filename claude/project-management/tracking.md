@@ -268,6 +268,10 @@ The file is `threat-model.md`, beside the proposals directory. `proposals.py loc
 a repo with several components that keep their own specs, each component has its own. Read it before you judge a
 harm.
 
+The file is optional. A project with none works as before, and no work waits for one. Only a harm claim needs a
+source, and the other sources still count. A claim with no source becomes one question to the user. An unattended run
+leaves that claim to the user and goes on.
+
 It opens with a title and one line on what it is. Two lists follow:
 
 ```markdown
