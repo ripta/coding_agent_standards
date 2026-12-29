@@ -127,6 +127,10 @@ next to the status.
 The lines may already be there, from the filer or an earlier run. Check what they cite before you rely on them. A harm
 the filer stated is a claim like any other. Open its source.
 
+Read the project's threat model file before you judge the harm. It is the `threat_model` path that Step 1's `locate`
+printed. See "Threat Model" in the same `tracking.md`. A line under its `## Stated` list is a source. No file, or no
+line that covers the case, means the harm has no source there.
+
 Judge the bug against the purpose you cited. A case the feature was never meant to handle is BY DESIGN when a source
 says so. When no source does, it is PURPOSE UNKNOWN. A reach of `none` or `unproven` is NOT REACHABLE. A harm of
 `unknown` is NO HARM SHOWN.
@@ -200,6 +204,9 @@ Mark the option the evidence supports best, and name that evidence. With no evid
 
 When the user says a condition holds, record it on the `Harm:` line as the user's, with today's date. Then classify
 the bug again.
+
+Whatever the user picks, write what they stated to the threat model file, per "Recording an Answer" in `tracking.md`.
+A condition they neither confirmed nor denied goes under its `## Not Stated` list. Do not ask whether to record it.
 
 When the user asks why it would matter, answer with what you checked and what nobody has shown. See "When a Bug Is
 Challenged" in `${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`.
@@ -366,6 +373,7 @@ When the user asked for a commit, or the project's rules allow commits on the us
    specs repo, commit the fix and its test in the code repo, then the bug file and the index in the specs repo. A fix
    inside a submodule is committed in the submodule first. The code repo's pointer bump is then a commit of its own.
 4. Commit every other outcome as one commit of the bug file, the index, and any new proposal and proposal index row.
+   The threat model file goes in that commit when this run wrote it.
    Commit the index rows Step 2 reconciled in a commit of their own, before it.
 5. Run `git status` once more, in each of those repos. Every file this run edited is committed, or the report says why
    it is not.
@@ -381,6 +389,7 @@ Summarize concisely:
 - The purpose, the reach, and the harm you recorded, with their sources.
 - The action taken: closed as fixed, closed as by design with its contract, closed as won't fix, purpose or harm asked
   and the answer, fix offered and its result, proposal opened, or inconclusive.
+- Each line this run wrote to the threat model file.
 - Each commit subject. Or the files left uncommitted, and why.
 
 In unattended mode, the first line of the report is the outcome word from "Unattended outcomes", alone. Follow it with

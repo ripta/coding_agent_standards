@@ -192,8 +192,9 @@ that file means that directory, since a subagent reads the file raw.
    line's path itself. When the report describes a symptom of another defect, such as a control that nothing reads, it
    names that defect.
 
-   It also opens the source the `Harm:` line cites, and checks that the source names who loses what. A threat model or
-   a sensitivity that no source states fails that check.
+   It also opens the source the `Harm:` line cites, and checks that the source names who loses what. Give it the
+   project's threat model file when `locate` reports one. A threat model or a sensitivity that no source states fails
+   that check.
 
    Second, only when the report stands, it finds any decision that is non-trivial, missing, or more than a medium fix.
    It checks that the triage judged no design call trivial that the bug file names, unless a recorded decision settles

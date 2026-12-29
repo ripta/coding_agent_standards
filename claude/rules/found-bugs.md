@@ -11,7 +11,8 @@ A bug here includes a suspected one. Code that disagrees with its docs, its help
   failing test. Otherwise trace the code path.
 - Cite what the feature is for, name who meets the bug in normal use, and name who it harms. See
   "Purpose, Reach, and Harm" in `project-management/tracking.md`. A control that nothing reads is itself the bug.
-- A harm needs a source. Never assume a threat model. A behavior you confirmed is not a harm you confirmed.
+- A harm needs a source. Never assume a threat model. A behavior you confirmed is not a harm you confirmed. See
+  "Threat Model" in `project-management/tracking.md`.
 - When the code is right, there is nothing to file. When a trace shows that nobody can reach the bug, report the trace,
   and neither fix nor file it.
 - When the purpose is unknown, the reach is unproven, or the harm is unknown, never fix it. Ask the user what the

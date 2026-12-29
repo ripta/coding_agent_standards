@@ -112,6 +112,8 @@ specs. The same rule finds that component's bugs directory. See "Bugs" below for
 Ideas live in one file, `ideas.md`, beside the proposals directory, such as `spec/ideas.md` next to `spec/proposals/`.
 Use the file that exists. See "Ideas" below for the format.
 
+The threat model lives in one file, `threat-model.md`, beside the proposals directory. See "Threat Model" below.
+
 ### Index File Name
 
 A proposals directory has exactly one index. So does a bugs directory. It is named `index.md` or `README.md`. A new
@@ -130,7 +132,8 @@ own instructions override it.
    `coding-standards:` line at session start names. The command searches up from the current directory, or from
    `--start DIR`. It takes the nearest proposals directory, as "Specs Directory" names the locations. It stops at the
    repo boundary, a `.git` directory or file. It prints JSON with `repo_root`, `proposals_dir`, `index`, `queue`,
-   `history`, `ideas`, `bugs_dir`, and `bugs_index`. Each is an absolute path, or null when nothing was found.
+   `history`, `ideas`, `threat_model`, `bugs_dir`, and `bugs_index`. Each is an absolute path, or null when nothing
+   was found.
 2. **Which component.** A monorepo can keep a proposals directory per component. A root that keeps its own proposals
    directory hides theirs from a search that starts there. A root that keeps none searches below it, checked-out
    submodules included. A single component found there is returned as found, with `found_below` set to true. Pass
@@ -224,25 +227,82 @@ result, lost data, lost time or money, or access that someone should not have.
   The purpose's source covers it.
 - A harm that the purpose does not state needs a source of its own. An exposure, a privacy loss, and a security hole
   are of this kind.
-- For an exposure, name what is exposed and who can now read it. Then show that this reader could not read it before,
-  and should not. Cite a source for each. A copy of data in a second place is not a harm. A log, a cache, a backup,
-  and a browser's history are such places.
-- The threat model is the user's to state. It says who the adversaries are, who may read what, which data is
-  sensitive, and what a deletion promises. Its sources are a doc, an ADR, a decision the user recorded, and an access
-  rule in the code or the deployment's config.
-- Never infer a threat model from the kind of data or feature involved, or from an earlier fix. A fix that kept one
-  value out of a log does not make every value in that log a secret.
-- Data that could be sensitive is not shown to be. Name a stored instance, or the source that says so. An example you
-  made up is not evidence.
+- That source follows "A Harm Needs a Source" under "Threat Model" below.
 
 Record it as `**Harm:** <who loses what>, per <source>`, or
 `**Harm:** unknown; <what would have to be true for it to harm someone>`.
 
 An unknown harm is a question for the user. Ask whether those conditions hold. Never ask which fix to take, and never
-list fixes, until the user has said that one does.
+list fixes, until the user has said that one does. Record the answer as "Recording an Answer" below says.
 
 The rule in `rules/decision-making.md` that a named failure mode is current ranks the options for a fix. It does not
 show that anyone can reach the bug.
+
+## Threat Model
+
+A project's threat model is what its user has stated about who may see and do what. It says who the adversaries are,
+who may read what, which data is sensitive, and what a deletion promises. Only the user states it. A session cites it,
+or asks.
+
+### A Harm Needs a Source
+
+This rule covers every claim that something exposes, leaks, or endangers. Such a claim can sit in a bug, a review
+finding, a proposal's Motivation or Risks, or an option's ranking. A benefit that consists of avoiding a harm is the
+same claim.
+
+- The sources are the threat model file, a doc, an ADR, a decision the user recorded, and an access rule in the code
+  or the deployment's config. Cite one by file and line.
+- For an exposure, name what is exposed and who can now read it. Then show that this reader could not read it before,
+  and should not. Cite a source for each. A copy of data in a second place is not a harm. A log, a cache, a backup,
+  and a browser's history are such places.
+- Never infer a threat model from the kind of data or feature involved, or from an earlier fix. A fix that kept one
+  value out of a log does not make every value in that log a secret.
+- Data that could be sensitive is not shown to be. Name a stored instance, or the source that says so. An example you
+  made up is not evidence.
+- A claim with no source is a question for the user. Ask whether the condition holds, before any question about what
+  to do. Until the user answers, the claim moves no option, blocks no change, and justifies no fix.
+
+### The File
+
+The file is `threat-model.md`, beside the proposals directory. `proposals.py locate` reports it as `threat_model`. In
+a repo with several components that keep their own specs, each component has its own. Read it before you judge a
+harm.
+
+It opens with a title and one line on what it is. Two lists follow:
+
+```markdown
+# Threat Model
+
+What the user has stated about who may see and do what in this project.
+
+## Stated
+
+- 2026-11-27: Every signed-in user may read every document.
+- 2026-11-27: Only the operator reads the server logs.
+
+## Not Stated
+
+- 2026-11-27: Whether a deleted document must also leave the backups. Asked for `20261127-short-name`.
+```
+
+- `## Stated` holds one statement per line, with the date the user made it. Keep the user's meaning, and their words
+  where they fit in a sentence.
+- `## Not Stated` holds each condition a session asked about that the user did not confirm or deny. It names what the
+  question was for. A line here is not a source. It only shows that the question was asked.
+- Every line is the user's. Never add your own reading of the code, a guess, or a subagent's claim.
+- When the user changes a statement, replace its line and give it the new date. When the user settles a line under
+  `## Not Stated`, move it.
+
+### Recording an Answer
+
+When the user answers a question about a harm or the threat model, write the answer to the file at once. This holds
+in every kind of session. Do not ask whether to record it.
+
+- When `locate` reports no file, create it beside the proposals directory. When the project has no proposals
+  directory, ask the user where it goes.
+- Commit it with the bug or the proposal that the answer settled, in the repo that owns the file. Where
+  `rules/git-workflow.md` does not allow commits, report the edit.
+- Name each line you wrote in your report, so the user can correct it.
 
 ## Ideas
 

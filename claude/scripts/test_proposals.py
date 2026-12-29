@@ -1486,7 +1486,8 @@ def _locate(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, dict |
 
 
 FULL_KEYS = [
-    "repo_root", "proposals_dir", "index", "queue", "history", "ideas", "bugs_dir", "bugs_index", "found_below"
+    "repo_root", "proposals_dir", "index", "queue", "history", "ideas", "threat_model", "bugs_dir", "bugs_index",
+    "found_below",
 ]
 
 
@@ -1496,7 +1497,7 @@ def test_locate_reports_every_path_of_a_full_specs_directory(
     """The skills read these keys by name, so the shape and the absolute paths are the contract."""
     _repo_with_proposals(tmp_path, "spec/proposals")
     spec = tmp_path / "spec"
-    for rel in ("proposals/index.md", "proposals/history.md", "ideas.md", "bugs/README.md"):
+    for rel in ("proposals/index.md", "proposals/history.md", "ideas.md", "threat-model.md", "bugs/README.md"):
         (spec / rel).parent.mkdir(parents=True, exist_ok=True)
         (spec / rel).write_text("# x\n")
     (tmp_path / "src" / "deep").mkdir(parents=True)
@@ -1513,6 +1514,7 @@ def test_locate_reports_every_path_of_a_full_specs_directory(
         "queue": str(spec / "proposals" / "queue.md"),
         "history": str(spec / "proposals" / "history.md"),
         "ideas": str(spec / "ideas.md"),
+        "threat_model": str(spec / "threat-model.md"),
         "bugs_dir": str(spec / "bugs"),
         "bugs_index": str(spec / "bugs" / "README.md"),
         "found_below": False,
@@ -1529,7 +1531,8 @@ def test_locate_reports_null_for_what_does_not_exist(
 
     assert code == 0, err
     assert found["proposals_dir"] == str(tmp_path / "docs" / "proposals")
-    assert all(found[k] is None for k in ("index", "queue", "history", "ideas", "bugs_dir", "bugs_index"))
+    absent = ("index", "queue", "history", "ideas", "threat_model", "bugs_dir", "bugs_index")
+    assert all(found[k] is None for k in absent)
     assert found["found_below"] is False
 
 
@@ -1820,7 +1823,8 @@ def test_locate_reports_the_bugs_dir_when_there_is_no_proposals_dir(
     assert code == 0, err
     assert found == {
         "repo_root": str(tmp_path), "proposals_dir": None, "index": None, "queue": None, "history": None,
-        "ideas": None, "bugs_dir": str(tmp_path / "bugs"), "bugs_index": str(tmp_path / "bugs" / "index.md"),
+        "ideas": None, "threat_model": None,
+        "bugs_dir": str(tmp_path / "bugs"), "bugs_index": str(tmp_path / "bugs" / "index.md"),
         "found_below": False,
     }
 
