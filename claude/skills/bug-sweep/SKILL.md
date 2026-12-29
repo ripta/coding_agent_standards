@@ -5,7 +5,8 @@ description: |
   without stopping to ask. Runs bug-triage on each bug once. Closes the fixed
   ones, fixes and commits the ones with a small fix and no design calls, and
   records an estimate on the ones that need design. Leaves a bug whose purpose
-  is unknown, or that nobody can reach, to the user. Explicit-only: it commits
+  is unknown, that nobody can reach, or that harms nobody a source names, to
+  the user. Explicit-only: it commits
   on the user's behalf once the user approves the run.
 argument-hint: "[build command]"
 disable-model-invocation: true
@@ -57,8 +58,8 @@ section when the tool is absent. Only you call it. A call from a subagent is den
   item 6, and `attributing` for item 7
 - Mark the bug in hand `in-progress`. When item 8 records its outcome, mark it `fixed` for a fix that landed,
   `rolled-back` for a fix left in a stash, or the outcome word it ended on: `closed`, `already-closed`,
-  `needs-design`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `inconclusive`, or `blocked`. A
-  `fix-candidate` ends as one of the others
+  `needs-design`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `harm-unknown`, `inconclusive`, or
+  `blocked`. A `fix-candidate` ends as one of the others
 - Put the commit subject, or the stash name of a rolled-back fix, in the bug's `commit`. Put a few words the user
   should see in its `note`, such as why the run stopped on it
 - Pass the number of known-red tests in `known_red`
@@ -169,9 +170,9 @@ that file means that directory, since a subagent reads the file raw.
    index row agree. When anything else changed, stop the run. Report the stray files, and leave them in place.
 
 3. **Act on the outcome.**
-   - `closed`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `inconclusive`: commit the bug file, and the
-     index when it changed. Check that a `by-design-candidate`, `purpose-unknown`, or `unreachable` bug is still open.
-     Only the user closes one of those.
+   - `closed`, `by-design-candidate`, `purpose-unknown`, `unreachable`, `harm-unknown`, `inconclusive`: commit the bug
+     file, and the index when it changed. Check that a `by-design-candidate`, `purpose-unknown`, `unreachable`, or
+     `harm-unknown` bug is still open. Only the user closes one of those.
    - `needs-design`: commit the bug file with its estimate. Then go to step 4. A question about something that is not a
      bug wastes the user's time.
    - `already-closed`: the index was right after all, or another session closed the bug mid-run. Note it and move on.
@@ -182,14 +183,18 @@ that file means that directory, since a subagent reads the file raw.
 
 4. **Challenge the report, then check the estimate.** Start a `design-critic` agent. Give it the bug file with its
    estimate, the decisions the triage agent judged trivial with its reasons, and the files the fix would touch. Give it
-   "Purpose and Reach" in `${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`, the outcomes from `bug-triage`
-   Step 3, and the definition of trivial and non-trivial from `bug-triage` Step 4. Do not tell it what verdict you
-   expect. It works in this order:
+   "Purpose, Reach, and Harm" in `${CLAUDE_SKILL_DIR}/../../project-management/tracking.md`, the outcomes from
+   `bug-triage` Step 3, and the definition of trivial and non-trivial from `bug-triage` Step 4. Do not tell it what
+   verdict you expect. It works in this order:
 
    First, it tries to show that the report is not a bug. It opens the source the `Purpose:` line cites, and checks that
    the source says so. It looks for a control, doc, or recorded decision that the triage missed. It traces the `Reach:`
    line's path itself. When the report describes a symptom of another defect, such as a control that nothing reads, it
    names that defect.
+
+   It also opens the source the `Harm:` line cites, and checks that the source names who loses what. Give it the
+   project's threat model file when `locate` reports one. A threat model or a sensitivity that no source states fails
+   that check.
 
    Second, only when the report stands, it finds any decision that is non-trivial, missing, or more than a medium fix.
    It checks that the triage judged no design call trivial that the bug file names, unless a recorded decision settles
@@ -198,7 +203,8 @@ that file means that directory, since a subagent reads the file raw.
    Act on its answer:
    - When it shows that the report is not a bug, remove the `Estimate:` line and write its evidence into the bug file.
      The bug is now `by-design-candidate` when a contract covers the behavior, `purpose-unknown` when no source supports
-     the purpose, or `unreachable` when the reach fails. Commit the bug file. Never close it.
+     the purpose, `unreachable` when the reach fails, or `harm-unknown` when no source shows the harm. Commit the bug
+     file. Never close it.
    - When it names another defect as the real one, write that into the bug file. The bug is now `needs-design`. Commit
      the bug file.
    - When the bug is `needs-design` and the report stands, add any decision it found, and commit. The bug stays
@@ -288,8 +294,8 @@ that file means that directory, since a subagent reads the file raw.
    run file.
 
 A bug that a subagent reported is not on the list. File it after the bug in hand, per
-`${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. Run that rule's purpose and reach test yourself first. The subagent's
-report is a claim, not the test. A filed bug waits for the next run.
+`${CLAUDE_SKILL_DIR}/../../rules/found-bugs.md`. Run that rule's purpose, reach, and harm test yourself first. The
+subagent's report is a claim, not the test. A filed bug waits for the next run.
 
 ## Stopping early
 
@@ -314,6 +320,8 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
 - Each `purpose-unknown` bug with the behavior and where the run looked. Ask what the feature is for. Do not ask which
   fix the user wants.
 - Each `unreachable` bug with the paths traced, or the check that would settle its reach.
+- Each `harm-unknown` bug with the behavior, and what would have to be true for it to harm someone. Ask whether that
+  holds. Do not ask which fix the user wants.
 - Each `by-design-candidate` bug with the contract it cites. `/bug-triage` asks the user whether to close it.
 - Each bug's check list: its suites with their reasons, the suites that went to CI, and what widened. Name the reach
   verdict, and say when the full suite was taken and why.
@@ -322,7 +330,7 @@ Keep it short. Give one line per bug: its file, its outcome, and its commit subj
   hidden, so the user should look at it.
 - Each stash, with its repo, and the bug it belongs to.
 - Each known-red test, and the bug that holds it.
-- Each bug filed during the run, and each reported one that failed the purpose and reach test.
+- Each bug filed during the run, and each reported one that failed the purpose, reach, and harm test.
 - Why the run stopped, when it stopped early.
 
 ## Rules

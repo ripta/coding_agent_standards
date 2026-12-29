@@ -6,7 +6,7 @@ and a SessionStart hook.
 
 Profiles leave the project-management docs, makefile.md, and the UI docs out of every session's
 startup context, since most sessions never need them. This hook names them when a session first
-reads or changes a proposal, an ADR, the queue, a Makefile, a web UI file, a Swift file that
+reads or changes a proposal, an ADR, the queue, a threat model, a Makefile, a web UI file, a Swift file that
 imports SwiftUI or AppKit, or a build file that can publish an image or release. It also names the
 media generation doc when a session first calls an MCP tool that generates media.
 
@@ -43,6 +43,7 @@ FILE_KEYS = {
 }
 
 PM_DIRS = {"proposals", "adrs", "adr"}
+PM_FILES = {"threat-model.md"}
 ADR_FILE = re.compile(r"^adr-\d+.*\.md$", re.IGNORECASE)
 MAKEFILES = {"Makefile", "makefile", "GNUmakefile"}
 WEB_UI_SUFFIXES = {".svelte", ".css", ".html", ".jsx", ".tsx"}
@@ -110,7 +111,7 @@ def group_for(path: str, content: object = None) -> str | None:
         parts = Path(spelling).parts
         name = parts[-1] if parts else ""
         suffix = Path(name).suffix.lower()
-        if PM_DIRS & {p.lower() for p in parts[:-1]} or ADR_FILE.match(name):
+        if PM_DIRS & {p.lower() for p in parts[:-1]} or ADR_FILE.match(name) or name in PM_FILES:
             return "project-management"
         if name in MAKEFILES or name.endswith(".mk"):
             return "makefile"

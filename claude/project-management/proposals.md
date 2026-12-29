@@ -529,6 +529,10 @@ exposure, not implementation bugs: wrong assumptions, one-way doors, blast radiu
   notes that.
 - An ordering that the version-skew analysis cannot avoid is a one-way-door risk. The risk entry names the failing
   direction. See "Version Skew".
+- A risk that rests on who may see or do what cites its source, per "Threat Model" in `tracking.md`. An exposure is
+  such a risk. With no source, it is an open design question that asks whether the harm is real. It carries no
+  mitigation, and no milestone is built on it, until the user answers. The same holds for a Motivation that rests on
+  such a harm.
 - "None identified" is acceptable only with a one-sentence reason (e.g., purely additive tooling with no consumers).
 - A risk rated high likelihood and high impact blocks advancing the proposal to `accepted` until it is mitigated or
   explicitly accepted, with the acceptance recorded in the Decision Log.

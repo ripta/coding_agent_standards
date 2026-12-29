@@ -105,6 +105,9 @@ For each question in the round:
    - Correctness and security failures: data loss or corruption, unsafe
      concurrent or repeated execution, injection, privilege or trust-boundary
      mistakes, broken compatibility with callers, stored data, or wire formats.
+     A security or privacy failure cites its source, per "Threat Model" in
+     `${CLAUDE_PLUGIN_ROOT}/project-management/tracking.md`. With no source,
+     report it as a question for the user, and rank nothing on it.
    - Robustness failures: unhandled failure paths and edge cases, a symptom
      patched instead of the root cause, interfaces that are easy to misuse, and
      one-way doors with no recovery path.

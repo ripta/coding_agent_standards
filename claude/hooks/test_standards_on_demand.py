@@ -67,6 +67,7 @@ def named(context: str | None) -> list[str]:
         "docs/proposals/queue.md",
         "spec/adrs/ADR-01-outbox.md",
         "design/decisions/adr-0007-events.md",
+        "spec/threat-model.md",
     ],
 )
 def test_project_management_files_name_the_pm_docs(env: dict, tmp_path: Path, relative: str) -> None:

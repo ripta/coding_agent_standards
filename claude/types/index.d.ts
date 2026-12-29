@@ -90,6 +90,7 @@ export type BugStatus =
   | 'by-design-candidate'
   | 'purpose-unknown'
   | 'unreachable'
+  | 'harm-unknown'
   | 'inconclusive'
   | 'rolled-back'
   | 'blocked'

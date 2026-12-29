@@ -142,8 +142,9 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   integration branch into PRs (`next-pr`), writing a PR title and description for a branch (`pr-description`),
   iterating a design question with the critic until it converges (`converge-design`), migrating a project to era 3
   (`migrate-era`), adding or replacing a project's profile import (`update-profile`), owning a domain's changes for
-  other sessions (`guardian`), coordinating several sessions on one effort (`coordinate`, `participate`, `fixer`), and
-  sweeping memory directories and rule churn, in alpha (`memory-sweep`)
+  other sessions (`guardian`), coordinating several sessions on one effort (`coordinate`, `participate`, `fixer`),
+  interviewing the user on a project's threat model after researching it (`threat-model`), and sweeping memory
+  directories and rule churn, in alpha (`memory-sweep`)
 
 Commands stay thin. The rules they enforce live in `claude/rules/` and `claude/project-management/`, and a command reads
 them at `${CLAUDE_PLUGIN_ROOT}/...` rather than restating them. Keeping one copy is what stops `/summary` and `/work-on`

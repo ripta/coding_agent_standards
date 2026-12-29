@@ -25,8 +25,8 @@ rows, with the hooks.
 `candidates` recommends accepted proposals to schedule, in tiers.
 `locate` finds the proposals directory, and the files and bugs directory around it, for the work at
 DIR. It is the one command that takes no --proposals-dir, since finding that directory is its job.
-It prints JSON with repo_root, proposals_dir, index, queue, history, ideas, bugs_dir, bugs_index,
-and found_below. Each but the last is an absolute path, or null when nothing was found. Its exit
+It prints JSON with repo_root, proposals_dir, index, queue, history, ideas, threat_model, bugs_dir,
+bugs_index, and found_below. Each but the last is an absolute path, or null when nothing was found. Its exit
 status is 0 when it found a proposals directory, or a bugs directory with no proposals directory.
 It is 1 on an error, 2 on bad usage, 3 when it found neither directory, and 4 when several
 proposals directories qualify. A start with none at or above it, and exactly one below, finds that
@@ -116,6 +116,7 @@ LIST_ITEM = re.compile(r"^\s*[-*] ")
 UNCOMMITTED = "0" * 40
 QUEUE_FILE = "queue.md"
 HISTORY_FILE = "history.md"
+THREAT_MODEL_FILE = "threat-model.md"
 
 
 class ProposalError(Exception):
@@ -1859,6 +1860,7 @@ def locate(start: Path, proposals_dir: Path | None, found_below: bool = False) -
     paths["queue"] = file_in(proposals_dir, QUEUE_FILE)
     paths["history"] = file_in(proposals_dir, HISTORY_FILE)
     paths["ideas"] = file_in(proposals_dir.parent if proposals_dir else None, "ideas.md")
+    paths["threat_model"] = file_in(proposals_dir.parent if proposals_dir else None, THREAT_MODEL_FILE)
     paths["bugs_dir"] = bugs_dir
     paths["bugs_index"] = _index_file(bugs_dir) if bugs_dir else None
     return {**{key: str(path) if path is not None else None for key, path in paths.items()},
@@ -1875,8 +1877,9 @@ spec/proposals, docs/proposals, or proposals directory wins. When none is at or 
 in the same repo and in its checked-out submodules. One directory there is the answer, since a monorepo root with
 a single component has nothing to ask. Several are listed, so the caller can ask which component.
 
-Prints JSON with repo_root, proposals_dir, index, queue, history, ideas, bugs_dir, bugs_index, and found_below.
-Every key but the last is an absolute path, or null when nothing was found. The bugs directory is bugs/ beside the
+Prints JSON with repo_root, proposals_dir, index, queue, history, ideas, threat_model, bugs_dir, bugs_index, and
+found_below. Every key but the last is an absolute path, or null when nothing was found. The ideas file and the
+threat model are ideas.md and threat-model.md beside the proposals directory. The bugs directory is bugs/ beside the
 proposals directory, else bugs/ at the repo root. An index is index.md or README.md. A directory holding both is
 an error.
 
