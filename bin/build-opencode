@@ -39,6 +39,7 @@ SKILLS=(
   format-checker
   gitignore-maintainer
   go-code-reviewer
+  init-zaz
   land-branch
   lint-runner
   makefile-helper
