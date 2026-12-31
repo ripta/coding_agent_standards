@@ -45,6 +45,37 @@ a snip commit at its tip. Tagging it would tag a commit that never lands.
 - Snip commits never land, so they are left out of the notes and never tagged.
   See "Snip Commits" in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`.
 
+## Stored Versions
+
+A project may store its version in a file, such as `Cargo.toml`. A tag that names
+another version ships builds that report the wrong one, and fails a tag build
+that compares the two. By then the tag may be public. Two checks catch it before
+the tag exists:
+
+- **The files.** `stored_version.py`, in this skill's directory, reads
+  `Cargo.toml`, `package.json`, `pyproject.toml`, and `build.zig.zon` at the
+  target. It prints JSON:
+  - `files` lists each stored version. `matches` names the candidate tags it
+    agrees with. `tracks` names an earlier tag the file agreed with, or is null
+    when the file never followed the tags.
+  - `blocked` maps each candidate tag to the tracking files that disagree with
+    it.
+  - `has_tags` is `false` when the scope has no earlier version tag.
+  - `unreadable` lists files that do not parse.
+- **The project's own check.** Some projects document a command to run before
+  tagging, such as `make check-release TAG=... COMMIT=...`. Look in `CLAUDE.md`,
+  `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, and the `Makefile`. Read what the
+  command does first. Run it only when it checks the target commit and neither
+  publishes nor pushes. When it exists but cannot be run that way, say so at the
+  checkpoint.
+
+A tag is **mismatched** when `blocked` names it, or when the project's own check
+fails for it. Never create a mismatched tag unless the user, told of the
+mismatch, says to tag anyway.
+
+A project with no version file and no check of its own has nothing to compare.
+Say nothing about it.
+
 ## Workflow
 
 1. Find the mainline. Run
@@ -127,6 +158,18 @@ a snip commit at its tip. Tagging it would tag a commit that never lands.
      State your recommendation with a one-line justification, and list the other
      candidates so the user can override.
 
+   Then compare the candidates with the stored version. Pass every candidate tag:
+
+   ```text
+   python3 ${CLAUDE_SKILL_DIR}/stored_version.py --target <@@TARGET> [--component <path>] <tag>...
+   ```
+
+   If it exits non-zero, report the error verbatim and stop. When a file that
+   tracks the tags matches one semver candidate, recommend that candidate. The
+   project already chose it. When your reading of the log calls for a larger
+   bump, say so. Then run the project's own check, when it has one, for the
+   recommended tag.
+
 5. Do not stop here to confirm the scheme. Nothing about drafting the notes
    depends on the tag name, so a separate confirmation buys nothing and costs
    the user a round trip. Carry the scheme into step 7 instead.
@@ -162,7 +205,22 @@ a snip commit at its tip. Tagging it would tag a commit that never lands.
    - The scheme, and how it was determined: detected from existing tags, or
      chosen because no tags exist.
    - The proposed tag name, plus the other candidates for semver.
+   - The stored version, from "Stored Versions":
+     - When the proposed tag is mismatched, put this first, and do not ask for
+       approval of the tag. Name each file with its version, or quote the
+       project's failed check. Say that the bump must land on the mainline
+       first, and that the release can then be run again. A local bump is not
+       enough, since the target is the remote's mainline. Create the tag only if
+       the user then says to tag anyway.
+     - When it agrees, say so in one line.
+     - When a file's `tracks` is null and it does not match, name the file and
+       its version in one line, and go on. With `has_tags` `false`, ask the user
+       to judge whether the first tag should follow it.
+     - Name each file in `unreadable`.
    - The drafted release notes.
+
+   When the user picks another tag, run both checks again for that tag before
+   creating it.
 
    Wait for approval or edits. Do not create the tag until the user confirms.
 
@@ -193,6 +251,8 @@ a snip commit at its tip. Tagging it would tag a commit that never lands.
 - If the script reports a dirty tree or no commits since the last tag, relay that
   and stop; do not work around it.
 - Never tag a commit other than `@@TARGET`. Never tag a snip.
+- Never bump a stored version yourself. The bump is a change of its own that
+  lands on the mainline before the release.
 - A component tag always starts with the component's path and a slash. Never
   invent a shorter name for it.
 - The user's bump choice always overrides your semver recommendation.
