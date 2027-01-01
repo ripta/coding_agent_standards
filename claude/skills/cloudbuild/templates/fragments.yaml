@@ -12,7 +12,7 @@
 # 2. Tag retag             reuse the tested image instead of rebuilding
 # 3. GitHub release        publish artifacts on a tag push
 # 4. Non-gating pipeline   a second config that must never block a merge
-# 5. Submodule init        fetch git submodules before the first step that needs them
+# 5. Submodules            fetch git submodules before the first step that needs them
 
 
 # ===========================================================================
@@ -253,21 +253,58 @@
 
 
 # ===========================================================================
-# 5. Submodule init
+# 5. Submodules
 # ===========================================================================
 #
 # Add it when the repo has a .gitmodules file and a step reads a submodule's
-# files. Put it first, ahead of every step that needs them. Give it no `dir:`,
-# since the submodule paths are relative to the repo root, even in a per-app
-# config where every other step sets one.
+# files. Use one of two ways. Prefer the first.
 #
-# Unverified: whether a GitHub-connected trigger's checkout includes submodule
-# contents. The Cloud Build docs call the source a shallow clone copied to
-# /workspace. They do not mention submodules, or whether /workspace holds a .git
-# directory. Run one build that logs `git submodule status` and lists a
-# submodule path. Drop this fragment when the contents are already there. When
-# /workspace has no .git, `git submodule update` fails with "not a git
-# repository" and this fragment cannot work as written.
+# Way 1: a top-level `dependencies` block. Cloud Build fetches the repo and its
+# submodules before any step runs. It works when the repo is public, or is linked
+# through Developer Connect:
+# https://docs.cloud.google.com/build/docs/building/manage-dependencies
+#
+# - The block replaces the default checkout. Cloud Build then clones only the
+#   repos it lists, so it must list this repo.
+# - `destPath` is relative to /workspace. `.` puts the repo where the default
+#   checkout would.
+# - `revision` takes a commit, a tag, or a branch. $COMMIT_SHA keeps the build on
+#   the commit that started it. $BRANCH_NAME builds the branch tip, which may have
+#   moved, and is empty on a tag build. Only triggers set either one. A manual
+#   build must pass it with --substitutions.
+# - With `developerConnect`, the build's service account needs
+#   roles/developerconnect.readTokenAccessor. For a public repo, replace that
+#   line with `url: 'https://github.com/OWNER/REPO.git'`.
+# - The clone holds one commit. Set `depth: -1` when a step reads history, and
+#   `fetchTags: true` when it reads tags.
+#
+# Verified in one pull request build: a private repo linked through Developer
+# Connect, one public submodule with an https URL, and `revision: $BRANCH_NAME`.
+#
+# Unverified: $COMMIT_SHA as the revision, and which credentials fetch a private
+# submodule. The docs cover neither. Run one build that logs the checked-out
+# commit and lists a file in the submodule before relying on either.
+
+dependencies:
+  - gitSource:
+      repository:
+        developerConnect: 'projects/$PROJECT_ID/locations/$LOCATION/connections/CONNECTION/gitRepositoryLinks/REPO_LINK'
+      destPath: .
+      revision: $COMMIT_SHA
+      recurseSubmodules: true
+
+# Way 2: a step that runs git. Use it when way 1 cannot reach the repo or a
+# submodule. Put the step first, ahead of every step that needs the files. Give
+# it no `dir:`, since the submodule paths are relative to the repo root, even in
+# a per-app config where every other step sets one.
+#
+# Unverified: whether a trigger's default checkout includes submodule contents.
+# The Cloud Build docs call the source a shallow clone copied to /workspace. They
+# do not mention submodules, or whether /workspace holds a .git directory. Run
+# one build that logs `git submodule status` and lists a submodule path. Drop
+# this fragment when the contents are already there. When /workspace has no .git,
+# `git submodule update` fails with "not a git repository", and way 2 cannot work
+# as written.
 #
 # Credentials, also unverified. git clones each submodule inside the step, from
 # the URL in .gitmodules. Nothing in the docs says the trigger's GitHub

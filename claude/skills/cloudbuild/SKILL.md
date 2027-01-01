@@ -24,7 +24,7 @@ templates; do not write a config from memory.
 | --- | --- |
 | `ci-make.yaml` | The default. A test/lint gate driven through `make`, covering PR, default branch, and tags. |
 | `image-build.yaml` | Building and pushing a container image. |
-| `fragments.yaml` | Optional blocks: dependency cache, tag retag, release-on-tag, non-gating pipeline, submodule init. |
+| `fragments.yaml` | Optional blocks: dependency cache, tag retag, release-on-tag, non-gating pipeline, submodules. |
 | `triggers.md` | Trigger naming convention, per-app triggers, and the commands to create them. |
 
 ## Validator
@@ -123,8 +123,10 @@ Do all of this before any question. Most answers are already on disk.
    root lockfile, and shared library directories.
 
 7. Check for a `.gitmodules` file. When one exists, the build may need the
-   submodule fragment. Whether the trigger's checkout includes submodule contents
-   is unverified, as `fragments.yaml` explains.
+   submodule fragment in `fragments.yaml`. Prefer its `dependencies` block with
+   `recurseSubmodules: true`. That block replaces the default checkout, so it must
+   list the repo itself. Whether a trigger's default checkout includes submodule
+   contents is unverified, as the fragment explains.
 
 8. Identify the toolchain from the lockfile or manifest: `go.mod`, `Cargo.toml`,
    `package.json`, `build.zig`, `pyproject.toml`. In a monorepo, read each
@@ -220,9 +222,9 @@ differ from a root config.
   the same `make ci` inside `<app>/`. `make -C <app>` moves only `make`. Every
   other command in the step still runs at the root, and every `make` call in a
   multi-command step needs its own `-C`. A step that needs the repo root, such as
-  the submodule fragment, sets no `dir`. When a component has no Makefile of its
-  own and the root `Makefile` owns its targets, set no `dir` and call that
-  target.
+  the submodule step in `fragments.yaml`, sets no `dir`. When a component has no
+  Makefile of its own and the root `Makefile` owns its targets, set no `dir` and
+  call that target.
 - `$TAG_NAME` is the whole tag, such as `<app>/v1.2.0`. A step that needs the bare
   version strips the prefix in the shell. The retag note in `fragments.yaml`
   shows how. The `$TAG_NAME` guard itself is unchanged.
