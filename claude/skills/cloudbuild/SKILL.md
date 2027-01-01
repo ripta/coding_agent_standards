@@ -278,7 +278,7 @@ This is where these files break. Get it right.
 - Unset built-ins expand to the empty string. That is exactly why
   `if [[ -n "$TAG_NAME" ]]` works as the build-type guard.
 - Set `options.dynamicSubstitutions: true` when a substitution references
-  another one, such as `_CACHE_BUCKET: 'gs://${PROJECT_ID}_cloudbuild/x'`.
+  another one, such as `_CACHE_BUCKET: 'gs://${PROJECT_ID}-build-cache/x'`.
 - A `script:` block inverts all of this. Cloud Build never substitutes inside
   one, so `$VAR` is a plain shell variable and `$$VAR` is the shell's PID. Reach
   a substitution from a `script:` through `env:` or `automapSubstitutions: true`.
@@ -377,7 +377,8 @@ cache.
 When it does clear the bar, use the restore and save pair in
 `${CLAUDE_SKILL_DIR}/templates/fragments.yaml`. It keys on a hash of the
 lockfile and toolchain pin, restores on every build, and writes only from the
-default branch.
+default branch. The cache needs a bucket of its own, which PR builds can read but
+not write. The fragment holds the setup commands.
 
 ## Hard rules
 

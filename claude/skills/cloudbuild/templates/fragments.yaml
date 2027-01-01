@@ -29,8 +29,49 @@
 # branch writes it, and even then it skips the upload when the keyed object
 # already exists. PR and tag builds never pay a save cost.
 #
-# It lives in the default cloudbuild staging bucket, which every project
-# already has. No extra setup.
+# It lives in a bucket of its own. Do not use gs://PROJECT_ID_cloudbuild, where
+# `gcloud builds submit` uploads source. A low-access account for PR builds
+# should not read that bucket, and a project that never ran that command may not
+# have it.
+#
+# The bucket needs setup, once per project. Show the user these commands, and ask
+# before running them. REGION is the triggers' region. PR_ACCOUNT and MAIN_ACCOUNT
+# are the service accounts that the PR and default branch triggers run as.
+#
+#   gcloud storage buckets create gs://PROJECT_ID-build-cache --project=PROJECT_ID \
+#     --location=REGION --uniform-bucket-level-access --public-access-prevention \
+#     --lifecycle-file=lifecycle.json
+#   gcloud storage buckets add-iam-policy-binding gs://PROJECT_ID-build-cache \
+#     --member=serviceAccount:PR_ACCOUNT --role=roles/storage.objectViewer
+#   gcloud storage buckets add-iam-policy-binding gs://PROJECT_ID-build-cache \
+#     --member=serviceAccount:MAIN_ACCOUNT --role=roles/storage.objectUser
+#
+# lifecycle.json deletes each cache 30 days after its upload. The next default
+# branch build saves it again. Only files under cache/ expire:
+#
+#   {"rule": [{"action": {"type": "Delete"},
+#              "condition": {"age": 30, "matchesPrefix": ["cache/"]}}]}
+#
+# When the bucket already exists, do not pass it this file as is. Setting a
+# lifecycle replaces every rule on the bucket. Read the current rules first, and
+# merge this one into them:
+#
+#   gcloud storage buckets describe gs://PROJECT_ID-build-cache \
+#     --format='default(lifecycle_config)'
+#
+# $REPO_FULL_NAME is OWNER/REPO, so each repo gets its own folder with nothing to
+# edit. A per-app config adds its app path, such as
+# cache/${REPO_FULL_NAME}/apps/api. Apps that share a lockfile would otherwise
+# share a key, and the first to save would block the rest.
+#
+# The read-only PR account is what protects the cache. A PR can edit its own
+# config, so the guard in Save-Cache cannot. When both triggers run as one
+# account, a PR build can overwrite a cache that the default branch restores.
+#
+# Never declare $_PR_NUMBER under `substitutions`. A declared value replaces the
+# number a PR trigger sets, which turns the save guard off for PR builds. Push
+# triggers expand it to nothing on their own. A manual `gcloud builds submit`
+# rejects it as an unknown key, so pass --substitutions=_PR_NUMBER= there.
 #
 # Only /workspace survives between steps. Anything cacheable has to be
 # relocated under /workspace, which is what the env block on the build step is
@@ -47,12 +88,16 @@
         KEY=$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)
         OBJ="${_CACHE_BUCKET}/cache-$$KEY.tar.gz"
         echo "Cache key: $$KEY"
-        gsutil cp "$$OBJ" /workspace/cache.tar.gz
+        ERR=$(gsutil cp "$$OBJ" /workspace/cache.tar.gz 2>&1)
         if [[ -f /workspace/cache.tar.gz ]]; then
           tar -xzf /workspace/cache.tar.gz -C /workspace
           echo "Restored cache from $$OBJ"
-        else
+        elif [[ "$$ERR" == *"No URLs matched"* ]]; then
           echo "No cache for key $$KEY; building cold"
+        else
+          # A denied read or a missing bucket must not look like a first build.
+          echo "WARNING: could not read $$OBJ; building cold"
+          echo "$$ERR"
         fi
 
   # On the build step that consumes the cache:
@@ -70,10 +115,10 @@
       - '-c'
       - |
         set -e
-        # $BRANCH_NAME is the pushed branch on the default branch, the head
-        # branch on PRs, and empty on tag builds.
-        if [[ "$BRANCH_NAME" != "main" ]]; then
-          echo "Not on main (BRANCH_NAME='$BRANCH_NAME'); skipping cache save"
+        # A fork's PR can come from a branch that is also named main, so the
+        # branch name alone does not rule out a PR build.
+        if [[ "$BRANCH_NAME" != "main" || -n "$_PR_NUMBER" ]]; then
+          echo "Not a push to main (BRANCH_NAME='$BRANCH_NAME'); skipping cache save"
           exit 0
         fi
         KEY=$(sha256sum Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-16)
@@ -101,7 +146,7 @@
 # Requires, at the bottom of the config:
 #
 #   substitutions:
-#     _CACHE_BUCKET: 'gs://${PROJECT_ID}_cloudbuild/PROJECT-cache'
+#     _CACHE_BUCKET: 'gs://${PROJECT_ID}-build-cache/cache/${REPO_FULL_NAME}'
 #
 #   options:
 #     dynamicSubstitutions: true
