@@ -31,7 +31,7 @@ MODEL_HAIKU=anthropic/claude-haiku-5-5
 MODEL_SONNET=anthropic/claude-sonnet-5-5
 MODEL_OPUS=anthropic/claude-opus-5-5
 
-AGENTS=(adr-impact design-critic implementer reviewer)
+AGENTS=(adr-impact citation-verifier design-critic design-judge implementer reviewer)
 COMMANDS=(migrate-era next-pr pr-description summary work-on work-queue)
 SKILLS=(
   bug-triage
@@ -46,6 +46,7 @@ SKILLS=(
   new-proposal
   open-questions-audit
   proposal-cleanup
+  proposal-reviewer
   rca
   release
   risk-assessment
@@ -170,9 +171,15 @@ convert_body() {
     s{\Q$ENV{OUT}\E/skills/($ENV{EXPLICIT_NAMES})/SKILL\.md}{$ENV{OUT}/commands/$1.md}g;
     s{`(?:claude/)?((?:$ENV{SNAPSHOT_NAMES})/[A-Za-z0-9_./-]+\.md)`}{`$ENV{OUT}/$1`}g;
     s{`?\bAskUserQuestion\b`? call}{question tool call}g;
+    s{\bthe `?AskUserQuestion`? tool\b}{the question tool}g;
+    s{\bone `?AskUserQuestion`?$}{one question tool}g;
+    s{\bno new `?AskUserQuestion\b`?}{no new question tool call}g;
     s{`?\bAskUserQuestion\b`?}{the question tool}g;
     s{\bAgent tool\b}{subagent tool}g;
-    s{\bAgent sub-tasks\b}{subagent tasks}g;
+    s{\bAgent sub-task(s?)\b}{subagent task$1}g;
+    s{\bWebSearch/WebFetch\b}{the websearch and webfetch tools}g;
+    s{\bWebSearch\b}{websearch}g;
+    s{\bWebFetch\b}{webfetch}g;
     s{\bExplore agents\b}{the explore subagent}g;
     s{coding-standards:}{coding-standards/}g;
   ' "$file"
@@ -352,6 +359,26 @@ the `/bug-sweep` command is the caller.
 Otherwise start a fresh `design-critic` agent for the reach check.
 --->
 Otherwise start a fresh `coding-standards/design-critic` subagent for the reach check.
+EOF2
+
+# OpenCode skills take no arguments, picks a subagent's model from its agent
+# config, and does not ship the cloudbuild skill.
+rewrite "$STAGE/skills/proposal-reviewer/SKILL.md" <<'EOF2'
+The user provides a proposal number (required), and optionally a mode:
+`/proposal-reviewer PROJ-NNN [autonomous|converge|manual]`. Find
+--->
+The user's request names a proposal number (required), and optionally a mode:
+`autonomous`, `converge`, or `manual`. Find
+===
+Spawn `Explore` with
+   `model: sonnet` for them
+--->
+Use the `explore`
+   subagent for them
+===
+and the skills with their templates, such as the `cloudbuild` skill for CI and image publishing.
+--->
+and the skills with their templates.
 EOF2
 
 rewrite "$STAGE/skills/session-report/SKILL.md" <<'EOF2'
@@ -641,7 +668,7 @@ perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/a
 #
 # A source path is the checkout's absolute root, the installed plugin's link, or anything under a
 # claude/ or codex/ directory. A .claude/ directory belongs to the reader's project.
-TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness|Skill tool'
+TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks?|WebSearch|WebFetch|`Explore`|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness|Skill tool'
 python3 - "$STAGE" "$OUT" "$REPO" "$TOKENS" <<'EOF'
 import re
 import runpy
