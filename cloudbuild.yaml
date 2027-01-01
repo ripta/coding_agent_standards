@@ -2,6 +2,7 @@
 #
 # - The toolchain image is built fresh each run from ci/Dockerfile, so the pinned versions there are what CI tests.
 # - A main build skips the checks when a PR build already passed on exactly the same files. See ci/already_tested.py.
+# - Logs go only to Cloud Logging. The pr-build service account cannot write to the default logs bucket.
 
 steps:
   - id: Already tested
@@ -29,3 +30,6 @@ steps:
       - '[ -e .ci-already-tested ] || docker run --rm -v /workspace:/workspace -w /workspace cas-ci:$BUILD_ID make ci'
 
 timeout: 1800s
+
+options:
+  logging: CLOUD_LOGGING_ONLY
