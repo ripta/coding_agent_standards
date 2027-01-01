@@ -115,11 +115,11 @@
   `-O extglob`, `+o pipefail`, and `--rcfile f`. The two shell guards without a Python half, `block-broad-find.sh` and
   `block-gcloud-project-number.sh`, join the argv with `jq`, since a regex over the words needs no quoting.
 - `PreToolUse` on the file tools runs `standards-on-demand.py`. Profiles leave the project-management docs,
-  `practices/makefile.md`, and `practices/published-artifacts.md` out of startup context. The first time a session
-  reads or changes a proposal, an ADR, the queue, a Makefile, or a build file that can publish, the hook names the
-  docs to read. A build file that can publish is a `cloudbuild*.yaml`, a `.goreleaser.yaml`, a Dockerfile or
-  Containerfile, or a GitHub Actions workflow. It matches a file's resolved path too, so a symlinked `spec/`
-  directory counts. It never blocks a call.
+  `practices/makefile.md`, and `practices/published-artifacts.md` out of startup context. The first time a session reads
+  or changes a proposal, an ADR, the queue, a Makefile, or a build file that can publish, the hook names the docs to
+  read. A build file that can publish is a `cloudbuild*.yaml`, a `.goreleaser.yaml`, or a Dockerfile or Containerfile. A
+  GitHub Actions workflow names `practices/github-actions.md` as well. It matches a file's resolved path too, so a
+  symlinked `spec/` directory counts. It never blocks a call.
 - `PreToolUse` on MCP tools that generate media also runs `standards-on-demand.py`, which names
   `practices/media-generation.md` once per session. It goes by the tool's name, such as `generate_image` or
   `text_to_speech`, so it covers any vendor that uses such names. It also knows the Atlas Cloud tools that list and

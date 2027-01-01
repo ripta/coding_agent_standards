@@ -36,4 +36,5 @@ when no hook runs.
 - `~/.claude/coding-standards-current/practices/makefile.md` before working on a Makefile
 - `~/.claude/coding-standards-current/practices/check-scope.md` before choosing which tests a change runs
 - `~/.claude/coding-standards-current/practices/published-artifacts.md` before publishing an image or package
+- `~/.claude/coding-standards-current/practices/github-actions.md` before working on a GitHub Actions workflow
 - `~/.claude/coding-standards-current/practices/media-generation.md` before generating media with a paid service

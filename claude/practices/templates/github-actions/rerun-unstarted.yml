@@ -1,0 +1,42 @@
+name: rerun-unstarted
+
+# GitHub cancels a hosted-runner job when no runner takes it in time, and never tries again. This
+# reruns such jobs, so nobody has to watch for them.
+#
+# GitHub runs this file from the default branch only. The checkout below names no ref, so it gets the
+# default branch's script and never the PR's. Keep it that way, since the job holds a write token.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out no PR code, and reads no PR artifact or cache
+    workflows: [ci] # the `name` of each workflow to rerun
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: rerun-unstarted-${{ github.event.workflow_run.id }}
+
+jobs:
+  rerun:
+    name: rerun
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # reruns the run
+      checks: read # reads why a job was cancelled
+      contents: read # checks out the script
+      pull-requests: read # finds the open PR
+    steps:
+      # v7 and later refuse to check out a fork's PR from this trigger.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rerun the jobs no runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          # Jobs that only gather other jobs' results, one name per line.
+          GATHER_JOBS: ""
+        run: bash scripts/ci-rerun-unstarted.sh

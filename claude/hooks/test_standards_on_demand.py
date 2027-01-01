@@ -97,13 +97,18 @@ def test_web_ui_files_name_the_web_ui_docs(env: dict, tmp_path: Path, relative: 
         "Dockerfile.dev",
         "build/api.Dockerfile",
         "Containerfile",
-        ".github/workflows/release.yml",
     ],
 )
 def test_publishing_build_files_name_the_published_artifacts_practice(
     env: dict, tmp_path: Path, relative: str
 ) -> None:
     assert named(tool(env, tmp_path / "app" / relative)) == ["published-artifacts.md"]
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "release.yaml"])
+def test_github_workflows_name_the_actions_and_publishing_practices(env: dict, tmp_path: Path, name: str) -> None:
+    path = tmp_path / "app" / ".github" / "workflows" / name
+    assert named(tool(env, path)) == ["github-actions.md", "published-artifacts.md"]
 
 
 @pytest.mark.parametrize("module", ["SwiftUI", "AppKit"])
