@@ -465,6 +465,55 @@ def test_failures_extract_log_ids():
     assert (gcb["system"], gcb["region"], gcb["build"]) == ("cloud-build", "us-west1", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
 
 
+NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
+SUPERSEDED = "Canceling since a higher priority waiting request for ci-refs/pull/7/merge exists"
+CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+
+
+def _never_started(monkeypatch, *messages, conclusion="CANCELLED", job="/job/456", **fields):
+    """Run `failures_of` on one failed Actions check whose job and annotations GitHub answers as given."""
+    answers = {
+        "repos/o/r/actions/jobs/456": {"runner_name": "", "steps": [], **fields},
+        "repos/o/r/check-runs/456/annotations?per_page=100": [{"message": m} for m in messages],
+    }
+    monkeypatch.setattr(pr_watch, "gh_json", lambda args: answers[args[1]])
+    check = _run("mac", conclusion=conclusion, url=f"https://github.com/o/r/actions/runs/123{job}")
+    return pr_watch.failures_of(_pr([check]))[0]
+
+
+def test_a_job_no_runner_took_is_marked_never_started(monkeypatch):
+    assert _never_started(monkeypatch, CAPACITY, NOT_ACQUIRED)["never_started"] == "yes"
+
+
+@pytest.mark.parametrize("messages, extra", [
+    pytest.param([CAPACITY, SUPERSEDED], {}, id="a newer push cancelled it in the queue"),
+    pytest.param([], {}, id="cancelled with no annotation"),
+    pytest.param([NOT_ACQUIRED], {"runner_name": "GitHub Actions 1"}, id="a runner took it, so its own steps wrote the text"),
+    pytest.param([NOT_ACQUIRED], {"steps": [{"name": "build"}]}, id="it ran a step that wrote the text"),
+    pytest.param([NOT_ACQUIRED], {"conclusion": "FAILURE"}, id="it failed instead of being cancelled"),
+])
+def test_other_failures_are_not_marked_never_started(monkeypatch, messages, extra):
+    """Catches a rule that trusts one sign. Each sign alone also fits a job that says something about the PR."""
+    assert _never_started(monkeypatch, *messages, **extra)["never_started"] == "no"
+
+
+def test_an_unreadable_answer_is_unknown_and_keeps_the_other_failures(monkeypatch):
+    def refuse(args):
+        raise pr_watch.GhError("HTTP 403")
+
+    monkeypatch.setattr(pr_watch, "gh_json", refuse)
+    mac, unit = pr_watch.failures_of(_pr([
+        _run("mac", conclusion="CANCELLED", url="https://github.com/o/r/actions/runs/123/job/456"),
+        _run("unit", conclusion="FAILURE", url="https://github.com/o/r/actions/runs/123/job/789"),
+    ]))
+    assert (mac["never_started"], mac["never_started_error"]) == ("unknown", "HTTP 403")
+    assert unit["never_started"] == "no"
+
+
+def test_a_cancelled_check_whose_url_names_no_job_is_unknown(monkeypatch):
+    assert _never_started(monkeypatch, NOT_ACQUIRED, job="")["never_started"] == "unknown"
+
+
 def test_marker_is_added_once():
     assert pr_watch.marked("done").endswith(pr_watch.MARKER)
     assert pr_watch.marked(pr_watch.marked("done")).count(pr_watch.MARKER) == 1

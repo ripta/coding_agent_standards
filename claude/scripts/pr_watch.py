@@ -36,6 +36,10 @@ remote, fetches nothing, and runs no `gh repo set-default`. Each change it would
 `needs` instead, `pr_target.changed` stays empty, and the protection read is the same. Callers that
 only read protection, such as a risk check, pass it.
 
+`failures` marks each failing Actions job with `never_started`. It is `yes` when GitHub cancelled the
+job because no runner took it, so the failure says nothing about the PR. It is `unknown`, with the
+cause in `never_started_error`, when a cancelled job could not be read. Otherwise it is `no`.
+
 `gh` reads its credentials from ~/.config/gh, which a sandboxed shell cannot read, so run this
 script through cg or with the sandbox disabled.
 
@@ -72,6 +76,9 @@ PASSING_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # Consecutive failed polls before `watch` reports an error. A single failed request is usually a
 # network blip or a rate-limit window, not a reason to wake the loop.
 ERROR_THRESHOLD = 3
+
+# The start of the annotation GitHub puts on a hosted-runner job it cancelled because no runner took it.
+NOT_ACQUIRED = "The job was not acquired by Runner"
 
 # Seconds a PR may sit open, CLEAN, with its checks done and auto-merge on, before `watch` reports
 # the auto-merge as stalled. GitHub sometimes never fires an auto-merge, as after a failed check is
@@ -1232,6 +1239,30 @@ def marked(body: str) -> str:
     return body if MARKER in body else f"{body.rstrip()}\n\n{MARKER}"
 
 
+def never_started(slug: str, job_id: str | None, conclusion: str | None) -> dict[str, str]:
+    """Say whether GitHub cancelled this job because no runner took it.
+
+    A job that a newer push cancelled in the queue has no runner and no steps either, so only the
+    annotation tells the two apart. The annotation is not enough alone, since a job's own steps can
+    write one with any text.
+    """
+    if conclusion != "CANCELLED":
+        return {"never_started": "no"}
+    if job_id is None:
+        return {"never_started": "unknown", "never_started_error": "the check's URL names no job"}
+
+    try:
+        job = gh_json(["api", f"repos/{slug}/actions/jobs/{job_id}"])
+        if job.get("runner_name") or job.get("steps"):
+            return {"never_started": "no"}
+        annotations = gh_json(["api", f"repos/{slug}/check-runs/{job_id}/annotations?per_page=100"])
+    except (GhError, ValueError) as e:
+        return {"never_started": "unknown", "never_started_error": str(e)}
+
+    found = any((a.get("message") or "").startswith(NOT_ACQUIRED) for a in annotations)
+    return {"never_started": "yes" if found else "no"}
+
+
 def failures_of(pr: dict[str, Any]) -> list[dict[str, Any]]:
     checks, _ = checks_of(pr)
     result = []
@@ -1240,9 +1271,10 @@ def failures_of(pr: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         url = check["url"] or ""
         entry = {**check, "system": "other"}
-        actions = re.search(r"/actions/runs/(\d+)(?:/job/(\d+))?", url)
+        actions = re.search(r"/([^/]+/[^/]+)/actions/runs/(\d+)(?:/job/(\d+))?", url)
         if actions:
-            entry.update(system="github-actions", run=actions.group(1), job=actions.group(2))
+            slug, run, job = actions.groups()
+            entry.update(system="github-actions", run=run, job=job, **never_started(slug, job, check["detail"]))
         elif "cloud-build" in url or "cloudbuild" in url:
             build = re.search(r"/builds(?:;region=[^/]+)?/([0-9a-f-]{36})", url)
             region = re.search(r"region=([a-z0-9-]+)", url)

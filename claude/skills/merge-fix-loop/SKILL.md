@@ -71,7 +71,8 @@ poll loop by hand. Its subcommands print JSON:
   rulesets in `blocked_by` that would reject a branch named with it
 - `pr_watch.py snapshot --pr N` prints the PR's state, checks, merge state, and unresolved thread count
 - `pr_watch.py watch --pr N --state FILE --timeout SECONDS` waits and prints one JSON line per new event
-- `pr_watch.py failures --pr N` lists failing checks, with the Actions run and job, or the Cloud Build build and region
+- `pr_watch.py failures --pr N` lists failing checks, with the Actions run and job, or the Cloud Build build and region.
+  Its `never_started` field marks an Actions job that no runner took
 - `pr_watch.py threads --pr N` lists unresolved review threads with every comment
 - `pr_watch.py reply --thread ID --body-file FILE` replies in a review thread
 - `pr_watch.py comment --pr N --body-file FILE` posts a conversation comment
@@ -261,7 +262,9 @@ target. Follow "Calling It From a Long Run" in `practices/makefile.md` of the co
 
 ### A check failed
 
-1. Run `pr_watch.py failures --pr N`, and read the logs:
+1. Run `pr_watch.py failures --pr N`. Handle each job whose `never_started` is `yes` by "A job never started". Its log
+   is empty, and `gh run view` still exits 0. For `unknown`, read `never_started_error` and run the command again. Never
+   treat an `unknown` job as one that never started. Read the logs of the rest:
    - GitHub Actions: `gh run view <run> --log-failed --job <job>`, through `cg_run`. The captured stdout is the log
    - Cloud Build: follow `${CLAUDE_SKILL_DIR}/../debug-ci/SKILL.md` from its Step 4 to download and analyze the log.
      Skip its plan-mode step. This loop fixes the failure directly
@@ -284,6 +287,24 @@ target. Follow "Calling It From a Long Run" in `practices/makefile.md` of the co
    inside a submodule is work in another repo. Report it and the repo to the user, and open no PR there. Run the local
    check command, then push
 
+### A job never started
+
+GitHub cancels a hosted-runner job when no runner takes it in time, and never retries it. macOS runners are the usual
+case. The failure says nothing about the PR, so it is not flaky and has no one-rerun limit. It can happen many times in
+a row.
+
+1. Handle any other failure in the same run first. A fix you push starts every job over, so these need no rerun. A job
+   that only gathers the other jobs' results fails because of them, and is not another failure
+2. Wait until the whole run has finished. GitHub refuses to rerun a run that is still going
+3. Look in `.github/workflows/` on the default branch for a workflow that runs on `workflow_run` and reruns such jobs.
+   When there is one, let it act. Rerun the jobs yourself only when no new attempt has appeared 5 minutes after the run
+   finished
+4. Otherwise run `gh run rerun <run> --failed`
+5. Re-arm `watch` with the same state file, as for a flaky rerun
+
+Repeat until the jobs start or the budget runs out. GitHub allows 50 reruns of one run, and none more than 30 days after
+its first attempt. When it refuses, report that and keep handling the other events.
+
 ### A failure the base already has
 
 Landing the PR is the task, so a failure that blocks it is part of the task. Handle it by
@@ -299,7 +320,8 @@ Landing the PR is the task, so a failure that blocks it is part of the task. Han
 - **It does not block the merge.** The check is not required. Note it for the PR description, and file it as a bug
   when found-bugs.md says to
 
-A rerun is not a fix. Treat a base failure as flaky only with the evidence "Flaky" asks for.
+A rerun is not a fix. Treat a base failure as flaky only with the evidence "Flaky" asks for. A base job that never
+started is not a failure the base has.
 
 ### A review comment or review arrived
 
