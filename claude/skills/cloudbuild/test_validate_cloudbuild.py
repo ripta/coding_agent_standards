@@ -151,3 +151,53 @@ def test_a_repo_with_no_config_is_a_usage_error(
 
     assert validate.main([]) == 2
     assert "no cloudbuild" in capsys.readouterr().err
+
+
+def _codes(config: str) -> set[str]:
+    return {f.code for f in validate.Linter(Path("cloudbuild.yaml"), config).run()}
+
+
+DEPENDENCIES = """
+dependencies:
+  - gitSource:
+      repository:
+        developerConnect: 'projects/$PROJECT_ID/locations/$LOCATION/connections/OWNER/gitRepositoryLinks/OWNER-REPO'
+      destPath: .
+      revision: $COMMIT_SHA
+      recurseSubmodules: true
+"""
+
+GIT_CONFIG = """
+gitConfig:
+  http:
+    proxySecretVersionName: projects/$PROJECT_ID/secrets/PROXY/versions/latest
+"""
+
+
+@pytest.mark.parametrize("block", [DEPENDENCIES, GIT_CONFIG], ids=["dependencies", "gitConfig"])
+def test_a_top_level_field_cloud_build_accepts_is_not_an_error(block: str) -> None:
+    """An author told to fix every error would delete the block, and the build would lose its source.
+
+    The fields come from Build in the public v1 API schema. This cannot show a field added since.
+    """
+    assert _codes(CLEAN + block) == set()
+
+
+@pytest.mark.parametrize("field", ["dependency", "approval"])
+def test_a_top_level_field_cloud_build_does_not_take_is_an_error(field: str) -> None:
+    """A misspelled field and an output-only one are still caught."""
+    assert "CB003" in _codes(CLEAN + f"\n{field}: []\n")
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "enableStructuredLogging: true",
+        "metrics: {}",
+        "pubsubTopic: projects/$PROJECT_ID/topics/builds",
+        "workerRelease: stable",
+    ],
+)
+def test_an_option_cloud_build_accepts_is_not_a_warning(option: str) -> None:
+    """The input fields of BuildOptions in the public v1 API schema are all known."""
+    assert _codes(CLEAN + f"\noptions:\n  {option}\n") == set()

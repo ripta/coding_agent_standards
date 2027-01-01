@@ -104,6 +104,8 @@ LEVEL_RANK = {NOTE: 0, WARN: 1, ERROR: 2}
 
 # --- Cloud Build vocabulary -------------------------------------------------
 
+# The input fields of Build in the public v1 API schema. Output-only fields stay out, and so
+# does `source`, which comes from the trigger or the submit command.
 TOP_LEVEL_FIELDS = {
     "steps",
     "timeout",
@@ -117,6 +119,8 @@ TOP_LEVEL_FIELDS = {
     "availableSecrets",
     "artifacts",
     "images",
+    "dependencies",
+    "gitConfig",
 }
 
 STEP_FIELDS = {
@@ -142,17 +146,21 @@ OPTIONS_FIELDS = {
     "defaultLogsBucketBehavior",
     "diskSizeGb",
     "dynamicSubstitutions",
+    "enableStructuredLogging",
     "env",
     "logStreamingOption",
     "logging",
     "machineType",
+    "metrics",
     "pool",
+    "pubsubTopic",
     "requestedVerifyOption",
     "secretEnv",
     "sourceProvenanceHash",
     "substitutionOption",
     "volumes",
     "workerPool",
+    "workerRelease",
 }
 
 # Available to every build.
