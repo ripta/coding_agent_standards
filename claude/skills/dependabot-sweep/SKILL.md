@@ -157,9 +157,13 @@ Run `classify --repo O/N` and comment again.
 
 ## Step 5: Red PRs
 
-Read the failing log before choosing anything. For GitHub Actions use `gh run view <run> --log-failed --job <job>`. For
-Cloud Build use `gcloud builds log ID --region REGION --project PROJECT_ID`. `pr_watch.py --repo O/N failures --pr N`
-gives the IDs.
+Run `pr_watch.py --repo O/N failures --pr N` first. It gives the IDs of each failure. A job whose `never_started` is
+`yes` never got a runner, and says nothing about the bump. Handle it by "A job never started" in
+`${CLAUDE_SKILL_DIR}/../merge-fix-loop/SKILL.md`, within this sweep's budget. Pass `-R O/N` to `gh run rerun`.
+
+Read the failing log of every other job before choosing anything. For GitHub Actions use
+`gh run view <run> --log-failed --job <job>`. For Cloud Build use
+`gcloud builds log ID --region REGION --project PROJECT_ID`.
 
 - `${CLAUDE_PLUGIN_ROOT}/practices/gcloud.md` lists the gcloud behaviors that cost round trips. Read it before the
   first `gcloud` call. A Cloud Build URL names the project by number, which `--project` rejects
