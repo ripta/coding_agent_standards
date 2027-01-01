@@ -894,7 +894,33 @@ class Linter:
 
     # -- cross-cutting --
 
+    def nested_strings(self, value):
+        """Yield every string value at any depth. Mapping keys are left out."""
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for item in value.values():
+                yield from self.nested_strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from self.nested_strings(item)
+
+    def collect_subs_outside_steps(self) -> None:
+        """Mark each substitution that a field outside the steps reads, such as images or tags.
+
+        The step checks mark their own. A reference from the substitutions block is not a use,
+        since the value that holds it may itself be unused.
+        """
+        for key, value in self.doc.items():
+            if norm(str(key)) in ("steps", "substitutions"):
+                continue
+            for text in self.nested_strings(value):
+                for match in DOLLAR_RE.finditer(text):
+                    if len(match.group(1)) % 2 == 1:
+                        self.used_subs.add(match.group(2) or match.group(3))
+
     def check_unused(self) -> None:
+        self.collect_subs_outside_steps()
         for key, line in self.declared_subs.items():
             if key not in self.used_subs:
                 self.report(
