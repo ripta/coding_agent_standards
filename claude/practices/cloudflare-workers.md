@@ -2,6 +2,7 @@
 
 These standards cover a Worker and the bindings it uses, such as D1, KV, R2, and static assets. The language rules
 come from `languages/javascript.md` or `languages/typescript.md`. This file adds what the Workers platform changes.
+Rules shared by every serverless platform are in `practices/serverless.md`.
 
 ## Entry Module
 
