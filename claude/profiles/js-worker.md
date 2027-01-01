@@ -3,4 +3,4 @@
 `js-project` plus Cloudflare Workers and their bindings.
 
 @../profiles/js-project.md
-@../practices/cloudflare-workers.md
+@../profiles/cloudflare-worker.md

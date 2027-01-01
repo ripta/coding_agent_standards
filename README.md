@@ -68,6 +68,9 @@ Cross-cutting concerns that apply regardless of language:
 - **Code Review** -- review priorities, submission checklist
 - **Security** -- input validation, parameterized queries, secret management
 - **Makefiles** -- help target, per-target `.PHONY`, common target vocabulary
+- **Serverless** -- disposable instances, idempotent handlers, timeouts, scaling caps, identity, rollouts
+- **Cloud Run** -- container contract, shutdown, concurrency, CPU outside requests, jobs, probes, traffic shifting
+- **AWS Lambda** -- handler lifecycle, retries per trigger, SQS batches, secrets, aliases, limits
 - **Cloudflare Workers** -- entry module, config, bindings, secrets, limits, D1 migrations, testing
 - **Game Simulation** -- fixed timestep, sim/render split, determinism, offline replay
 - **UI Design** -- hierarchy, typography, contrast, forms, view states, keyboard and focus, WCAG 2.2 AA baseline
@@ -270,6 +273,8 @@ relevant language and practice standards:
 | Profile | Stack |
 |---|---|
 | `go-service` | Go backend services |
+| `go-cli` | Go command-line tools |
+| `go-library` | Go modules that other modules import |
 | `go-svelte-fullstack` | Go + Svelte + protobuf |
 | `go-cgo-library` | Go libraries with C FFI |
 | `swift-macos-app` | SwiftUI macOS apps |
@@ -287,11 +292,22 @@ relevant language and practice standards:
 | `svelte-app` | Svelte/SvelteKit apps |
 | `js-project` | JavaScript with no build step, type-checked from JSDoc |
 | `js-worker` | `js-project` plus Cloudflare Workers |
+| `ts-project` | TypeScript projects other than games |
 | `ts-game` | Browser games in TypeScript, engine-agnostic base |
 | `ts-phaser-game` | `ts-game` plus Phaser |
 | `ts-pixi-game` | `ts-game` plus PixiJS |
+| `ts-threejs-game` | `ts-game` plus three.js |
+| `python-project` | Python projects |
+| `python-service` | Python web services built with FastAPI |
+| `python-cli` | Python command-line tools built with Typer |
+| `cloud-run` | Overlay for Google Cloud Run |
+| `cloudflare-worker` | Overlay for Cloudflare Workers |
+| `aws-lambda` | Overlay for AWS Lambda |
 | `wiki` | Wiki repositories of reports, topics, and references |
 | `oss-contrib` | Lightweight profile for contributing to repos you don't own |
+
+An overlay holds only platform standards. Import it beside a language profile, such as
+`/update-profile go-service cloud-run`.
 
 ## Usage
 
