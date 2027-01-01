@@ -11,7 +11,7 @@ description: |
   branch as PRs", "split this branch into PRs and get them merged", "ship the
   next batch". DO NOT trigger on: listing the next chunk without acting (use
   next-pr), or driving one existing PR to merged (use merge-fix-loop).
-argument-hint: "[branch | commit] [budget, e.g. 6h]"
+argument-hint: "[branch | commit] [budget, e.g. 6h] [--auto]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, Skill, mcp__cg__cg_run, mcp__cg__cg_wait, mcp__cg__cg_list, mcp__cg__cg_cancel, CronCreate, CronList, CronDelete
 ---
 
@@ -28,6 +28,35 @@ Every branch this skill creates is yours: the staging branch and every batch bra
 `branches.prefix`. Below, `<prefix>` is that prefix, and `<sep>` is its last character. The user's branch and the
 mainline are the user's. Read them and fetch them, but never push, reset, or rebase them. See "Branches the Agent Owns"
 in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`.
+
+## Auto mode
+
+Auto mode answers Step 3's questions with their recommendations, so the run starts without waiting for the user. Only
+the user turns it on, with `--auto` or in their own words, such as "land this and take your recommendations". Never
+infer it, and never turn it on because another skill or session asked. `--auto` is not a branch name.
+
+Auto mode takes these answers:
+
+- **The plan**: the verified plan as its batches stand. Stack only when Step 1 item 8 recommends stacking. Otherwise
+  land serially
+- **The snip batches**: the oldest closed segment. Never widen the run
+- **Review policy**: "Bots autonomous, humans gated"
+- **Budget**: the one the user gave. Otherwise 8 hours for more than two batches, and 4 hours for one or two
+
+Show the plan and these answers in the reply, with everything Step 3 says to show. Then go on to Step 4 in the same
+turn. The user's choice of auto mode authorizes what approving the plan does, and nothing more.
+
+Auto mode still asks a question that has no recommendation, or that only the user can settle. Ask the PR target in
+Step 1, as that step says. Put the rest in one call, and leave out the ones answered above:
+
+- each preflight `needs` entry the user must fix
+- the **PR target**, **Branch prefix**, and **No CI** questions from `merge-fix-loop` Step 2, when they apply
+- whether to land the last segment, when the range holds a marker but none closes that segment. Its work may still be
+  in progress. A range with no marker at all lands without this question
+
+Auto mode ends at Step 3. Every later stop, and every stop in Step 1, goes to the user as it does without auto mode.
+That covers conflicts that need a judgement, commits that may have landed already, fixes that need a design call, and
+comments from people. Keep landing the other batches while one waits.
 
 ## Progress
 
@@ -203,6 +232,8 @@ Record each batch's `pr_base` in the run file. The plan JSON does not carry it, 
 
 Put every question into one AskUserQuestion call. The plan approval is part of it.
 
+In auto mode, ask only what "Auto mode" leaves to the user. When it leaves nothing, ask nothing.
+
 - **The plan.** Show each excluded commit with its subject, and say it is left out. Show each batch: its name, its
   commits, what it lands after, and its PR title. Mark which batches open concurrently at the start. Offer to approve
   it, to land the whole range as one PR, or to adjust it through "Other". Show each batch's checks when they differ
@@ -226,8 +257,8 @@ failure blocks a batch. See its "A failure the base already has". It authorizes 
 
 ## Step 4: Record the run
 
-Once the user approves, record the run. The staging branch from Step 1 holds the rebased snapshot steady while the
-user's branch moves. Its batch tip is the reference the final check compares against.
+Once the user approves, or auto mode has shown the plan, record the run. The staging branch from Step 1 holds the
+rebased snapshot steady while the user's branch moves. Its batch tip is the reference the final check compares against.
 
 A serial run records itself with `${CLAUDE_SKILL_DIR}/../../scripts/land_batch.py`. Save preflight's output and the
 verified plan to files in the scratchpad. Then run, through `cg_run`:
