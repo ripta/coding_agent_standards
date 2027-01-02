@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import baseline_snapshot as bs
@@ -247,3 +249,23 @@ def test_the_command_the_messages_name_runs_the_generator() -> None:
 
     assert dry_run.returncode == 0, dry_run.stderr
     assert dry_run.stdout.splitlines() == [f"python3 {generator.as_posix()}"]
+
+
+@pytest.mark.parametrize(("argument", "status"), [("--help", 0), ("--check", 2)])
+def test_the_generator_writes_nothing_when_given_an_argument(argument: str, status: int, tmp_path: Path) -> None:
+    """Catches a request for help that accepts growth. The copy has no standards to measure, so a generator that
+    ignores its arguments fails here too."""
+    script = tmp_path / "tests" / "baseline_snapshot.py"
+    script.parent.mkdir()
+    shutil.copy(bs.__file__, script)
+
+    run = subprocess.run(
+        [sys.executable, str(script), argument],
+        env={**os.environ, "PYTHONPATH": str(bs.CLAUDE / "scripts")},
+        capture_output=True,
+        text=True,
+    )
+
+    assert run.returncode == status, run.stderr
+    assert "usage:" in run.stdout + run.stderr
+    assert not (script.parent / "baseline_sections.json").exists()

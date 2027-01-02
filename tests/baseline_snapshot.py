@@ -8,6 +8,7 @@ It needs only the standard library, so the command runs without the checker's ow
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -173,4 +174,5 @@ def regenerate(root: Path, out: Path, profiles: list) -> None:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description="Rewrite the baseline snapshot from the files on disk.").parse_args()
     regenerate(CLAUDE, SNAPSHOT, PROFILES)
