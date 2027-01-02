@@ -2,8 +2,10 @@
 """Report on Claude Code memory directories, and on churn in rule files.
 
     python3 memory.py sweep [--root DIR] [--today DATE] [--since DATE] [--record]
-    python3 memory.py retier FILE TIER
-    python3 memory.py trash FILE [--today DATE]
+    python3 memory.py retier FILE TIER --reason REASON [--today DATE]
+    python3 memory.py trash FILE --reason REASON [--today DATE]
+    python3 memory.py note FILE {hold,keep} --reason REASON [--today DATE]
+    python3 memory.py evidence
     python3 memory.py churn [--repo DIR] [--days N] [--today DATE] [--min-commits N] [PATH ...]
 
 `rules/memory.md` defines the format these commands read: the `Tier`, `Home`, `Scope`, and
@@ -18,11 +20,23 @@ makes it `held`. `promotions` lists every `ready_promote` memory across director
 first. A fact carries no day count, so its `counting_days` is null.
 `--since` is the last sweep's date, which bounds `contradicted`. It defaults to the date `--record`
 saved in `~/.local/state/coding_agent_standards/memory-sweep.json`. `--record` also appends the
-summary to `memory-sweep-log.jsonl` there, which the trial review reads.
+summary to `memory-sweep-log.jsonl` there, which `evidence` reads.
 
 `retier` rewrites a memory's `Tier` line and the tier in its `MEMORY.md` line. `trash` moves a
 memory into a dated trash directory, and removes its `MEMORY.md` line after copying the index
 there too. Memory directories are not under version control, so the trash is the only way back.
+`note` records a hold or a keep, and edits nothing.
+
+Each of the three appends one line to the sweep log as it happens, so an interrupted session loses
+nothing. The line holds the date, the action, the reason, and the memory's directory and file names.
+The reason comes from a fixed list, so no line ever holds a memory's text.
+
+`evidence` prints the trial's record for each sweep and writes nothing. It gives the instance and
+untiered-new counts, taken after that sweep's answers were applied, and what expired, was promoted,
+held, kept, retiered, or trashed. A sweep's actions are the lines logged since the sweep before it.
+A trashed file with no log line is listed with the reason `unknown`. One filed under a date with no
+project directory also has `unknown` for its directory. For a sweep logged before
+actions were, every other list is null when empty, since nothing says what happened.
 
 `churn` lists, for each section of each markdown file under the paths, the commits that touched it
 in the window. Added lines map to the section of the new text, and removed lines to the section of
@@ -42,8 +56,10 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
 
 TIERS = ("observation", "pattern", "fact")
 KINDS = ("correction", "confirmation", "case", "contradiction")
@@ -68,6 +84,23 @@ STATE_DIR = Path.home() / ".local" / "state" / "coding_agent_standards"
 TRASH_DIR = STATE_DIR / "memory-trash"
 SWEEP_STATE = STATE_DIR / "memory-sweep.json"
 SWEEP_LOG = STATE_DIR / "memory-sweep-log.jsonl"
+
+TRASH_REASONS = ("expired", "promoted", "redundant", "contradicted", "deleted")
+RETIER_REASONS = ("threshold", "contradicted", "requested")
+NOTE_REASONS = {"hold": ("one-case", "narrow", "old", "declined"), "keep": ("expired", "contradicted")}
+
+# Each list in `evidence` holds the log lines with this action and, where given, this reason. A line
+# goes to the first list that takes it.
+EVIDENCE_LISTS = {
+    "expired": ("trash", "expired"),
+    "promoted": ("trash", "promoted"),
+    "held": ("hold", None),
+    "kept": ("keep", None),
+    "retiered": ("retier", None),
+    "trashed": ("trash", None),
+}
+ACTIONS = ("trash", "retier", "hold", "keep")
+ENTRY_KEYS = ("date", "directory", "file", "reason")
 
 DEFAULT_CHURN_PATHS = ("claude/rules", "claude/practices", "claude/project-management")
 
@@ -272,6 +305,195 @@ def assess(path: Path, parsed: dict[str, Any], today: dt.date, since: dt.date | 
     }
 
 
+# --- sweep log ----------------------------------------------------------------------------------
+
+
+@contextmanager
+def sweep_log() -> Iterator[Callable[[dict[str, Any]], None]]:
+    """Open the log before an action changes anything, so an unwritable log stops the action."""
+    SWEEP_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with SWEEP_LOG.open("a+b") as handle:
+
+        def append(record: dict[str, Any]) -> None:
+            # A write cut short leaves no newline, and would otherwise take this line down with it.
+            if handle.seek(0, os.SEEK_END):
+                handle.seek(-1, os.SEEK_END)
+                if handle.read(1) != b"\n":
+                    handle.write(b"\n")
+            handle.write((json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
+
+        yield append
+
+
+def directory_name(path: Path) -> str:
+    """The name of the project directory that holds a memory, as `sweep` reads it."""
+    return Path(os.path.abspath(path)).parent.parent.name
+
+
+def action_record(path: Path, action: str, reason: str, today: dt.date) -> dict[str, str]:
+    return {
+        "date": today.isoformat(),
+        "action": action,
+        "reason": reason,
+        "directory": directory_name(path),
+        "file": path.name,
+    }
+
+
+def check_reason(reason: str, allowed: tuple[str, ...]) -> None:
+    if reason not in allowed:
+        raise MemoryError_(f"reason must be one of {', '.join(allowed)}")
+
+
+def check_memory(path: Path) -> None:
+    if not path.is_file():
+        raise MemoryError_(f"{path} is not a file")
+    if path.name == "MEMORY.md" or is_hub(path.name):
+        raise MemoryError_(f"{path.name} is an index, not a memory")
+
+
+def note(path: Path, action: str, reason: str, today: dt.date) -> dict[str, str]:
+    check_reason(reason, NOTE_REASONS[action])
+    check_memory(path)
+
+    record = action_record(path, action, reason, today)
+    with sweep_log() as append:
+        append(record)
+    return record
+
+
+# --- evidence -----------------------------------------------------------------------------------
+
+
+def read_sweep_log() -> tuple[list[tuple[dict[str, Any] | None, list[dict[str, str]]]], list[int]]:
+    """Group the log into (sweep line, the actions logged before it), and list the unreadable lines.
+
+    The last group's sweep line is None. It holds the actions no sweep has followed yet.
+    """
+    try:
+        lines = SWEEP_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        lines = []
+
+    groups: list[tuple[dict[str, Any] | None, list[dict[str, str]]]] = []
+    actions: list[dict[str, str]] = []
+    unreadable: list[int] = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+
+        if not isinstance(record, dict) or not isinstance(record.get("date"), str):
+            unreadable.append(number)
+        elif isinstance(record.get("summary"), dict):
+            groups.append((record, actions))
+            actions = []
+        elif record.get("action") in ACTIONS and all(isinstance(record.get(key), str) for key in ENTRY_KEYS):
+            actions.append(record)
+        else:
+            unreadable.append(number)
+
+    groups.append((None, actions))
+    return groups, unreadable
+
+
+def is_trash_day(name: str) -> bool:
+    return re.match(r"^\d{4}-\d{2}-\d{2}$", name) is not None
+
+
+def unlogged_trash(actions: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The trashed memories that no log line accounts for."""
+    logged = Counter((a["date"], a["directory"], a["file"]) for a in actions if a["action"] == "trash")
+
+    found = []
+    for path in sorted(TRASH_DIR.glob("*/*/*.md")):
+        date, directory = path.parent.parent.name, path.parent.name
+        if is_trash_day(date) and path.name != "MEMORY.md" and not is_hub(path.name):
+            found.append((date, directory, path.name))
+
+    # Exact names claim their log lines first. A second trash of one name on one day is stored with a
+    # numeric suffix, while its log line keeps the memory's own name.
+    unmatched = []
+    for key in found:
+        if logged[key]:
+            logged[key] -= 1
+        else:
+            unmatched.append(key)
+
+    entries = []
+    for date, directory, name in unmatched:
+        original = (date, directory, re.sub(r"\.\d+\.md$", ".md", name))
+        if original != (date, directory, name) and logged[original]:
+            logged[original] -= 1
+            continue
+        entries.append({"date": date, "directory": directory, "file": name, "reason": "unknown"})
+
+    # A trash by relative path once filed a memory under the date alone, with nothing to say whose.
+    for path in sorted(TRASH_DIR.glob("*/*.md")):
+        date = path.parent.name
+        if path.is_file() and is_trash_day(date) and path.name != "MEMORY.md" and not is_hub(path.name):
+            entries.append({"date": date, "directory": "unknown", "file": path.name, "reason": "unknown"})
+    return entries
+
+
+def evidence_lists(actions: list[dict[str, str]], unlogged: list[dict[str, str]], complete: bool) -> dict[str, Any]:
+    lists: dict[str, list[dict[str, str]]] = {name: [] for name in EVIDENCE_LISTS}
+    seen = set()
+    for action in actions:
+        name = next(
+            name
+            for name, (kind, reason) in EVIDENCE_LISTS.items()
+            if kind == action["action"] and reason in (None, action["reason"])
+        )
+        entry = {key: action[key] for key in ENTRY_KEYS}
+
+        # A rerun after an interrupted session repeats a `note` line. A trash or retier line is only
+        # written for a change that happened, so each one counts.
+        if action["action"] in NOTE_REASONS:
+            key = (name, *entry.values())
+            if key in seen:
+                continue
+            seen.add(key)
+        lists[name].append(entry)
+
+    lists["trashed"].extend(unlogged)
+    return {name: entries if complete or entries else None for name, entries in lists.items()}
+
+
+def evidence() -> dict[str, Any]:
+    groups, unreadable = read_sweep_log()
+    sweeps = [sweep_line for sweep_line, _ in groups if sweep_line is not None]
+
+    # An unlogged file has only its trash date, so it goes to the first sweep on or after that day.
+    unlogged: list[list[dict[str, str]]] = [[] for _ in groups]
+    for entry in unlogged_trash([action for _, actions in groups for action in actions]):
+        number = next((n for n, line in enumerate(sweeps) if entry["date"] <= line["date"]), len(sweeps))
+        unlogged[number].append(entry)
+
+    reports = []
+    for (sweep_line, actions), extra in zip(groups, unlogged):
+        if sweep_line is None:
+            continue
+        complete = sweep_line.get("actions_logged") is True
+        reports.append(
+            {
+                "date": sweep_line["date"],
+                "actions_logged": complete,
+                "instances": sweep_line["summary"].get("instances", 0),
+                "untiered_new": sweep_line["summary"].get("untiered_new", 0),
+                **evidence_lists(actions, extra, complete),
+            }
+        )
+
+    complete = not sweeps or sweeps[-1].get("actions_logged") is True
+    return {
+        "sweeps": reports,
+        "since_last_sweep": evidence_lists(groups[-1][1], unlogged[-1], complete),
+        "unreadable_lines": unreadable,
+    }
+
+
 # --- MEMORY.md ----------------------------------------------------------------------------------
 
 
@@ -443,8 +665,8 @@ def sweep(root: Path, today: dt.date, since: dt.date | None, record: bool) -> di
     if record:
         SWEEP_STATE.parent.mkdir(parents=True, exist_ok=True)
         SWEEP_STATE.write_text(json.dumps({"last_sweep": today.isoformat()}) + "\n")
-        with SWEEP_LOG.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"date": today.isoformat(), "summary": summary}, sort_keys=True) + "\n")
+        with sweep_log() as append:
+            append({"date": today.isoformat(), "summary": summary, "actions_logged": True})
 
     return {
         "today": today.isoformat(),
@@ -456,39 +678,40 @@ def sweep(root: Path, today: dt.date, since: dt.date | None, record: bool) -> di
     }
 
 
-def retier(path: Path, tier: str) -> dict[str, Any]:
+def retier(path: Path, tier: str, reason: str, today: dt.date) -> dict[str, Any]:
     if tier not in TIERS:
         raise MemoryError_(f"tier must be one of {', '.join(TIERS)}")
+    check_reason(reason, RETIER_REASONS)
 
     text = path.read_text(encoding="utf-8")
     new_text, count = re.subn(r"(?m)^Tier:.*$", f"Tier: {tier}", text, count=1)
     if count == 0:
         raise MemoryError_(f"{path} has no Tier line")
-    path.write_text(new_text, encoding="utf-8")
 
-    changed_index = False
-    for index_path in index_paths(path.parent):
-        lines = index_path.read_text(encoding="utf-8").splitlines(keepends=True)
-        changed = False
-        for number, line in enumerate(lines):
-            match = INDEX_RE.match(line.strip())
-            if match and match.group(2) == path.name:
-                lines[number] = re.sub(r"\((observation|pattern|fact)\b", f"({tier}", line, count=1)
-                changed = changed or lines[number] != line
-        if changed:
-            index_path.write_text("".join(lines), encoding="utf-8")
-            changed_index = True
+    with sweep_log() as append:
+        path.write_text(new_text, encoding="utf-8")
+
+        changed_index = False
+        for index_path in index_paths(path.parent):
+            lines = index_path.read_text(encoding="utf-8").splitlines(keepends=True)
+            changed = False
+            for number, line in enumerate(lines):
+                match = INDEX_RE.match(line.strip())
+                if match and match.group(2) == path.name:
+                    lines[number] = re.sub(r"\((observation|pattern|fact)\b", f"({tier}", line, count=1)
+                    changed = changed or lines[number] != line
+            if changed:
+                index_path.write_text("".join(lines), encoding="utf-8")
+                changed_index = True
+
+        if changed_index or new_text != text:
+            append(action_record(path, "retier", reason, today))
 
     return {"file": str(path), "tier": tier, "index_updated": changed_index}
 
 
-def trash(path: Path, today: dt.date) -> dict[str, Any]:
-    if not path.is_file():
-        raise MemoryError_(f"{path} is not a file")
-    if path.name == "MEMORY.md" or is_hub(path.name):
-        raise MemoryError_("trash a memory, not an index")
-
-    slug = path.parent.parent.name
+def move_to_trash(path: Path, today: dt.date) -> dict[str, Any]:
+    slug = directory_name(path)
     target_dir = TRASH_DIR / today.isoformat() / slug
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -501,7 +724,16 @@ def trash(path: Path, today: dt.date) -> dict[str, Any]:
     removed_lines = 0
     stamp = dt.datetime.now().strftime("%H%M%S")
     for index_path in index_paths(path.parent):
-        shutil.copy2(index_path, target_dir / f"{index_path.name}.{stamp}")
+        # Claiming the name exclusively keeps an earlier backup from the same second.
+        number = 0
+        while True:
+            backup = target_dir / f"{index_path.name}.{stamp}.{number}"
+            try:
+                backup.touch(exist_ok=False)
+                break
+            except FileExistsError:
+                number += 1
+        shutil.copy2(index_path, backup)
         kept = []
         for line in index_path.read_text(encoding="utf-8").splitlines(keepends=True):
             match = INDEX_RE.match(line.strip())
@@ -513,6 +745,16 @@ def trash(path: Path, today: dt.date) -> dict[str, Any]:
 
     shutil.move(str(path), str(target))
     return {"file": str(path), "trashed_to": str(target), "index_lines_removed": removed_lines}
+
+
+def trash(path: Path, today: dt.date, reason: str) -> dict[str, Any]:
+    check_reason(reason, TRASH_REASONS)
+    check_memory(path)
+
+    with sweep_log() as append:
+        result = move_to_trash(path, today)
+        append(action_record(path, "trash", reason, today))
+    return result
 
 
 # --- churn --------------------------------------------------------------------------------------
@@ -695,10 +937,22 @@ def main(argv: list[str]) -> int:
     p_retier = sub.add_parser("retier", help="change a memory's tier and its index line")
     p_retier.add_argument("file")
     p_retier.add_argument("tier", choices=TIERS)
+    p_retier.add_argument("--reason", required=True, choices=RETIER_REASONS)
+    p_retier.add_argument("--today")
 
     p_trash = sub.add_parser("trash", help="move a memory to the trash and drop its index line")
     p_trash.add_argument("file")
+    p_trash.add_argument("--reason", required=True, choices=TRASH_REASONS)
     p_trash.add_argument("--today")
+
+    p_note = sub.add_parser("note", help="record a hold or a keep in the sweep log")
+    p_note.add_argument("file")
+    p_note.add_argument("action", choices=sorted(NOTE_REASONS))
+    p_note.add_argument("--reason", required=True, help="; ".join(
+        f"{action}: {', '.join(reasons)}" for action, reasons in NOTE_REASONS.items()))
+    p_note.add_argument("--today")
+
+    sub.add_parser("evidence", help="report the trial's record per sweep, writing nothing")
 
     p_churn = sub.add_parser("churn", help="list commits per rule-file section")
     p_churn.add_argument("--repo", default=".")
@@ -714,9 +968,13 @@ def main(argv: list[str]) -> int:
             since = parse_date(args.since) if args.since else None
             result = sweep(Path(os.path.expanduser(args.root)), today, since, args.record)
         elif args.command == "retier":
-            result = retier(Path(args.file), args.tier)
+            result = retier(Path(args.file), args.tier, args.reason, today)
         elif args.command == "trash":
-            result = trash(Path(args.file), today)
+            result = trash(Path(args.file), today, args.reason)
+        elif args.command == "note":
+            result = note(Path(args.file), args.action, args.reason, today)
+        elif args.command == "evidence":
+            result = evidence()
         else:
             paths = args.paths or list(DEFAULT_CHURN_PATHS)
             result = churn(Path(args.repo), paths, today - dt.timedelta(days=args.days), args.min_commits)

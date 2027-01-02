@@ -20,5 +20,8 @@ home in a shared product repo. Promotion moves the lesson to that home, then del
 the user's approval in the sweep, or their own request. A declined promotion gets a `Promotion: held` line, which stops
 the offers until a new instance arrives. A pattern whose home is `memory` stays.
 
+A promotion removes the memory with `memory.py trash --reason promoted`, never with a plain delete, so it can be undone
+and is recorded.
+
 A promotion to another repo follows `rules/guardian-requests.md`. A promotion to a repo of wider visibility follows
 `rules/disclosure.md`.

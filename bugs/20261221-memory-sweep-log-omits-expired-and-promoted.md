@@ -1,6 +1,28 @@
 # The sweep log never records which memories a sweep expired or promoted
 
-**Status:** open
+**Status:** fixed 2027-01-01
+
+**Fixed:** 2027-01-01, by logging each action as it happens, the first option under "Fix". `memory.py trash` and
+`memory.py retier` take a required `--reason`, and `memory.py note` records a hold or a keep. Each appends one line to
+the sweep log with the date, the action, the reason, and the memory's directory and file names. The reason comes from a
+fixed list, so no line holds a memory's text. The log opens before the action changes anything, so an unwritable log
+stops the action.
+
+`memory.py evidence` reports each sweep's record and writes nothing. A trashed file with no log line shows with the
+reason `unknown`. For a sweep that ran before the fix, what expired, was promoted, held, kept, or retiered reads as
+null. Those sweeps cannot be rebuilt in full.
+
+A path given relative to the memory directory filed the trashed memory under no directory name. The same change fixes
+that.
+
+`memory-sweep-rules.md` now has every promotion remove its memory with `memory.py trash`, which logs it. A demotion
+made by hand outside `/memory-sweep` still logs nothing.
+
+An older plugin snapshot logs no actions. When it trashes a memory without recording a sweep, the next newer sweep still
+reads as logged, and only the `unknown` trash entry shows the gap.
+
+The old relative-path defect could file a trashed memory under the date alone. `evidence` lists such a file with an
+unknown directory.
 
 **Confirmed:** 2026-12-21, by reading `memory.py` and `memory-sweep.md`. See Cause.
 

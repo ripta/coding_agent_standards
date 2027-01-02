@@ -14,14 +14,17 @@ not available. Do not sweep from memory.
 Run every script as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/memory.py`. Its docstring describes each subcommand's
 output.
 
+`retier`, `trash`, and `note` each log one line as they run, and each needs a `--reason`. Give the reason that is true.
+The trial review counts them. Run each as its answer is applied, so a session cut short loses nothing.
+
 ## 1. Report
 
 Run `memory.py sweep`. Read the summary, then each directory's memories and problems.
 
 ## 2. Bookkeeping without asking
 
-For each memory with `ready_pattern`, run `memory.py retier <file> pattern`. List each one in the final report. Change
-nothing else without asking.
+For each memory with `ready_pattern`, run `memory.py retier <file> pattern --reason threshold`. List each one in the
+final report. Change nothing else without asking.
 
 ## 3. Questions
 
@@ -29,10 +32,13 @@ Ask through AskUserQuestion, up to four independent questions per call. Run the 
 names the memory, its directory's project, and its lesson in one line. A `ready_promote` memory goes through the
 promotion table below instead, even when it is also `expired`.
 
-- **expired**: keep it, which records a `confirmation (memory-sweep)` instance, or trash it. When it is also
-  `held`, set the hold's date to today, so the new instance does not reopen the offer
-- **contradicted**: show the contradiction and the scope as narrowed in-session. Offer to keep it or trash it
-- **problems**: offer the fix for each problem that has one answer, such as an index line that names the wrong tier
+- **expired**: keep it or trash it. To keep it, record a `confirmation (memory-sweep)` instance, then run
+  `memory.py note <file> keep --reason expired`. When it is also `held`, set the hold's date to today, so the new
+  instance does not reopen the offer. To trash it, run `memory.py trash <file> --reason expired`
+- **contradicted**: show the contradiction and the scope as narrowed in-session. Offer to keep it or trash it. Run
+  `memory.py note <file> keep --reason contradicted`, or `memory.py trash <file> --reason contradicted`
+- **problems**: offer the fix for each problem that has one answer, such as an index line that names the wrong tier.
+  Mend that line by hand, not with `retier`. A fix that trashes a memory uses `--reason deleted`
 
 ### The promotion table
 
@@ -60,19 +66,23 @@ Apply the approved rows:
   current one, take its path from the report's `project_path`, and ask only when nothing there names it. Follow
   `${CLAUDE_PLUGIN_ROOT}/rules/guardian-requests.md` for a repo that has a guardian. Trash the memory only once the
   guardian has applied the change. Commit only where the target repo's own instructions allow it. Otherwise leave the
-  edit uncommitted, and name it in the report
-- **keep**: hold it. When it is also `expired`, record a `confirmation (memory-sweep)` instance with the same date
-- **trash**: trash it
+  edit uncommitted, and name it in the report. Trash each file in the row with `--reason promoted`
+- **keep**: hold it. When it is also `expired`, record a `confirmation (memory-sweep)` instance with the same date, and
+  run `memory.py note <file> keep --reason expired`
+- **trash**: trash it. Use `--reason redundant` when the home already says it. Otherwise use `contradicted` for a
+  contradicted memory, `expired` for an expired one, and `deleted` for any other
 
 Apply nothing when the user does not answer. Then say how many promotions remain. A sweep shows one table and never a
 second.
 
 ### Holding and trashing
 
-Hold by adding `Promotion: held <today> -- <reason>` after the `Scope` line.
+Hold by adding `Promotion: held <today> -- <reason>` after the `Scope` line. Then run
+`memory.py note <file> hold --reason <why>`, where `<why>` is `one-case`, `narrow`, or `old` for a recommended keep.
+Use `declined` when the user changed the row to keep. The log takes no other text.
 
-Trash only with `memory.py trash <file>`, never `rm`. It moves the file to a dated trash directory and drops its index
-line.
+Trash only with `memory.py trash <file> --reason <why>`, never `rm`. It moves the file to a dated trash directory, drops
+its index line, and logs the reason.
 
 ## 4. Legacy triage
 
@@ -107,7 +117,7 @@ one with two or more reversals as an open question for the user. Never edit a ru
 ## 6. Finish
 
 Run `memory.py sweep --record` once every answer is applied. It saves today as the last sweep, and logs the summary for
-the trial review.
+the trial review. `memory.py evidence` prints that record for every sweep, and writes nothing.
 
 The final report lists, in this order:
 
