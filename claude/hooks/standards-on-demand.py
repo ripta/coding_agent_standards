@@ -7,8 +7,8 @@ and a SessionStart hook.
 Profiles leave the project-management docs, makefile.md, and the UI docs out of every session's
 startup context, since most sessions never need them. This hook names them when a session first
 reads or changes a proposal, an ADR, the queue, a threat model, a Makefile, a web UI file, a Swift file that
-imports SwiftUI or AppKit, or a build file that can publish an image or release. It also names the
-media generation doc when a session first calls an MCP tool that generates media.
+imports SwiftUI or AppKit, a build file that can publish an image or release, or a GitHub Actions
+workflow. It also names the media generation doc when a session first calls an MCP tool that generates media.
 
 It names the files instead of inlining them. Hook context is capped at 10,000 characters, and
 proposals.md alone is larger.
@@ -86,6 +86,11 @@ GROUPS = {
         ["practices/ui-design.md", "practices/ui-macos.md"],
     ),
     "publishing": ("a build file that can publish an image or release", ["practices/published-artifacts.md"]),
+    # A workflow can publish too, so it names both docs.
+    "github-actions": (
+        "a GitHub Actions workflow",
+        ["practices/github-actions.md", "practices/published-artifacts.md"],
+    ),
     "media-generation": ("a media generation tool", ["practices/media-generation.md"]),
 }
 
@@ -117,7 +122,9 @@ def group_for(path: str, content: object = None) -> str | None:
             return "makefile"
         if suffix in WEB_UI_SUFFIXES:
             return "web-ui"
-        if PUBLISH_FILE.match(name) or (parts[-3:-1] == (".github", "workflows") and suffix in (".yml", ".yaml")):
+        if parts[-3:-1] == (".github", "workflows") and suffix in (".yml", ".yaml"):
+            return "github-actions"
+        if PUBLISH_FILE.match(name):
             return "publishing"
     if path.endswith(".swift") and imports_ui_framework(path, content):
         return "macos-ui"
