@@ -484,13 +484,14 @@ When it does not hold, the row is a leftover. Hold it.
 #### Branch and Worktree
 
 The coordinator creates a parallel row's branch and worktree when the row starts. `<prefix>` is `branches.prefix` from
-`pr_watch.py preflight`, per `git-workflow.md` "Branches the Agent Owns". Use `agent/` when there is no remote to read.
-`<sep>` is the prefix's last character. `<row slug>` is the proposal ID and milestone range in lowercase, such as
+`pr_watch.py preflight`, per `practices/agent-branches.md` "Naming a Branch". Use `agent/` when there is no remote to
+read. `<sep>` is the prefix's last character. `<row slug>` is the proposal ID and milestone range in lowercase, such as
 `proj-004-m3-m5`.
 
 Create them at the checked-out branch's current `HEAD`, with the command in `/work-queue` "Parallel rows".
 
-The row branch is agent-owned and never pushed. Record its branch, worktree, and base commit in the state file.
+The row branch is agent-owned and never pushed, per `practices/agent-branches.md` "Parallel Row Branches". Record its
+branch, worktree, and base commit in the state file.
 
 Every implementer, reviewer, `adr-impact`, and lookahead agent for the row works in that worktree. Its brief names the
 worktree. Every git command, check, file-list comparison, and `git merge-base --is-ancestor` check for the row runs

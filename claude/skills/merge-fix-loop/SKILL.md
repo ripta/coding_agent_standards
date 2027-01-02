@@ -33,6 +33,8 @@ You work only on a branch you own. That rule is what lets this loop push without
   `git push --force-with-lease=<branch>:<sha> <push-remote> refs/heads/<branch>:refs/heads/<branch>`, where `<sha>` is
   the remote head the rebase started from. Never use a bare `--force`. See
   `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md` for why the lease is pinned and the refspec is spelled out.
+- `${CLAUDE_SKILL_DIR}/../../practices/agent-branches.md` holds the procedure for naming a branch, deleting it once
+  merged, and dropping snips. See its "Naming a Branch", "Deleting a Merged Branch", and "Dropping Snips".
 
 When the target is the user's branch, you do not push it. Create your own branch at the same commit, in its own
 worktree, and run the loop there. See Step 3.

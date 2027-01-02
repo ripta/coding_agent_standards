@@ -6,7 +6,8 @@ become a memory, and how a memory gains or loses force. Where Claude Code's own 
 this rule wins.
 
 The lifecycle is on trial through at least 2027-01-24. `/memory-sweep` does its bookkeeping, run by hand about once a
-week.
+week. Before a sweep, or before promoting a memory because the user asks, read `practices/memory-sweep-rules.md`. It
+holds the thresholds and the promotion rules.
 
 ## Before Writing a Memory
 
@@ -41,6 +42,8 @@ that the task changes still change with it.
 
 Every new lesson is an observation, however emphatic the correction. Emphasis is one instance said louder.
 
+You write new memories as observations and append instances. `/memory-sweep` retiers them.
+
 ## Instances
 
 An instance is evidence from the work. A load or a read of the memory is never one.
@@ -64,27 +67,6 @@ delete a memory in-session. Memory directories are not under version control, so
 
 Only counting instances after the latest contradiction count toward a pattern. Narrowing restarts the count under the
 new scope.
-
-## Thresholds
-
-- An observation becomes a pattern at 3 counting instances on 3 distinct days
-- An observation with no instance of any kind for 60 days is offered for expiry
-- A pattern decays only by contradiction. A fact decays only by proving wrong
-
-You write new memories as observations and append instances. `/memory-sweep` retiers them.
-
-## Homes and Promotion
-
-Each memory names its home, which the rubric picks when the memory is written. The home is `memory` when step 4
-applies, or the doc the lesson belongs in.
-
-When a memory's home is anything but `memory`, `/memory-sweep` offers to promote it, whatever its tier. That covers a
-home in a shared product repo. Promotion moves the lesson to that home, then deletes the memory. It needs
-the user's approval in the sweep, or their own request. A declined promotion gets a `Promotion: held` line, which stops
-the offers until a new instance arrives. A pattern whose home is `memory` stays.
-
-A promotion to another repo follows `guardian-requests.md`. A promotion to a repo of wider visibility follows
-`disclosure.md`.
 
 ## Format
 

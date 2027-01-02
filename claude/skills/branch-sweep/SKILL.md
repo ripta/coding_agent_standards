@@ -28,7 +28,8 @@ The script needs the network, `gh`, and writes to `.git/config`. The Bash sandbo
 every other command one at a time, per `${CLAUDE_SKILL_DIR}/../../rules/shell-discipline.md`.
 
 Never delete a branch with `git branch -D` or `git push --delete` here. The script pins each deletion to the tip it
-judged, so a commit pushed in between survives.
+judged, so a commit pushed in between survives. "Deleting a Merged Branch" in
+`${CLAUDE_SKILL_DIR}/../../practices/agent-branches.md` covers a single merged branch.
 
 ## Step 1: Scan
 

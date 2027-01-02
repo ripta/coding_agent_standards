@@ -1,0 +1,158 @@
+{
+  "practices/code-review.md": {
+    "Code Review Practices": 25,
+    "Code Review Practices > Review Priority": 205,
+    "Code Review Practices > What Counts as a Finding": 1896,
+    "Code Review Practices > Standards": 243,
+    "Code Review Practices > Before Submitting": 299
+  },
+  "practices/testing.md": {
+    "Testing Practices": 247,
+    "Testing Practices > What a Test Proves": 1185,
+    "Testing Practices > The Value Gate": 1238,
+    "Testing Practices > Working in Slices": 373,
+    "Testing Practices > Cost": 381,
+    "Testing Practices > Cost > Choosing the Check Scope": 511,
+    "Testing Practices > Failures": 533,
+    "Testing Practices > Flaky Tests": 538,
+    "Testing Practices > Auditing": 394,
+    "Testing Practices > Golden File Tests": 327,
+    "Testing Practices > Testability Patterns": 158,
+    "Testing Practices > Organization": 242,
+    "Testing Practices > Running the App by Hand": 775,
+    "Testing Practices > What to Test": 344
+  },
+  "profiles/baseline.md": {
+    "Baseline Profile": 571,
+    "Baseline Profile > On Demand": 1597
+  },
+  "rules/commit-style.md": {
+    "Commit Style": 16,
+    "Commit Style > Precedence": 999,
+    "Commit Style > Defaults": 267,
+    "Commit Style > Subject": 148,
+    "Commit Style > Body": 696,
+    "Commit Style > Forbidden Openers": 246,
+    "Commit Style > Examples": 608
+  },
+  "rules/decision-making.md": {
+    "Decision Making": 19,
+    "Decision Making > Universal Rule": 3511,
+    "Decision Making > When to Ask": 1086,
+    "Decision Making > Conventions": 378,
+    "Decision Making > How to Ask": 1159,
+    "Decision Making > Choosing Options": 9512,
+    "Decision Making > Choosing Options > When a Reason Proves Wrong": 529,
+    "Decision Making > Choosing Options > A User's Decision": 1656,
+    "Decision Making > Choosing Options > Scope Additions": 1452,
+    "Decision Making > Choosing Options > Overriding the Default": 2361,
+    "Decision Making > Frontload Questions": 1419,
+    "Decision Making > When Corrected": 371
+  },
+  "rules/disclosure.md": {
+    "Disclosure": 243,
+    "Disclosure > Visibility": 662,
+    "Disclosure > Promotion": 2547,
+    "Disclosure > Published Artifacts": 248,
+    "Disclosure > Approval": 299
+  },
+  "rules/found-bugs.md": {
+    "Found Bugs": 339,
+    "Found Bugs > Validate It": 1039,
+    "Found Bugs > Fix It or File It": 1209,
+    "Found Bugs > File It": 671,
+    "Found Bugs > When a Bug Is Challenged": 555,
+    "Found Bugs > Report It": 207
+  },
+  "rules/git-workflow.md": {
+    "Git Workflow": 16,
+    "Git Workflow > Committing": 1859,
+    "Git Workflow > Branches the Agent Owns": 1972,
+    "Git Workflow > Snip Commits": 1083,
+    "Git Workflow > Destructive Operations": 482,
+    "Git Workflow > Worktrees": 1333,
+    "Git Workflow > Submodules and Other Repos": 3157
+  },
+  "rules/guardian-requests.md": {
+    "Guardian Requests": 213,
+    "Guardian Requests > When to Request": 504,
+    "Guardian Requests > Writing the Request": 610,
+    "Guardian Requests > While You Wait": 644,
+    "Guardian Requests > Answering the Guardian": 533
+  },
+  "rules/long-waits.md": {
+    "Long Waits": 330,
+    "Long Waits > Before the Wait": 1021,
+    "Long Waits > At Each Check": 750,
+    "Long Waits > When It Is Stuck": 429,
+    "Long Waits > After the Wait": 276
+  },
+  "rules/memory.md": {
+    "Memory": 658,
+    "Memory > Before Writing a Memory": 1352,
+    "Memory > Tiers": 580,
+    "Memory > Instances": 761,
+    "Memory > Contradictions": 433,
+    "Memory > Format": 1990,
+    "Memory > Legacy Memories": 352
+  },
+  "rules/pr-style.md": {
+    "PR Style": 160
+  },
+  "rules/precedence.md": {
+    "Precedence": 268
+  },
+  "rules/research-limits.md": {
+    "Research Limits": 848
+  },
+  "rules/response-style.md": {
+    "Response Style": 1140
+  },
+  "rules/sentence-structure.md": {
+    "Sentence Structure": 1596
+  },
+  "rules/shell-discipline.md": {
+    "Shell Discipline": 20,
+    "Shell Discipline > Shell Usage": 202,
+    "Shell Discipline > Running Commands": 290,
+    "Shell Discipline > Plan Mode": 801,
+    "Shell Discipline > Commands the User Runs": 1155
+  },
+  "rules/task-progress.md": {
+    "Task Progress": 713
+  },
+  "rules/work-discipline.md": {
+    "Work Discipline": 19,
+    "Work Discipline > Before Implementing": 844,
+    "Work Discipline > During Implementation": 336,
+    "Work Discipline > Test Failures": 707,
+    "Work Discipline > Refactoring": 877,
+    "Work Discipline > Output Style": 884,
+    "Work Discipline > Comments": 1910
+  },
+  "rules/writing-voice.md": {
+    "Writing Style Profile": 318,
+    "Writing Style Profile > Commit Messages": 20,
+    "Writing Style Profile > Commit Messages > Scoping": 324,
+    "Writing Style Profile > Commit Messages > Tone spectrum": 656,
+    "Writing Style Profile > Commit Messages > Bodies explain \"why\"": 808,
+    "Writing Style Profile > Commit Messages > Capitalization and evolution": 249,
+    "Writing Style Profile > Commit Messages > Markers": 298,
+    "Writing Style Profile > Code Comments": 18,
+    "Writing Style Profile > Code Comments > Doc comments": 428,
+    "Writing Style Profile > Code Comments > Inline comments": 257,
+    "Writing Style Profile > Code Comments > Numbered algorithm steps": 292,
+    "Writing Style Profile > Code Comments > Attributed annotations": 533,
+    "Writing Style Profile > Code Comments > External references": 489,
+    "Writing Style Profile > Voice and Tone": 19,
+    "Writing Style Profile > Voice and Tone > Register fluidity": 328,
+    "Writing Style Profile > Voice and Tone > Directness": 398,
+    "Writing Style Profile > Voice and Tone > Humor and candor": 387,
+    "Writing Style Profile > Voice and Tone > Technical precision amid informality": 477,
+    "Writing Style Profile > Documentation Prose": 24,
+    "Writing Style Profile > Documentation Prose > Sentence structure": 377,
+    "Writing Style Profile > Documentation Prose > Density": 233,
+    "Writing Style Profile > Documentation Prose > Structure over decoration": 380,
+    "Writing Style Profile > Vocabulary and Phrasing": 1394
+  }
+}

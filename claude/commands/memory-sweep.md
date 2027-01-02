@@ -6,9 +6,10 @@ allowed-tools: Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/memory.py:*), Read, Ed
 
 This command is alpha. The user runs it by hand, about once a week, while the memory lifecycle is on trial.
 
-Read `${CLAUDE_PLUGIN_ROOT}/rules/memory.md` first. It defines the rubric, the tiers, the instances, the thresholds,
-and the format. If it cannot be read, stop and tell the user the standards are not available. Do not sweep from
-memory.
+Read `${CLAUDE_PLUGIN_ROOT}/rules/memory.md` and `${CLAUDE_PLUGIN_ROOT}/practices/memory-sweep-rules.md` first. The
+first defines the rubric, the tiers, the instances, and the format. The second defines the thresholds, in "Thresholds",
+and the promotion rules, in "Homes and Promotion". If either cannot be read, stop and tell the user the standards are
+not available. Do not sweep from memory.
 
 Run every script as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/memory.py`. Its docstring describes each subcommand's
 output.

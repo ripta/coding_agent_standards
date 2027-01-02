@@ -84,6 +84,11 @@ Run `make ci` before reporting work done. `make help` lists the narrower targets
 facts one file states about another, such as quoted paths, script subcommands, and shared vocabularies. When a check
 fails, fix the prose or the code it points at. Change the check only when the rule it encodes changed.
 
+The baseline profile has a startup budget. `tests/baseline_sections.json` records its section sizes, and the cap is
+their total plus a fixed headroom, which `tests/baseline_snapshot.py` sets. `make update-baseline-snapshot` rewrites the
+snapshot. Run it after the baseline shrinks, or to raise the cap for text that must govern every session. A raise gives
+its reason in the commit body.
+
 ## Committing
 
 Commit finished changes per `git-workflow.md`, by path at the end of the task, once `make ci` passes. Landing still

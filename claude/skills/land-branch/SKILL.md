@@ -27,7 +27,8 @@ waiting rules, triage, and stopping rules all apply here.
 Every branch this skill creates is yours: the staging branch and every batch branch. Name them with preflight's
 `branches.prefix`. Below, `<prefix>` is that prefix, and `<sep>` is its last character. The user's branch and the
 mainline are the user's. Read them and fetch them, but never push, reset, or rebase them. See "Branches the Agent Owns"
-in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`.
+in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`. For the procedure, see "Naming a Branch", "Deleting a Merged
+Branch", and "Dropping Snips" in `${CLAUDE_SKILL_DIR}/../../practices/agent-branches.md`.
 
 ## Auto mode
 
@@ -449,7 +450,8 @@ When every batch has merged:
    onto the mainline is their call. A later run on the same branch drops the landed commits in its rebase. List the
    segments left after the batch tip. When any remain, say that the next `land-branch` run on the branch ships the next
    batch. A rebase of their branch can leave its snips next to each other. When you run that rebase at their request,
-   drop the redundant snips afterwards, per "Snip Commits" in `git-workflow.md`
+   drop the redundant snips afterwards, per "Snip Commits" in `git-workflow.md` and "Dropping Snips" in
+   `agent-branches.md`
 
 ## Stopping
 

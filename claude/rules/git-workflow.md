@@ -28,13 +28,7 @@ A branch the agent created for its own work is agent-owned. Examples are a workt
 branch a skill opened, and a parallel row's branch in a `/work-queue` run. Every other branch is the user's, including
 the checked-out branch and the mainline.
 
-Name an agent-owned branch with the repo's branch prefix, then its parts, such as a topic and a batch. The prefix is
-`agent/` unless `~/.config/coding_agent_standards/branches.json` saves another for the base repo. Set one when the
-project names branches another way, or when the host rejects `agent/` names. One such host has a ruleset that forbids
-any slash in a branch name. The prefix ends with its separator, and the same character joins the parts. `agent/`
-names `agent/<topic>/<batch>`, and `me.agent.` names `me.agent.<topic>.<batch>`. `pr_watch.py preflight` reports the
-prefix as `branches.prefix`, and the key it is saved under as `branches.key`. It also names each ruleset that would
-reject a branch named with it.
+Read `practices/agent-branches.md` before you name an agent-owned branch, delete a merged one, or drop snips.
 
 - When the user asks for work that needs a branch, such as landing a PR, the agent creates its own. It never pushes the
   user's branch to do that work
@@ -52,12 +46,6 @@ reject a branch named with it.
   `git push --force-with-lease=<branch>:<sha> origin refs/heads/<branch>:refs/heads/<branch>`. The `<sha>` is the remote
   head the rebase started from. A bare `--force-with-lease` checks against the remote-tracking ref, and any `git fetch`
   moves that ref. It can then overwrite a push the agent never saw. Never use a bare `--force`
-- Once the branch's PR has merged, or its work is confirmed on the target, delete it with `git branch -D`. A squash
-  merge stops `git branch -d` from seeing the work, so the merge record is the evidence. Delete the remote branch too
-- A `/work-queue` run may give a parallel row its own agent-owned branch in a worktree. It never pushes that branch. It
-  rebases the branch onto the checked-out branch, then fast-forwards the checked-out branch to it. The plan the user
-  approves authorizes that one fast-forward. It removes the worktree and the branch with the plain commands in
-  "Worktrees". See `project-management/runs.md` "Parallel Rows"
 - Never push to, reset, rebase, or delete a user's branch. `git fetch` is fine. `git pull` into a user's branch is not.
   Only the `branch-sweep` skill may delete one, as it says
 
@@ -73,21 +61,15 @@ Flag it to the user, and never drop it.
 - Each snip ends a chunk of work. Choosing the next chunk or batch to land starts from the snips. See
   `project-management/commit-chunking.md`
 - A rebase can put snips next to each other, when the work between them already landed. After any rebase you run,
-  drop the redundant snips right after it, in the same task. This does not grant a rebase. A user's branch is rebased
-  only when the user asks
-- `scripts/snips.py` in the plugin does both. Run it as `python3 <root>/scripts/snips.py`, where `<root>` is the
-  plugin root that the `coding-standards:` line at session start names. Do not build the path from the
-  `coding-standards-current` link. `list --base <base>` reports the snips, the redundant ones, and any
-  commit with the snip subject that is not empty. `drop --base <base> --redundant` drops the redundant snips from the
-  checked-out branch, and `--all` drops every snip. `<base>` must be an ancestor of HEAD, such as the commit the rebase
-  just moved onto. A drop leaves the tip's tree unchanged. When it reports `tree_matches` false, stop and tell the user.
-  `drop` refuses a range with merge commits
+  drop the redundant snips right after it, in the same task. `practices/agent-branches.md` "Dropping Snips" has the
+  commands. This does not grant a rebase. A user's branch is rebased only when the user asks
 
 ## Destructive Operations
 
 - Do not run `git reset --hard`, `git checkout .`, `git clean -f`, `git push --force`, or `git branch -D` unless the
-  user explicitly requests it. The exceptions are `git branch -D` on a merged agent-owned branch, and a pinned
-  `--force-with-lease` push of a rebased agent-owned branch. Both are in "Branches the Agent Owns"
+  user explicitly requests it. The exceptions are `git branch -D` on a merged agent-owned branch, per
+  `practices/agent-branches.md` "Deleting a Merged Branch", and a pinned `--force-with-lease` push of a rebased
+  agent-owned branch, per "Branches the Agent Owns"
 - Warn the user before any operation that discards uncommitted changes
 
 ## Worktrees
@@ -95,8 +77,8 @@ Flag it to the user, and never drop it.
 - Commit inside a worktree by path, the same as in the main checkout
 - Integrate a worktree's branch before removing the worktree. Confirm it with `git branch --merged <target>`
 - Remove a worktree with plain `git worktree remove`, and its branch with `git branch -d`. Both refuse when work would
-  be lost. Never add `--force`, and never use `-D`, unless the user explicitly requests it, or "Branches the Agent Owns"
-  or "Submodules and Other Repos" allows it
+  be lost. Never add `--force`, and never use `-D`, unless the user explicitly requests it, or "Submodules and Other
+  Repos" or `practices/agent-branches.md` "Deleting a Merged Branch" allows it
 - A branch integrated by cherry-pick is not merged, so `git branch --merged` omits it and `git branch -d` refuses it.
   Confirm it with `git cherry <target> <branch>` instead. When every commit shows `-`, its work is on the target. Clean
   up without asking: remove the worktree with plain `git worktree remove`, then delete the branch with `git branch -D`.

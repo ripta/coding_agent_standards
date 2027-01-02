@@ -14,9 +14,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import baseline_snapshot
 import pytest
 import yaml
-from heading_citations import RUN_DOCS, prose_lines, unresolved_citations
+from heading_citations import RUN_DOCS, headings_of, prose_lines, unresolved_citations
 
 ROOT = Path(__file__).resolve().parents[1]
 CLAUDE = ROOT / "claude"
@@ -115,7 +116,7 @@ def test_shipped_paths_are_cited_from_the_plugin_root(path: Path) -> None:
 # -- script commands ------------------------------------------------------------------------
 
 SCRIPT_CALL = re.compile(
-    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|branch_sweep|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination|personas)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
+    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|branch_sweep|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination|personas|snips)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
 )
 
 
@@ -531,6 +532,90 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
     assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
 
 
+# -- the memory sweep's rules ----------------------------------------------------------------
+#
+# `practices/memory-sweep-rules.md` holds the thresholds and the promotion rules. No hook names it,
+# so the command that applies them and the always-loaded text must each point there.
+
+MEMORY_SWEEP_FILE = "practices/memory-sweep-rules.md"
+
+
+@pytest.mark.parametrize("heading", ["Thresholds", "Homes and Promotion"])
+def test_the_memory_sweep_command_cites_its_rules(heading: str) -> None:
+    """Catches a sweep left without its rules. It cannot show that a session reads them."""
+    text = " ".join((CLAUDE / "commands" / "memory-sweep.md").read_text().split())
+
+    assert heading in headings_of(CLAUDE, MEMORY_SWEEP_FILE)
+    assert f'"{heading}"' in text, f"memory-sweep.md does not name the section {heading!r}"
+    path = f"`${{CLAUDE_PLUGIN_ROOT}}/{MEMORY_SWEEP_FILE}`"
+    assert path in text, f"memory-sweep.md does not name {MEMORY_SWEEP_FILE}"
+
+
+@pytest.mark.parametrize("source", ["rules/memory.md", "profiles/baseline.md"])
+def test_the_baseline_points_at_the_memory_sweep_rules(source: str) -> None:
+    """Catches a session with no route to the moved rules, such as a promotion outside a sweep."""
+    assert f"{MEMORY_SWEEP_FILE}`" in (CLAUDE / source).read_text(), f"{source} does not name {MEMORY_SWEEP_FILE}"
+
+
+# -- agent branch procedure ------------------------------------------------------------------
+#
+# `practices/agent-branches.md` holds the procedure for naming and deleting an agent-owned branch and
+# for dropping snips. No hook names it, so each file that uses the procedure must point there. The
+# markers find those files, so a new one is checked without joining a list.
+
+AGENT_BRANCHES_FILE = "practices/agent-branches.md"
+AGENT_BRANCHES_MARKERS = {
+    "branches.prefix": "Naming a Branch",
+    "git branch -D": "Deleting a Merged Branch",
+    "snips.py": "Dropping Snips",
+}
+
+
+def flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+AGENT_BRANCHES_USERS = sorted(
+    {
+        (path.relative_to(CLAUDE).as_posix(), heading)
+        for path in INSTRUCTION_FILES
+        if path != CLAUDE / AGENT_BRANCHES_FILE
+        for marker, heading in AGENT_BRANCHES_MARKERS.items()
+        if marker in flat(path)
+    }
+    # These use a moved rule without a marker.
+    | {
+        ("rules/git-workflow.md", "Dropping Snips"),
+        ("project-management/runs.md", "Parallel Row Branches"),
+    }
+)
+
+
+@pytest.mark.parametrize(("user", "heading"), AGENT_BRANCHES_USERS)
+def test_users_of_the_agent_branch_procedure_cite_it(user: str, heading: str) -> None:
+    """Catches a file whose only citation is left on git-workflow.md, which does not hold the text.
+
+    The check reads each file as a whole, so it misses a stale citation beside a correct one."""
+    text = flat(CLAUDE / user)
+
+    assert heading in headings_of(CLAUDE, AGENT_BRANCHES_FILE)
+    assert f'"{heading}"' in text, f"{user} does not name the section {heading!r}"
+    assert f"{AGENT_BRANCHES_FILE}`" in text, f"{user} does not name {AGENT_BRANCHES_FILE}"
+
+
+def test_the_agent_branch_markers_find_the_skills_that_use_them() -> None:
+    """Catches a marker that stops matching, which would leave the check above with nothing to check."""
+    for skill in ("land-branch", "merge-fix-loop"):
+        for heading in AGENT_BRANCHES_MARKERS.values():
+            assert (f"skills/{skill}/SKILL.md", heading) in AGENT_BRANCHES_USERS
+
+
+@pytest.mark.parametrize("source", ["rules/git-workflow.md", "profiles/baseline.md"])
+def test_the_baseline_points_at_the_agent_branch_procedure(source: str) -> None:
+    """Catches a session with no skill loaded having no route to the procedure."""
+    assert f"{AGENT_BRANCHES_FILE}`" in (CLAUDE / source).read_text(), f"{source} does not name {AGENT_BRANCHES_FILE}"
+
+
 # -- heading citations ----------------------------------------------------------------------
 #
 # The two run commands hold steps and cite the rules by heading, so a renamed heading leaves a step
@@ -773,22 +858,41 @@ def test_build_cap_callers_name_the_section(caller: str) -> None:
 # -- startup budget ------------------------------------------------------------------------
 #
 # Every project that imports the baseline profile loads these files in every session, before any
-# work starts. The budget makes growth a decision. When the test fails, move text that only some
-# work needs to an on-demand doc, or a hook or a test. Raise the budget only when the new text must
-# govern every session. `standards_imports.py weight` shows what a given project loads.
-
-BASELINE_BUDGET_BYTES = 91_800
+# work starts. The budget makes growth a decision. `baseline_sections.json` records each section's
+# size, and the cap is its total plus a fixed headroom. Nothing stores a second number. A size under
+# the total fails too, so bytes that a move frees do not become slack.
+#
+# When the test fails over the cap, move text that only some work needs to an on-demand doc, or a
+# hook or a test. Raise the cap only when the new text must govern every session.
+# `make update-baseline-snapshot` rewrites the snapshot. `standards_imports.py weight` shows what a
+# given project loads.
 
 
 def test_the_baseline_profile_fits_its_startup_budget() -> None:
+    sections = baseline_snapshot.measure(CLAUDE, baseline_snapshot.PROFILES)
+
+    failure = baseline_snapshot.check(baseline_snapshot.load(baseline_snapshot.SNAPSHOT), sections)
+
+    assert failure is None, failure
+
+
+def test_the_baseline_sections_account_for_every_loaded_byte() -> None:
     sys.path.insert(0, str(SCRIPTS))
     import standards_imports
 
     files = standards_imports.profile_files(CLAUDE, ["baseline"])
-    sizes = sorted(((CLAUDE / rel).stat().st_size, rel) for rel in files)
-    total = sum(size for size, _ in sizes)
-    largest = ", ".join(f"{rel} ({size})" for size, rel in reversed(sizes[-3:]))
-    assert total <= BASELINE_BUDGET_BYTES, f"baseline loads {total} bytes; largest: {largest}"
+    sections = baseline_snapshot.measure(CLAUDE, ["baseline"])
+
+    assert "profiles/baseline.md" in sections
+    assert baseline_snapshot.total(sections) == sum((CLAUDE / rel).stat().st_size for rel in files)
+
+
+def test_a_fenced_heading_in_the_memory_rule_is_no_section() -> None:
+    """The rule's Format example holds an `## Instances` line, which would double the real section."""
+    keys = baseline_snapshot.measure(CLAUDE, ["baseline"])["rules/memory.md"]
+
+    assert "Memory > Instances" in keys
+    assert "Memory > Instances [2]" not in keys
 
 
 # -- workaround markers ---------------------------------------------------------------------
