@@ -119,7 +119,7 @@ function readRunFile(file: FileRead): Batch[] | string {
 }
 
 function parseInput(input: Record<string, unknown>): Omit<Landing, 'batches' | 'updatedAt'> | string {
-  const cur = input.current as Landing['current'] | undefined
+  const cur = (input.current ?? undefined) as Landing['current']
   if (cur !== undefined && !STEPS.includes(cur.step)) {
     return `current.step must be one of ${STEPS.join(', ')}`
   }
@@ -194,8 +194,9 @@ export function reportLanding(
 
   let batches: Batch[] | string
   if (parsed.runFile === undefined) {
+    if (!Array.isArray(input.batches)) return 'batches must be an array'
     batches = []
-    for (const raw of input.batches as unknown[]) {
+    for (const raw of input.batches) {
       const batch = parseBatch(raw)
       if (typeof batch === 'string') return batch
       batches.push(batch)

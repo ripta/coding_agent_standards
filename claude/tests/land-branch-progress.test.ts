@@ -3,7 +3,14 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Landing } from '../types'
 import { fitChips } from '../hooks/progress-band'
-import { landingBand, landingHeadline, LANDING_PANE, parseRunFile, runFileOf } from '../hooks/land-branch-progress'
+import {
+  landingBand,
+  landingHeadline,
+  LANDING_PANE,
+  parseRunFile,
+  reportLanding,
+  runFileOf,
+} from '../hooks/land-branch-progress'
 
 const PLUGIN = 'coding-standards'
 const TOOL = `mcp__${PLUGIN}__land_branch_status`
@@ -226,6 +233,19 @@ test('the last report still draws once the run file is deleted', async ($, on) =
   const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: ' finished · 2/3 merged · 1 open ' })).toBeDefined()
   await ui.unmount()
+})
+
+test('a null current is the same as none', async () => {
+  const parsed = reportLanding({ batches: [{ name: 'docs', status: 'open' }], current: null }, undefined, 5)
+  expect(typeof parsed).toBe('object')
+  expect((parsed as Landing).current).toBeUndefined()
+})
+
+// A caught throw would skip the hook and let the call through, so the refusal is asserted on the
+// report itself.
+test('batches that are not an array are refused, not thrown on', async () => {
+  expect(reportLanding({ batches: null }, undefined, 5)).toBe('batches must be an array')
+  expect(reportLanding({ batches: {} }, undefined, 5)).toBe('batches must be an array')
 })
 
 test('a bad report is refused', async ($, on) => {
