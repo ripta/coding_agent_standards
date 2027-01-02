@@ -199,6 +199,17 @@ directory cannot be written.""",
          """Use `$TMPDIR` when the
 directory cannot be written."""),
     ),
+    'branch-sweep': (
+        ("""The script needs the network, `gh`, and writes to `.git/config`. The Bash sandbox blocks all three. Run it through
+`cg_run`, which runs outside the sandbox. When cg is unavailable, run it through Bash with the sandbox disabled. Run
+every other command one at a time, per""",
+         """The script needs the network, `gh` with its credentials in `~/.config/gh`, and writes to `.git/config`. When the
+session's sandbox blocks any of them, request escalated permissions through the session's approval mechanism. Run
+every other command one at a time, per"""),
+        ("""Then put every branch that could go into one AskUserQuestion call: those whose action is `ask`,""",
+         """Then put every branch that could go into one question. Ask it in chat when no question tool is available. Those
+are the branches whose action is `ask`,"""),
+    ),
     'merge-fix-loop': (
         ("""## Scripts""",
          _worktrees("the `.loop.json` file") + """## Scripts"""),

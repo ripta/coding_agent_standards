@@ -13,7 +13,7 @@ You find the branches whose work has landed on the mainline, delete those that m
 hold. A branch has landed or it has not. Never report one as "probably landed" or "not checked".
 
 The user's request to run this skill authorizes deleting the `clear` branches below. It authorizes no other deletion.
-With the argument `report`, or when the user asked only which branches have landed, delete nothing.
+When the request says `report`, or asks only which branches have landed, delete nothing.
 
 ## Script
 

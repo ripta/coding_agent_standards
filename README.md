@@ -185,7 +185,7 @@ the plugin manifest, skills, companion scripts, and referenced standards. Rebuil
 The builder does not install anything or write to your home directory. Edit `claude/`, then rebuild; keep authored
 Codex-only skills in `codex/`.
 
-The generated `coding-standards-portable` plugin includes `bug-triage`, `debug-ci`, `format-checker`,
+The generated `coding-standards-portable` plugin includes `branch-sweep`, `bug-triage`, `debug-ci`, `format-checker`,
 `gitignore-maintainer`, `go-code-reviewer`, `idea-intake`, `land-branch`, `lint-runner`, `makefile-helper`,
 `merge-fix-loop`, `new-proposal`, `proposal-reviewer`, `release`, `risk-assessment`, `schedule-proposal`,
 `session-report`, and `testing-specialist`.
