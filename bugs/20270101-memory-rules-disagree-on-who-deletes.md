@@ -15,13 +15,13 @@ lesson that now has another home, and the two can drift apart. Neither has been 
 Two rules give different answers:
 
 - `rules/memory.md` "Contradictions" says "Only `/memory-sweep` deletes, after the user approves"
-- "Homes and Promotion" says a promotion "moves the lesson to that home, then deletes the memory". It says the promotion
-  needs "the user's approval in the sweep, or their own request"
+- `practices/memory-sweep-rules.md` "Homes and Promotion" says a promotion "moves the lesson to that home, then deletes
+  the memory". It says the promotion needs "the user's approval in the sweep, or their own request"
 
 ## Cause
 
-The first rule names the command that may delete. The second also allows a deletion when the user asks for the
-promotion.
+`claude/rules/memory.md:66` names the command that may delete. `claude/practices/memory-sweep-rules.md:19` also
+has a promotion that the user asked for delete the memory.
 
 ## Repro
 
