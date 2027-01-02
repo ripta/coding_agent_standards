@@ -24,10 +24,13 @@ Rules that are easy to get wrong:
 - **`on:` tag** is role-based, not branch-based. The default-branch trigger is
   always tagged `on:main`, even when that branch is called `master`. One tag
   filter then selects every default-branch trigger across all repos.
-- A repo name containing a dot is normalized in the trigger name and the owner
-  tag, but not in the description and not in the repository link. `imple.me`
-  becomes trigger `imple-me-pr`, tag `ripta/imple-me`, description
-  `ripta/imple.me`, link `ripta-imple.me`.
+- **Normalize the trigger name only.** A trigger name allows only alphanumerics
+  and dashes, and cannot start or end with a dash. Turn every other character
+  into a dash, such as a dot or an underscore. Then drop any dash at the start
+  or end, so `.github` gives `github-pr`. The owner tag, the description, and
+  the repository link keep the real repo name. `imple.me` becomes trigger
+  `imple-me-pr`, tag `ripta/imple.me`, description `ripta/imple.me PR`, link
+  `ripta-imple.me`.
 
 An extra pipeline gets a purpose suffix and a `for:` tag. A benchmark job on
 the default branch is `<repo>-bench`, described `<owner>/<repo> bench`, tagged
@@ -55,8 +58,8 @@ above.
 The rules above hold, with these changes.
 
 - **Name** joins the repo, the app path, and the role with dashes. The role is
-  the actual default branch for the middle trigger. Slashes and dots become
-  dashes in every part, the way a dot in the repo name already does. Repo
+  the actual default branch for the middle trigger. Slashes, dots, and
+  underscores become dashes in every part, as in the repo name above. Repo
   `imple.me`, app `apps/web`, branch `main` gives `imple-me-apps-web-main`. Two
   apps can normalize to one name, so check the names are distinct before writing
   anything.
@@ -73,11 +76,11 @@ The rules above hold, with these changes.
   Example: `ripta/imple.me apps/web PR`.
 - **Tags** are `<owner>/<repo>`, `on:<role>`, and `app:<app>`. The first two are
   unchanged, so `on:main` still selects every default-branch trigger across all
-  repos. `app:<app>` is new. It takes the app path with dots turned into dashes,
-  the way the owner tag does, and keeps the slashes. It is a `key:value` tag like
-  the other two. `for:<purpose>` is the wrong key. It marks an extra pipeline, and
-  an app named `bench` would collide with `for:bench`. A benchmark pipeline for an
-  app combines them: `<repo>-<app>-bench`, tagged `<owner>/<repo>`, `on:main`,
+  repos. `app:<app>` is new. It takes the app path as it is, with slashes, dots,
+  and underscores intact. It is a `key:value` tag like `on:<role>`.
+  `for:<purpose>` is the wrong key. It marks an extra pipeline, and an app named
+  `bench` would collide with `for:bench`. A benchmark pipeline for an app
+  combines them: `<repo>-<app>-bench`, tagged `<owner>/<repo>`, `on:main`,
   `app:<app>`, `for:bench`.
 - **Config file** is `<app>/cloudbuild.yaml`, and an extra pipeline reads
   `<app>/cloudbuild.<purpose>.yaml`.
