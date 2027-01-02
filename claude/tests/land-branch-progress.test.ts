@@ -130,6 +130,32 @@ test('a land_batch.py call is told from any other command', async () => {
   expect(runFileOf({ file_path: '/x/land_batch.py' })).toEqual({ isRunScript: false })
 })
 
+// Each command is a string, as a shell tool passes it, so the path has to be read the way the
+// shell would read it.
+test('a command string gives the run file the shell would pass to --run', async () => {
+  const script = '/plugin/scripts/land_batch.py'
+  const spaced = '/state/land branch/run.json'
+  const cases: [string, string][] = [
+    [`python3 ${script} status --run "${spaced}"`, spaced],
+    [`python3 ${script} status --run '${spaced}'`, spaced],
+    [`python3 "/plugin dir/scripts/land_batch.py" status --run ${RUN_FILE}`, RUN_FILE],
+    [`python3 '${script}' status --run ${RUN_FILE}`, RUN_FILE],
+    [`python3 ${script} status --run /state/land\\ branch/run.json`, spaced],
+    [`python3 ${script} status --run ${RUN_FILE}; echo done`, RUN_FILE],
+    [`python3 ${script} status --run ${RUN_FILE}>log && echo done`, RUN_FILE],
+    [`(python3 ${script} status --run ${RUN_FILE})`, RUN_FILE],
+    [`python3 ${script} status --run \\\n  ${RUN_FILE}`, RUN_FILE],
+    [`python3 ${script} status \\\n  --run ${RUN_FILE}`, RUN_FILE],
+    [`# don't rebase\npython3 ${script} status --run ${RUN_FILE} # it's next`, RUN_FILE],
+    [`python3 ${script} status --run ${RUN_FILE}; echo it's`, RUN_FILE],
+    [`bash -lc 'python3 ${script} status --run ${RUN_FILE}'`, RUN_FILE],
+    [`bash -c "python3 ${script} status --run '${spaced}'"`, spaced],
+  ]
+  for (const [command, runFile] of cases) {
+    expect({ command, ...runFileOf({ command }) }).toEqual({ command, isRunScript: true, runFile })
+  }
+})
+
 test('reported batches draw the band', async ($, on) => {
   engine(on)
   const ran = await $.tool.call({

@@ -173,12 +173,32 @@ export function landingBand(l: Landing, worker?: ActiveWorker): Band {
   }
 }
 
+// A backslash-newline between words, a comment, or a word. Quoted and escaped characters, whitespace
+// and operators included, are part of their word. A quote that never closes is skipped.
+const SHELL_TOKEN = /\\\n|#[^\n]*|(?:[^\s"'\\;|&()<>]|\\[\s\S]|"(?:[^"\\]|\\[\s\S])*"|'[^']*')+/g
+const SHELL_QUOTING = /\\([\s\S])|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g
+
+function unquote(word: string): string {
+  return word.replace(SHELL_QUOTING, (_, escaped?: string, double?: string, single?: string) => {
+    if (escaped !== undefined) return escaped === '\n' ? '' : escaped
+    // Inside double quotes a backslash escapes only these characters, and stays before any other.
+    return single ?? double!.replace(/\\([$`"\\\n])/g, (_, c: string) => (c === '\n' ? '' : c))
+  })
+}
+
+// The words of a command string as a shell would split them, with nothing expanded. The argument of
+// a `-c` option is split again, since `bash -lc` takes a whole command there.
+function shellWords(command: string): string[] {
+  const words = (command.match(SHELL_TOKEN) ?? []).filter(t => t !== '\\\n' && !t.startsWith('#')).map(unquote)
+  return words.flatMap((w, i) => (/^-[a-z]*c$/.test(words[i - 1] ?? '') ? shellWords(w) : [w]))
+}
+
 // The run file a land_batch.py call names with `--run`, when the call is one.
 export function runFileOf(input: Record<string, unknown>): { isRunScript: boolean; runFile?: string } {
   const command = input.command
   const words = Array.isArray(command)
     ? command.map(String)
-    : typeof command === 'string' ? command.split(/\s+/) : []
+    : typeof command === 'string' ? shellWords(command) : []
   if (!words.some(w => w.endsWith(RUN_SCRIPT))) return { isRunScript: false }
   const at = words.indexOf('--run')
   return { isRunScript: true, runFile: at >= 0 ? words[at + 1] : undefined }
