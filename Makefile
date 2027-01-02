@@ -59,6 +59,10 @@ test-opencode-plugin: ## Typecheck and test the OpenCode plugin
 	@command -v bun >/dev/null || { echo "bun not found; run: brew install bun"; exit 1; }
 	BUN_INSTALL_CACHE_DIR="$(BUN_INSTALL_CACHE_DIR)" bin/test-opencode-plugin
 
+.PHONY: update-baseline-snapshot
+update-baseline-snapshot: ## Record the baseline profile's section sizes, which set its cap (commit the result)
+	python3 tests/baseline_snapshot.py
+
 ##@ Lint
 
 .PHONY: lint

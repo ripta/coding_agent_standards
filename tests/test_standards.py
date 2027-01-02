@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import baseline_snapshot
 import pytest
 import yaml
 from heading_citations import RUN_DOCS, prose_lines, unresolved_citations
@@ -773,22 +774,41 @@ def test_build_cap_callers_name_the_section(caller: str) -> None:
 # -- startup budget ------------------------------------------------------------------------
 #
 # Every project that imports the baseline profile loads these files in every session, before any
-# work starts. The budget makes growth a decision. When the test fails, move text that only some
-# work needs to an on-demand doc, or a hook or a test. Raise the budget only when the new text must
-# govern every session. `standards_imports.py weight` shows what a given project loads.
-
-BASELINE_BUDGET_BYTES = 91_800
+# work starts. The budget makes growth a decision. `baseline_sections.json` records each section's
+# size, and the cap is its total plus a fixed headroom. Nothing stores a second number. A size under
+# the total fails too, so bytes that a move frees do not become slack.
+#
+# When the test fails over the cap, move text that only some work needs to an on-demand doc, or a
+# hook or a test. Raise the cap only when the new text must govern every session.
+# `make update-baseline-snapshot` rewrites the snapshot. `standards_imports.py weight` shows what a
+# given project loads.
 
 
 def test_the_baseline_profile_fits_its_startup_budget() -> None:
+    sections = baseline_snapshot.measure(CLAUDE, baseline_snapshot.PROFILES)
+
+    failure = baseline_snapshot.check(baseline_snapshot.load(baseline_snapshot.SNAPSHOT), sections)
+
+    assert failure is None, failure
+
+
+def test_the_baseline_sections_account_for_every_loaded_byte() -> None:
     sys.path.insert(0, str(SCRIPTS))
     import standards_imports
 
     files = standards_imports.profile_files(CLAUDE, ["baseline"])
-    sizes = sorted(((CLAUDE / rel).stat().st_size, rel) for rel in files)
-    total = sum(size for size, _ in sizes)
-    largest = ", ".join(f"{rel} ({size})" for size, rel in reversed(sizes[-3:]))
-    assert total <= BASELINE_BUDGET_BYTES, f"baseline loads {total} bytes; largest: {largest}"
+    sections = baseline_snapshot.measure(CLAUDE, ["baseline"])
+
+    assert "profiles/baseline.md" in sections
+    assert baseline_snapshot.total(sections) == sum((CLAUDE / rel).stat().st_size for rel in files)
+
+
+def test_a_fenced_heading_in_the_memory_rule_is_no_section() -> None:
+    """The rule's Format example holds an `## Instances` line, which would double the real section."""
+    keys = baseline_snapshot.measure(CLAUDE, ["baseline"])["rules/memory.md"]
+
+    assert "Memory > Instances" in keys
+    assert "Memory > Instances [2]" not in keys
 
 
 # -- workaround markers ---------------------------------------------------------------------
