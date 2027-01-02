@@ -593,7 +593,9 @@ AGENT_BRANCHES_USERS = sorted(
 
 @pytest.mark.parametrize(("user", "heading"), AGENT_BRANCHES_USERS)
 def test_users_of_the_agent_branch_procedure_cite_it(user: str, heading: str) -> None:
-    """Catches a citation left on git-workflow.md, which does not hold the text."""
+    """Catches a file whose only citation is left on git-workflow.md, which does not hold the text.
+
+    The check reads each file as a whole, so it misses a stale citation beside a correct one."""
     text = flat(CLAUDE / user)
 
     assert heading in headings_of(CLAUDE, AGENT_BRANCHES_FILE)
