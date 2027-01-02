@@ -548,11 +548,16 @@ A rule with a revisit hook is listed at Starting once its date passes. See "Deci
 
 `rules/decision-making.md` "Universal Rule" lists an accepted guidance rule as a standing authorization. That entry says
 what it relaxes, where it applies, how it ends, and how the user sees its decisions. This section says how the guardian
-applies it. It never restates the entry.
+applies it. It repeats some parts of the entry, since the guardian applies them in these steps. Those parts are a rule's
+scope, when a rule only informs, what a rule never covers, how a pin binds, and how the user sees a decision.
+The entry stays the authority. When this section and `rules/decision-making.md` differ, `decision-making.md` wins.
 
 A rule only informs when it is not accepted, is past its revisit date, or is outside the guardian session and
 its domain. A rule that only informs shapes the recommendation and the option order, as a precedent does. The guardian
 still asks. Rules only inform while the ledger sits in the scratchpad. Pass `--fallback` to `covers` then.
+
+In any run, rules only inform. That includes a `/work-queue` run the guardian starts. The run's own authorization
+governs there. A pin still reaches that `/work-queue` run. See "Rules".
 
 To decide a question without asking, the guardian lists every path each candidate fix touches, per checkout. It runs:
 
@@ -577,6 +582,8 @@ rule only when the result says `decidable`:
   item in `rules/decision-making.md` is covered only when the rule's topic names it.
 
 When any test fails, the guardian asks as it would with no rule.
+
+A rule never relaxes disclosure approval, whatever the result says. See "Approval" in `rules/disclosure.md`.
 
 An `always ask the user` rule sends its topic to the user, and no precedent or other rule changes that. It wins over any
 conflicting rule. It binds in the guardian session and in the scratchpad fallback.
