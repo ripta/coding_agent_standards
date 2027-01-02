@@ -34,6 +34,7 @@ MODEL_OPUS=anthropic/claude-opus-5-5
 AGENTS=(adr-impact citation-verifier design-critic design-judge implementer reviewer)
 COMMANDS=(migrate-era next-pr pr-description summary work-on work-queue)
 SKILLS=(
+  branch-sweep
   bug-triage
   debug-ci
   format-checker
@@ -629,6 +630,16 @@ Never hand a
 - Run `gh`, `gcloud`, and `pr_watch.py` through `cg_run`.
 --->
 - Run `gh`, `gcloud`, and `pr_watch.py` from the PR's worktree, as "Scripts" says.
+EOF
+
+# OpenCode runs its shell without a sandbox, so the script needs no special route.
+rewrite "$STAGE/skills/branch-sweep/SKILL.md" <<'EOF'
+The script needs the network, `gh`, and writes to `.git/config`. The Bash sandbox blocks all three. Run it through
+`cg_run`, which runs outside the sandbox. When cg is unavailable, run it through Bash with the sandbox disabled. Run
+every other command one at a time, per
+--->
+The script needs the network, `gh`, and writes to `.git/config`. Run
+every other command one at a time, per
 EOF
 
 # OpenCode has no plan mode tool. debug-ci plans and holds edits until the user

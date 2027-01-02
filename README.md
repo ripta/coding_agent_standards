@@ -121,7 +121,8 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   which reads a project's era from its markers and inventories what a migration to era 3 moves; `wiki.py`, which builds
   and checks a wiki's generated index and topic report lists; `pr_watch.py`, which polls PRs for CI and review events
   and replies to review threads for `merge-fix-loop`; `dependabot_sweep.py`, which inventories, verifies, and buckets an
-  owner's dependabot PRs for `dependabot-sweep`; `batch_plan.py`, which checks that `land-branch`'s batches rebuild
+  owner's dependabot PRs for `dependabot-sweep`; `branch_sweep.py`, which judges which branches have landed and deletes
+  them at the judged tip for `branch-sweep`; `batch_plan.py`, which checks that `land-branch`'s batches rebuild
   the branch they came from; `land_batch.py`, which runs the steps of landing one `land-branch` batch and keeps its
   run file; `ci_metrics.py collect`, which collects how PRs iterate through CI on GitHub Actions into JSONL tables, and
   `ci_metrics.py analyze`, which reports per-PR statistics and the first-try CI failure rate from them, and
@@ -130,9 +131,9 @@ Rules, hooks, settings, scripts, commands, agents, and skills for Claude Code:
   `standards_imports.py`, the parser it uses, which `check-setup.sh` reuses through its `check` command
 - **Skills** (`skills/`) -- specialized agents for code review, testing, linting, Makefile maintenance, releases,
   proposals, landing a branch through PRs (`land-branch`), driving one PR to merged (`merge-fix-loop`), sweeping an
-  owner's dependabot PRs (`dependabot-sweep`), triaging every open bug in one run (`bug-sweep`), sorting new ideas
-  against the code, proposals, and ideas file (`idea-intake`), running a blinded panel of hats over the variants of a
-  design (`persona-panel`, Claude-only), etc.
+  owner's dependabot PRs (`dependabot-sweep`), sweeping landed branches (`branch-sweep`), triaging every open bug in one
+  run (`bug-sweep`), sorting new ideas against the code, proposals, and ideas file (`idea-intake`), running a blinded
+  panel of hats over the variants of a design (`persona-panel`, Claude-only), etc.
 - **Agents** (`agents/`) -- subagent definitions invoked by name: `implementer`, which writes one milestone for
   `work-queue`; `reviewer`, for post-milestone diff review and the end-of-run ADR review; `adr-impact`, which checks a
   diff or proposal against the project's ADRs; `design-critic`, which critiques design options and whole proposals for
@@ -184,7 +185,7 @@ the plugin manifest, skills, companion scripts, and referenced standards. Rebuil
 The builder does not install anything or write to your home directory. Edit `claude/`, then rebuild; keep authored
 Codex-only skills in `codex/`.
 
-The generated `coding-standards-portable` plugin includes `bug-triage`, `debug-ci`, `format-checker`,
+The generated `coding-standards-portable` plugin includes `branch-sweep`, `bug-triage`, `debug-ci`, `format-checker`,
 `gitignore-maintainer`, `go-code-reviewer`, `idea-intake`, `land-branch`, `lint-runner`, `makefile-helper`,
 `merge-fix-loop`, `new-proposal`, `proposal-reviewer`, `release`, `risk-assessment`, `schedule-proposal`,
 `session-report`, and `testing-specialist`.
