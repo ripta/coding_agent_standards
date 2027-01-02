@@ -83,9 +83,8 @@ fails, fix the prose or the code it points at. Change the check only when the ru
 
 ## Committing
 
-This repo grants commits without being asked, per `git-workflow.md`. When a task leaves finished changes, commit them
-by path at the end of the task, once `make ci` passes. Do not stop to offer the commit. Landing still waits for the
-user.
+Commit finished changes per `git-workflow.md`, by path at the end of the task, once `make ci` passes. Landing still
+waits for the user.
 
 ## Landing
 

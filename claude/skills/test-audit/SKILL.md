@@ -87,7 +87,8 @@ Rerun the scope the same way as the baseline. Report:
 - Each batch not applied, and why
 - Findings with no batch, such as fragmented ownership that needs a code change rather than a test change
 
-Commit only when the project's rules allow it, per `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`.
+Commit each batch by path, per `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`, unless the user or the project forbids
+commits.
 
 ## Rules
 

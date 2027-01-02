@@ -35,7 +35,7 @@ A fix follows the usual rules:
 
 - Write the regression test first, and see it fail. See "Before Implementing" in `work-discipline.md`.
 - Land the fix as its own commit on the same branch. Fold it into the work's commit only when the two cannot be
-  separated. Where `git-workflow.md` does not allow commits, keep the fix in separate files or hunks, and report them.
+  separated. Where the project forbids commits, keep the fix in separate files or hunks, and report them.
 - A fixed bug gets no bug file. The commit body opens with the fix, then says in one sentence what the bug was and how
   it showed.
 - A partial fix gets a bug file for the part that stays open. The file says what the fix already covers.
@@ -46,7 +46,7 @@ A fix follows the usual rules:
   bug of a session. A project's own bug process overrides it.
 - Filing in an external issue tracker publishes the report. Draft it, and ask the user before filing.
 - A bug in another repo goes to that repo's guardian. See `guardian-requests.md`.
-- Commit bug files in their own commit, where `git-workflow.md` allows committing. Use the specs repo when the bugs
+- Commit bug files in their own commit, unless the project forbids commits. Use the specs repo when the bugs
   directory lives there.
 - A subagent that cannot commit, or may not edit outside its brief, reports the bug to its coordinator instead. The
   coordinator fixes it or files it.

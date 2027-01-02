@@ -242,8 +242,7 @@ diffs. Before the first edit, run `git status` in each repo that owns a file
 this run will edit, and note every file that is already changed. This run
 never commits those.
 
-Commit the edits when the user asked for a commit, or the project's rules
-allow commits on the user's behalf. Follow
+Commit the edits, unless the user or the project forbids commits. Follow
 `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md` and the repository's commit
 style, per `${CLAUDE_SKILL_DIR}/../../rules/commit-style.md`:
 

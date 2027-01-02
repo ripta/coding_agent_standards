@@ -57,7 +57,7 @@ Do all of this before any question.
 5. **Proposals.** Find the proposals directory, its index, and the project's proposal prefix, as the `new-proposal`
    skill does. You need these only if a bug turns out to need a proposal.
 6. **Shell tools.** Note whether the `cg_run` and `cg_run_many` MCP tools are available.
-7. **Commits.** Read whether the project's rules allow commits on the user's behalf. Run `git status` in the project
+7. **Commits.** Read whether the project's rules forbid commits. Run `git status` in the project
    repo, and in the specs repo when the bugs directory links there. A submodule shows in its superproject as one
    modified path, so run `git -C <submodule> status` too for each submodule a fix may touch. See "Submodules and Other
    Repos" in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`. Note every file that is already changed. This run never
@@ -362,7 +362,7 @@ On `test-did-not-fail` and `suite-failed`, leave every edit in place for the cal
 Every outcome edits files, even one that only appends notes. Commit those edits before the report, so no run's work is
 left lying in the working tree. Unattended mode skips this step. Its caller commits.
 
-When the user asked for a commit, or the project's rules allow commits on the user's behalf:
+Unless the user or the project forbids commits:
 
 1. Run `git status` again, in each repo Step 1 checked. Commit only the files this run edited. Leave out every file
    Step 1 found already changed, even one this run also touched. The report names it instead.

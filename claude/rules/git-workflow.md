@@ -2,11 +2,10 @@
 
 ## Committing
 
-- Do not run `git commit`, `git add`, or `git push` unless the user explicitly asks.
-  The user reviews every change and commits it themselves, so when work is complete,
-  stop and yield control
-- A project's own instructions may authorize committing without being asked. That grant overrides the bullet above,
-  per `precedence.md`. It covers commits only, never pushes
+- Commit your own finished work once its checks pass, on whatever branch is checked out. Do not ask or offer first. A
+  commit survives a reset of the wrong checkout, and uncommitted work does not
+- Commit only when asked if the user or the project's instructions say so, per `precedence.md`
+- Never push unless the user explicitly asks. Leave to commit is not leave to push
 - Asking for work whose purpose is to push, such as landing a branch through PRs, is the explicit ask. It covers
   pushes to agent-owned branches only. See "Branches the Agent Owns"
 - Exception: when a commit you made breaks `commit-style.md` and has not been pushed, reword it without asking. Keep
@@ -15,7 +14,7 @@
   bare `git commit` also commits whatever else is staged. Another session sharing the checkout may have staged its own
   files. Never use `git add -A`, `git add .`, or `git commit -a`. A path that another repo owns commits there. See
   "Submodules and Other Repos"
-- When committing is allowed, check `git status` in each repo your work touched before reporting work done. Commit
+- Check `git status` in each repo your work touched before reporting work done. Commit
   every file your own work left, or add an ignore line for a generated artifact such as `__pycache__/`. Leave files you
   did not make alone
 - A file your work edited is yours to commit, even when another session edited it too. Read its whole diff. When the

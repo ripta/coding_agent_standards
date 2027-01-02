@@ -17,7 +17,7 @@ the topics, and who may write a line. This command restates none of it.
    question, unless Step 2 finds evidence against the line.
 3. When there is no file, it goes beside the proposals directory. When the project has no proposals directory, add
    that question to the first round in Step 3.
-4. Read whether the project's rules allow commits on the user's behalf.
+4. Read whether the project's rules forbid commits.
 
 ## Step 2: Research every topic, without asking
 
@@ -84,7 +84,7 @@ each one by `${CLAUDE_PLUGIN_ROOT}/rules/found-bugs.md`. Do not fix one inside t
 
 ## Step 6: Commit and report
 
-When the project's rules allow commits, commit the file by path, in the repo that owns it. Otherwise say it is
+Commit the file by path, in the repo that owns it. When the user or the project forbids commits, say it is
 uncommitted.
 
 Report each line written, each topic left unstated, each topic that does not apply, and each bug found or filed.

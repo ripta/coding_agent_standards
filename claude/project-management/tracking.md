@@ -332,7 +332,7 @@ in every kind of session. Do not ask whether to record it.
 - When `locate` reports no file, create it beside the proposals directory. When the project has no proposals
   directory, ask the user where it goes.
 - Commit it with the bug or the proposal that the answer settled, in the repo that owns the file. Where
-  `rules/git-workflow.md` does not allow commits, report the edit.
+  the project forbids commits, report the edit.
 - Name each line you wrote in your report, so the user can correct it.
 
 ## Ideas

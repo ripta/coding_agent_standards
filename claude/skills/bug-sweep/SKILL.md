@@ -28,9 +28,9 @@ such as "run `make ci` before reporting work done", that rule wins, and every ch
 
 Approving the run in Step 4 is the user's explicit authorization for this run only. It relaxes these rules:
 
-- The rule against committing on the user's behalf, in `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`. Commit each
-  bug's result as Step 5 describes, in each repo that owns a file it changed. That covers the code repo, the specs
-  repo, and any submodule.
+- A project's rule against committing unless the user asks, per `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`.
+  Commit each bug's result as Step 5 describes, in each repo that owns a file it changed. That covers the code repo, the
+  specs repo, and any submodule.
 - The rule to confirm before moving on, in `${CLAUDE_SKILL_DIR}/../../rules/work-discipline.md`. Do not pause between
   bugs.
 - The rule to ask before deciding, in `${CLAUDE_SKILL_DIR}/../../rules/decision-making.md`, for one kind of decision

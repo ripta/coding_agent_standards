@@ -275,8 +275,8 @@ More than one plausible set of sources is an ambiguity for Step 3. Finding nothi
 - Draw a diagram only when its shape is the claim, per `style.md`. Draw it in d2. Use Mermaid only for the chart kinds
   `style.md` lists, and only when `mmdc` exists. A chart of data follows `style.md` "Charts"
 - Write only inside the new deck directory, plus the preference file, and a theme the user approved saving. Never
-  overwrite an existing deck. Do not commit the deck unless the user asks, or the project's rules allow commits on the
-  user's behalf. Never push
+  overwrite an existing deck. Commit the deck by path when its directory is in a git repo, unless the user or the
+  project forbids commits. Never push
 - Run `check.py`, or `html_deck.py check` for an HTML deck, and fix its errors before reporting. A missing `d2` or
   `mmdc` is the exception: report the install command and keep the diagram. Hand the user the commands to see a
   presenterm deck, since you cannot render it yourself
