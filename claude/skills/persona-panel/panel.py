@@ -457,19 +457,27 @@ def _keep_altitude_bullets(text: str, altitudes: Sequence[str]) -> str:
     fenced = False
     kept = 0
     heading_at = -1
+    dropping = False
     for line in text.splitlines():
         if personas.FENCE.match(line):
             fenced = not fenced
         match = None if fenced else personas.HEADING.match(line)
         if match:
             in_altitude = match.group(1) == "Altitude"
+            dropping = False
             if in_altitude:
                 heading_at = len(out)
         elif in_altitude and line.lstrip().startswith(("- ", "* ")):
             name = line.lstrip()[2:].split(":", 1)[0].strip()
-            if name not in altitudes:
+            dropping = name not in altitudes
+            if dropping:
                 continue
             kept += 1
+        elif dropping:
+            # A wrapped bullet's indented lines go with it.
+            if line[:1] in (" ", "\t") and line.strip():
+                continue
+            dropping = False
         out.append(line)
     if heading_at >= 0 and kept == 0:
         return _drop_sections("\n".join(out), lambda heading: heading == "Altitude")
