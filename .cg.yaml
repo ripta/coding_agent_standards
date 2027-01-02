@@ -5,6 +5,7 @@ allow:
   - prefix: [./rumdl/lint-markdown]
   - prefix: [./vale/lint-prose]
   - prefix: [brew, info]
+  - prefix: [bun, install, --frozen-lockfile]
   - prefix: [bun, test]
   - prefix: [claude, plugin, test]
   - prefix: [claude, plugin, validate]
