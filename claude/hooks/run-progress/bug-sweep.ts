@@ -1,6 +1,7 @@
 import { ACCENT } from './band'
 import type { ActiveWorker, Band, BandColor, Chip } from './band'
-import type { ProgressKind } from './kind'
+import { isOptionalText, storedFields } from './kind'
+import type { StoredKind } from './kind'
 import type { BugStatus, Sweep, SweepStep, SweptBug } from './types'
 
 const SWEEP_TOOL = 'bug_sweep_status'
@@ -116,6 +117,14 @@ export function parseSweep(input: Record<string, unknown>, now: number): Sweep |
   return { bugs, current: cur, knownRed, updatedAt: now }
 }
 
+function restoreSweep(value: unknown): Sweep | undefined {
+  const fields = storedFields(value)
+  if (fields === undefined || typeof fields.knownRed !== 'number') return undefined
+  const { bugs, current, knownRed, updatedAt } = fields
+  const sweep = parseSweep({ bugs, current, known_red: knownRed }, updatedAt)
+  return typeof sweep !== 'string' && isOptionalText(sweep.current?.bug) ? sweep : undefined
+}
+
 function isSweeping(s: Sweep): boolean {
   return !(s.current !== undefined && ENDED.has(s.current.step))
 }
@@ -162,7 +171,7 @@ export function sweepBand(s: Sweep, worker?: ActiveWorker): Band {
   }
 }
 
-export const bugSweepProgress: ProgressKind<Sweep, 'bug-sweep'> = {
+export const bugSweepProgress: StoredKind<Sweep, 'bug-sweep'> = {
   name: NAME,
   subject: '/bug-sweep run',
   tool: SWEEP_TOOL,
@@ -172,6 +181,7 @@ export const bugSweepProgress: ProgressKind<Sweep, 'bug-sweep'> = {
   pane: SWEEP_PANE,
   paneTitle: 'Bug sweep',
   report: (input, last, now) => parseSweep(input, now),
+  restore: restoreSweep,
   recorded: s => `Recorded ${s.bugs.length} bugs.`,
   isRunning: isSweeping,
   band: sweepBand,

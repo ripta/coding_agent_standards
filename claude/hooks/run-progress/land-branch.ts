@@ -1,6 +1,7 @@
 import { ACCENT } from './band'
 import type { ActiveWorker, Band, BandColor, Chip } from './band'
-import type { FileRead, ProgressKind } from './kind'
+import { isOptionalText, storedFields } from './kind'
+import type { FileRead, StoredKind } from './kind'
 import type { Batch, BatchStatus, Landing, LandingStep } from './types'
 
 const LANDING_TOOL = 'land_branch_status'
@@ -233,6 +234,25 @@ export function reportLanding(
   return { ...parsed, batches, updatedAt: now }
 }
 
+// A stored landing holds both its batches and its run file, which a report may not, so the two are
+// read apart.
+function restoreLanding(value: unknown): Landing | undefined {
+  const fields = storedFields(value)
+  if (fields === undefined) return undefined
+  const { batches, notes, current, runFile, updatedAt } = fields
+  if (typeof notes !== 'object' || notes === null || !isOptionalText(runFile)) return undefined
+
+  const landing = reportLanding({ batches, notes, current }, undefined, updatedAt)
+  if (typeof landing === 'string' || !isOptionalText(landing.current?.batch)) return undefined
+  return { ...landing, runFile: (runFile ?? undefined) as string | undefined }
+}
+
+// A landing is told by its run file. One reported before its run file existed takes the first it
+// gets.
+function isSameLanding(last: Landing, next: Landing): boolean {
+  return last.runFile === undefined || last.runFile === next.runFile
+}
+
 // The run file to read again after a tool call: the one a land_batch.py call names, else the one a
 // run still going follows.
 //
@@ -257,7 +277,7 @@ function follow(last: Landing | undefined, file: FileRead, now: number): Landing
     : { batches, notes: {}, runFile: file.path, updatedAt: now }
 }
 
-export const landBranchProgress: ProgressKind<Landing, 'land-branch'> = {
+export const landBranchProgress: StoredKind<Landing, 'land-branch'> = {
   name: NAME,
   subject: '/land-branch run',
   tool: LANDING_TOOL,
@@ -268,6 +288,8 @@ export const landBranchProgress: ProgressKind<Landing, 'land-branch'> = {
   paneTitle: 'Landing',
   fileOf: input => (typeof input.run_file === 'string' ? input.run_file : undefined),
   report: reportLanding,
+  restore: restoreLanding,
+  isSameRun: isSameLanding,
   recorded: l => `Recorded ${l.batches.length} batches.`,
   isRunning: isLanding,
   band: landingBand,

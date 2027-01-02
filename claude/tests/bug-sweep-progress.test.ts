@@ -2,6 +2,8 @@ import type { On, RenderElement } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Sweep } from '../types'
+import { bugSweepProgress } from '../hooks/run-progress/bug-sweep'
+import { startsNewRun } from '../hooks/run-progress/kind'
 import { parseSweep, sweepBand, sweepHeadline, SWEEP_PANE } from '../hooks/bug-sweep-progress'
 
 const PLUGIN = 'coding-standards'
@@ -224,4 +226,31 @@ test('the session registers every kind\'s status tool and pane command', async (
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as never)
   expect(tools).toEqual(['work_queue_status', 'land_branch_status', 'bug_sweep_status', 'task_status'])
   expect(commands).toEqual(['queue', 'landing', 'sweep', 'progress'])
+})
+
+// What a host reads back from storage has been through JSON, and another version may have written it.
+test('a stored sweep reads back as it was reported, and anything else reads as absent', async () => {
+  const { restore } = bugSweepProgress
+  const reported = parseSweep(REPORT, 5) as Sweep
+  expect(restore(JSON.parse(JSON.stringify(reported)))).toEqual(reported)
+
+  const bug = { id: 'parser-crash', status: 'fixed' }
+  const stored = { bugs: [bug], knownRed: 0, updatedAt: 5 }
+  const unreadable: [string, unknown][] = [
+    ['not an object', 7],
+    ['no report time', { bugs: [bug], knownRed: 0 }],
+    ['no known-red count', { bugs: [bug], updatedAt: 5 }],
+    ['a known-red count below zero', { ...stored, knownRed: -1 }],
+    ['an unknown status', { ...stored, bugs: [{ id: 'a', status: 'shrugged' }] }],
+    ['a step on no bug name', { ...stored, current: { step: 'fixing', bug: 3 } }],
+  ]
+  for (const [name, value] of unreadable) {
+    expect({ name, restored: restore(value) }).toEqual({ name, restored: undefined })
+  }
+})
+
+test('a sweep that stopped is followed by a new run, not by more of the same', async () => {
+  const stopped = sweep({ current: { step: 'stopped' } })
+  expect(startsNewRun(bugSweepProgress, stopped, sweep({ current: { step: 'baseline' } }))).toBe(true)
+  expect(startsNewRun(bugSweepProgress, stopped, stopped)).toBe(false)
 })

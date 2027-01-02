@@ -158,7 +158,8 @@ turns a status call into its state, and its state into a band and a pane.
 `run-progress/` holds the host-neutral part of the three run kinds, which
 another host may import. It imports nothing outside itself and holds no JSX.
 `progress-kind.ts` adds the pane for the Claude host. The task list is not
-shared.
+shared. A shared kind is a `StoredKind`, so a host can read its state back from
+storage.
 
 `progress.tsx` holds every kind's state under one `runs` key, and does all the
 work that goes through `$`. The engine's validator lets `$` reach only a

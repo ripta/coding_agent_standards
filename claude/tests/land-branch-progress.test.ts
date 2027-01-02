@@ -3,6 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Landing } from '../types'
 import { fitChips } from '../hooks/progress-band'
+import { startsNewRun } from '../hooks/run-progress/kind'
+import { landBranchProgress } from '../hooks/run-progress/land-branch'
 import {
   landingBand,
   landingHeadline,
@@ -336,4 +338,48 @@ test('the pane lists each batch with its PR, its order, and its note', async ($,
   expect(await ui.find({ type: 'Text', text: 'PR closed without merging' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'lands after: parser' })).toBeDefined()
   await ui.unmount()
+})
+
+// A stored landing holds both its batches and its run file, which a status call may not.
+test('a stored landing reads back with its batches and run file, and anything else reads as absent', async () => {
+  const { restore } = landBranchProgress
+  const reported = reportLanding(
+    { run_file: RUN_FILE, notes: { cli: 'waits' }, current: { batch: 'parser', step: 'waiting' } },
+    undefined,
+    5,
+    { path: RUN_FILE, text: runFile(STARTED) },
+  ) as Landing
+  expect(restore(JSON.parse(JSON.stringify(reported)))).toEqual(reported)
+
+  const stored = { batches: [{ name: 'docs', status: 'open' }], notes: {}, updatedAt: 5 }
+  expect(restore(stored)?.runFile).toBeUndefined()
+  const unreadable: [string, unknown][] = [
+    ['not an object', []],
+    ['no report time', { batches: [], notes: {} }],
+    ['no batches', { notes: {}, updatedAt: 5 }],
+    ['no notes', { batches: [], updatedAt: 5 }],
+    ['an unknown batch status', { ...stored, batches: [{ name: 'docs', status: 'lost' }] }],
+    ['an unknown step', { ...stored, current: { step: 'napping' } }],
+    ['a step on no batch name', { ...stored, current: { step: 'fixing', batch: 3 } }],
+    ['a run file that is not a path', { ...stored, runFile: 3 }],
+  ]
+  for (const [name, value] of unreadable) {
+    expect({ name, restored: restore(value) }).toEqual({ name, restored: undefined })
+  }
+})
+
+test('a landing on another run file is another run, even if the last one never ended', async () => {
+  const waiting = landing({ current: { step: 'waiting' } })
+  const onFile = landing({ ...waiting, runFile: RUN_FILE })
+  const ended = landing({ current: { step: 'finished' }, runFile: RUN_FILE })
+  const starts = (last: Landing | undefined, next: Landing) => startsNewRun(landBranchProgress, last, next)
+
+  expect(starts(undefined, onFile)).toBe(true)
+  expect(starts(waiting, onFile)).toBe(false)
+  expect(starts(onFile, onFile)).toBe(false)
+  expect(starts(onFile, ended)).toBe(false)
+  expect(starts(ended, ended)).toBe(false)
+  expect(starts(ended, onFile)).toBe(true)
+  expect(starts(onFile, landing({ ...waiting, runFile: '/state/other.json' }))).toBe(true)
+  expect(starts(onFile, waiting)).toBe(true)
 })

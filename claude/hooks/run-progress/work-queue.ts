@@ -1,6 +1,7 @@
 import { ACCENT, fitChips } from './band'
 import type { ActiveWorker, Band, BandColor, Chip } from './band'
-import type { ProgressKind } from './kind'
+import { isOptionalText, storedFields } from './kind'
+import type { StoredKind } from './kind'
 import type { Current, Milestone, MilestoneStatus, Row, Run, Step } from './types'
 
 const TOOL = 'work_queue_status'
@@ -125,6 +126,19 @@ export function parseRun(input: Record<string, unknown>, now: number): Run | str
   return { rows, current: cur, updatedAt: now }
 }
 
+// The parser copies the free text of a report unchecked, so a stored run is checked for it here.
+function restoreRun(value: unknown): Run | undefined {
+  const fields = storedFields(value)
+  if (fields === undefined) return undefined
+  const run = parseRun(fields, fields.updatedAt)
+  if (typeof run === 'string') return undefined
+
+  const isReadable = isOptionalText(run.current?.milestone) && run.rows.every(r =>
+    [r.title, r.held, r.blocked, r.current?.milestone].every(isOptionalText)
+    && r.milestones.every(m => isOptionalText(m.title) && isOptionalText(m.commit)))
+  return isReadable ? run : undefined
+}
+
 function milestonesOf(r: Run): Milestone[] {
   return r.rows.flatMap(p => p.milestones)
 }
@@ -228,7 +242,7 @@ export function workQueueBand(r: Run, worker?: ActiveWorker): Band {
   }
 }
 
-export const workQueueProgress: ProgressKind<Run, 'work-queue'> = {
+export const workQueueProgress: StoredKind<Run, 'work-queue'> = {
   name: NAME,
   subject: '/work-queue run',
   tool: TOOL,
@@ -238,6 +252,7 @@ export const workQueueProgress: ProgressKind<Run, 'work-queue'> = {
   pane: PANE,
   paneTitle: 'Work queue',
   report: (input, last, now) => parseRun(input, now),
+  restore: restoreRun,
   recorded: r => `Recorded ${milestonesOf(r).length} milestones in ${r.rows.length} rows.`,
   isRunning: isQueueRunning,
   band: workQueueBand,
