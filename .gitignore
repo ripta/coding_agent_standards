@@ -13,3 +13,6 @@
 
 # Python bytecode from running the tests.
 __pycache__/
+
+# Installed packages of the OpenCode plugin.
+/opencode-plugin/node_modules/

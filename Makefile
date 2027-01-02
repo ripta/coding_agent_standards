@@ -13,6 +13,10 @@ PYTHON_FLOOR ?= 3.9
 # Space-separated paths, relative to the repo root, for fmt-select. Empty formats nothing.
 FILES ?=
 
+# Bun's package cache for test-opencode-plugin. It outlives a run, so only the first install downloads.
+# It sits under TMPDIR because a sandbox may refuse writes to Bun's default in the home directory.
+BUN_INSTALL_CACHE_DIR ?= $${TMPDIR:-/tmp}/opencode-plugin-bun-cache
+
 .PHONY: help
 help: ## Show this help
 	@awk 'BEGIN { FS = ":.*## " } \
@@ -22,7 +26,7 @@ help: ## Show this help
 ##@ Test
 
 .PHONY: test
-test: test-python test-python-floor test-js test-plugin test-opencode ## Run every test suite
+test: test-python test-python-floor test-js test-plugin test-opencode test-opencode-plugin ## Run every test suite
 
 .PHONY: test-python
 test-python: ## Run the pytest suites, including the standards checker
@@ -48,6 +52,12 @@ test-plugin: ## Validate the coding-standards plugin and run its module tests
 	@command -v claude >/dev/null || { echo "claude not found; install Claude Code"; exit 1; }
 	claude plugin validate claude
 	claude plugin test claude
+
+# Needs Bun. The script installs and tests a copy under TMPDIR, so ci stays read-only.
+.PHONY: test-opencode-plugin
+test-opencode-plugin: ## Typecheck and test the OpenCode plugin
+	@command -v bun >/dev/null || { echo "bun not found; run: brew install bun"; exit 1; }
+	BUN_INSTALL_CACHE_DIR="$(BUN_INSTALL_CACHE_DIR)" bin/test-opencode-plugin
 
 ##@ Lint
 

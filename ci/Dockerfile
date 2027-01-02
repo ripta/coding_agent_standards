@@ -2,6 +2,7 @@
 FROM node:26-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /usr/local/bin/
+COPY --from=docker.io/oven/bun:1.4.2 /usr/local/bin/bun /usr/local/bin/
 
 ARG RUMDL_VERSION=0.3.1
 ARG VALE_VERSION=3.15.2
