@@ -158,6 +158,18 @@ test('a command string gives the run file the shell would pass to --run', async 
   }
 })
 
+// A heredoc body is not read as a shell reads it, so a quote in one can pair with a later quote.
+test('a command that does not split as shell words still gives its run file', async () => {
+  const command = [
+    "cat > note <<EOF",
+    "it's ready",
+    'EOF',
+    `python3 /plugin/scripts/land_batch.py status --run ${RUN_FILE}`,
+    "echo 'done'",
+  ].join('\n')
+  expect(runFileOf({ command })).toEqual({ isRunScript: true, runFile: RUN_FILE })
+})
+
 test('reported batches draw the band', async ($, on) => {
   engine(on)
   const ran = await $.tool.call({

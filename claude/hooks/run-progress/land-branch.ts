@@ -194,15 +194,25 @@ function shellWords(command: string): string[] {
   return words.flatMap((w, i) => (/^-[a-z]*c$/.test(words[i - 1] ?? '') ? shellWords(w) : [w]))
 }
 
-// The run file a land_batch.py call names with `--run`, when the call is one.
-export function runFileOf(input: Record<string, unknown>): { isRunScript: boolean; runFile?: string } {
-  const command = input.command
-  const words = Array.isArray(command)
-    ? command.map(String)
-    : typeof command === 'string' ? shellWords(command) : []
+function runFileIn(words: string[]): { isRunScript: boolean; runFile?: string } {
   if (!words.some(w => w.endsWith(RUN_SCRIPT))) return { isRunScript: false }
   const at = words.indexOf('--run')
   return { isRunScript: true, runFile: at >= 0 ? words[at + 1] : undefined }
+}
+
+// The run file a land_batch.py call names with `--run`, when the call is one.
+export function runFileOf(input: Record<string, unknown>): { isRunScript: boolean; runFile?: string } {
+  const command = input.command
+  if (Array.isArray(command)) return runFileIn(command.map(String))
+  if (typeof command !== 'string') return { isRunScript: false }
+
+  const found = runFileIn(shellWords(command))
+  if (found.runFile !== undefined) return found
+
+  // `shellWords` does not read all of the shell's syntax. A quote in a heredoc body, for one, can
+  // pair with a later quote and take `--run` into one word. The words between spaces still show it.
+  const plain = runFileIn(command.split(/\s+/))
+  return plain.runFile !== undefined ? plain : found
 }
 
 // The state a status call reports. A call that names a run file reads its batches from it.
