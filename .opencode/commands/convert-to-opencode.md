@@ -23,6 +23,13 @@ the checkout. The build copies `rules/`, `project-management/`, `knowledge/`,
 are in `claude/`. Only agents, commands, and skills are translated. An edit to a
 copied doc reaches OpenCode after a rebuild.
 
+The output also holds the progress plugin as `opencode/plugin/`, copied from
+`opencode-plugin/` with the shared module from `claude/hooks/run-progress/`.
+Only `package.json` and the TypeScript files go. The build fails when the plugin
+imports a file that copy does not hold. Only an item named after one of the
+module's run kinds may name a status tool. Such an item needs a fallback to
+`todowrite` for a user without the plugin.
+
 The build works in a staging directory beside the output. It swaps the result in
 only after every check passes, so a failed build leaves the previous output in
 place.
@@ -124,9 +131,10 @@ item:
 3. Confirm that the frontmatter matches the OpenCode V2 field list for its
    kind: agents, commands, or skills.
 
-Do not run `bin/build-opencode --link`. Once the global config is set up, new
-items show up after a rebuild: it links `opencode/agents` and
-`opencode/commands`, and lists `opencode/skills` under `skills`. If
+Do not run `bin/build-opencode --link`. It installs the agents, commands, and
+progress plugin into the user's config. Once the global config is set up, new
+items show up after a rebuild: it links `opencode/agents`, `opencode/commands`,
+and `opencode/plugin`, and lists `opencode/skills` under `skills`. If
 `~/.config/opencode` is not set up that way, tell the user. Do not change it.
 
 ## 6. Report

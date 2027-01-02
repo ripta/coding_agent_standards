@@ -6,13 +6,18 @@
 # never reads the checkout. The snapshot is copied as is. Only agents, commands, and skills are
 # translated.
 #
-# Usage: bin/build-opencode [--link]
-#   --link  also symlink the generated agents and commands into the OpenCode
-#           config directory, under a coding-standards/ namespace
+# The output also holds the progress plugin from opencode-plugin/ as one package, with the shared module
+# copied in. OpenCode compiles it and supplies its packages, so the build needs neither Bun nor installed
+# packages.
 #
-# The build fails if a Claude-only token survives translation, if a rewrite misses, or if a built item
-# names a source path or an output path that does not exist. All of it happens in a staging directory
-# beside the output, so a failed build leaves the previous output as it was.
+# Usage: bin/build-opencode [--link]
+#   --link  also symlink the generated agents, commands, and plugin into the OpenCode
+#           config directory, under the name coding-standards
+#
+# The build fails if a Claude-only token survives translation, if a rewrite misses, if a built item
+# names a source path or an output path that does not exist, if a built item names a status tool it does
+# not report to, or if the plugin imports a file its package does not hold. All of it happens in a
+# staging directory beside the output, so a failed build leaves the previous output as it was.
 #
 # OPENCODE_OUT overrides the output directory. `make test-opencode` builds into
 # a temporary one, so the check never replaces the opencode/ tree that a running
@@ -476,6 +481,64 @@ $(worktrees_section "the state file")
 ## 7. Parallel rows
 EOF
 
+# The status tools come from the progress plugin, which a user may not have installed. The built text then
+# falls back to OpenCode's todowrite checklist, which is off by default, and otherwise says nothing.
+rewrite "$STAGE/commands/work-queue.md" <<'EOF'
+when the run is done. Skip it when the
+tool is absent.
+--->
+when the run is done.
+===
+changes its SHAs. Pass the new short SHAs at the next `work_queue_status` call.
+--->
+changes its SHAs. Pass the new short SHAs at the next `work_queue_status` call.
+
+When the tool is absent and `todowrite` is available, show one checklist item per milestone with it instead. Add the
+items right after the plan is approved, and update them when progress changes. Map QUEUED to `pending`, IN PROGRESS to
+`in_progress`, DONE to `completed`, and DROPPED to `cancelled`. Keep HELD and BLOCKED `pending`, with the status and
+reason in the item text. Never mark unfinished work `completed`. When neither tool is available, skip progress and do
+not mention it.
+===
+step `integrating` while it integrates, and call the status tool for that row as
+section 2 says.
+--->
+step `integrating` while it integrates, and update the progress display for that
+row as section 2 says.
+EOF
+
+rewrite "$STAGE/commands/bug-sweep.md" <<'EOF'
+Skip this
+section when the tool is absent. Only you call it.
+--->
+Only you report progress.
+===
+- End with step `finished` once Step 6 is done, or `stopped` when the run stops under "Stopping early"
+--->
+- End with step `finished` once Step 6 is done, or `stopped` when the run stops under "Stopping early"
+
+The calls above are for the status tool. When it is absent and `todowrite` is available, show one checklist item per bug
+with it instead, once Step 2 has written the run list. Mark the bug in hand `in_progress`. Mark a bug `completed` only
+once Step 5 item 8 has recorded its outcome, and put that outcome in the item text. When neither tool is available, skip
+progress and do not mention it.
+EOF
+
+rewrite "$STAGE/skills/land-branch/SKILL.md" <<'EOF'
+it shows the run's progress to the user. Skip this
+section when the tool is absent.
+--->
+it shows the run's progress to the user.
+===
+- End with step `finished` once Step 6 is done, or `stopped` when the run stops under "Stopping"
+--->
+- End with step `finished` once Step 6 is done, or `stopped` when the run stops under "Stopping"
+
+The calls above are for the status tool. When it is absent and `todowrite` is available, show one checklist item per
+batch with it instead, once Step 2 has a plan. Update it when a batch changes status. Map `not-started` to `pending`,
+`open` to `in_progress`, and `merged` to `completed`. Keep a `stopped` batch `pending`, with the reason in the item
+text. Put the PR number in the item text once the PR is open. Never mark an unmerged batch `completed`. When neither tool
+is available, skip progress and do not mention it.
+EOF
+
 rewrite "$STAGE/commands/work-queue.md" <<'EOF'
 <toplevel>/.claude/worktrees/work-queue-<row slug> HEAD`
 --->
@@ -666,6 +729,28 @@ EOF
 # equivalent.
 perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/agents/implementer.md"
 
+# The plugin goes in as one package, which --link links.
+#
+# It reaches the shared module through a symlink, which the copy follows.
+#
+# Only the manifest and the TypeScript go, so installed packages and development files stay behind. Tests
+# are TypeScript too, so their directory is named.
+#
+# Each file keeps its name, since OpenCode compiles a plugin's .tsx files and not its .ts files.
+python3 - "$REPO/opencode-plugin" "$STAGE/plugin" <<'EOF'
+import shutil
+import sys
+from pathlib import Path
+
+
+def left_out(directory, names):
+    return [name for name in names if name in ("node_modules", "tests")
+            or not (Path(directory, name).is_dir() or name == "package.json" or name.endswith((".ts", ".tsx")))]
+
+
+shutil.copytree(sys.argv[1], sys.argv[2], ignore=left_out)
+EOF
+
 # Fails the build on anything a built item must not say.
 #
 # Only agents, commands, and skills are read. The copied docs and scripts stay raw.
@@ -682,6 +767,8 @@ perl -ni -e 'print unless /Workaround for bugs\/20261005|SendMessage/' "$STAGE/a
 # claude/ or codex/ directory. A .claude/ directory belongs to the reader's project.
 TOKENS='CLAUDE_[A-Z_]+|general-purpose|EnterPlanMode|ExitPlanMode|SendMessage|TaskStop|[Pp]lan mode|plan-mode|AskUserQuestion|Agent tool|Agent sub-tasks?|WebSearch|WebFetch|`Explore`|coding-standards:|disable-model-invocation|scratchpad|\.claude/worktrees|Bash sandbox|Bash with the sandbox disabled|watcher or Monitor|! gcloud|/land-branch |/merge-fix-loop |`Plan` agent|<output-file>|agent_liveness|Skill tool'
 python3 - "$STAGE" "$OUT" "$REPO" "$TOKENS" <<'EOF'
+import json
+import os
 import re
 import runpy
 import sys
@@ -693,6 +780,115 @@ shared = re.compile("|".join(runpy.run_path(str(Path(repo, "bin", "run_doc_token
 source = re.compile(re.escape(repo) + r"(?![\w-])|coding-standards-current|(?<![\w.-])(?:claude|codex)/")
 cited = re.compile(re.escape(out) + r"(?![\w-])([A-Za-z0-9_./-]*)")
 failures = {}
+plugin = Path(os.path.normpath(Path(stage, "plugin")))
+
+
+# The status tool of each run kind the shared module lists, keyed by the kind's name. It is read from the
+# TypeScript, since the build needs no Bun. A shape this cannot read fails the build.
+def status_tools():
+    folder = plugin / "run-progress"
+    try:
+        index = (folder / "index.ts").read_text()
+        listed = re.search(r"\bPROGRESS_KINDS = \[([^\]]*)\]", index).group(1)
+        imported = dict(re.findall(r"^import \{ (\w+) \} from '\./([\w-]+)'$", index, re.M))
+        tools = {}
+        for identifier in re.findall(r"\w+", listed):
+            text = (folder / f"{imported[identifier]}.ts").read_text()
+            body = re.search(rf"^export const {identifier}\b.*?^\}}", text, re.M | re.S).group(0)
+            constants = dict(re.findall(r"^(?:export )?const (\w+) = '([^']*)'$", text, re.M))
+
+            def field(name):
+                value = re.search(rf"^  {name}: ('[^']*'|\w+),$", body, re.M).group(1)
+                return value[1:-1] if value.startswith("'") else constants[value]
+
+            tools[field("name")] = field("tool")
+        if not tools:
+            raise ValueError("PROGRESS_KINDS lists no kind")
+        return tools
+    except (OSError, AttributeError, KeyError, ValueError) as err:
+        failures.setdefault("cannot read the run kinds from claude/hooks/run-progress", []).append(repr(err))
+        return {}
+
+
+# A relative specifier after `from`, `import`, `import(`, or `require(`. A match inside a comment or a
+# string fails a build that should pass, which is the safe direction. A computed import() is not seen.
+relative = re.compile(r"""(?:\bfrom|\bimport(?:\s*\()?|\brequire\s*\()\s*(['"`])(\.\.?(?:/[^'"`\n]*)?)\1""")
+
+
+# A static import or re-export of a relative file, anchored to the start of its line, so a commented one
+# does not match.
+static = re.compile(
+    r"""^[ \t]*(?:import\b(?:(?P<clause>[^'"`;()=]*?)\bfrom\b)?|export\b(?P<reexport>[^'"`;()=]*?)\bfrom\b)"""
+    r"""\s*(?P<quote>['"])(?P<spec>\.\.?(?:/[^'"\n]*)?)(?P=quote)""", re.M)
+
+
+# Whether an import's clause names only types, which leaves nothing to load.
+def is_type_only(clause):
+    return bool(re.match(r"type\b(?!\s*(?:,|$))", clause)
+                or re.fullmatch(r"\{(?:\s*type\s+\w+(?:\s+as\s+\w+)?\s*,?)+\s*\}", clause))
+
+
+# The file an import names, when the package holds it.
+def resolve(target):
+    target = os.path.normpath(target)
+    for suffix in ("", ".ts", ".tsx", "/index.ts", "/index.tsx"):
+        path = Path(target + suffix)
+        if plugin in path.parents and path.is_file():
+            return path
+    return None
+
+
+def reached_from(entry):
+    seen, queue = set(), [entry]
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for match in relative.finditer(path.read_text()):
+            found = resolve(os.path.join(path.parent, match.group(2)))
+            if found:
+                queue.append(found)
+            else:
+                line = f"{path.relative_to(plugin).as_posix()} imports {match.group(2)}"
+                failures.setdefault("the plugin imports a file its package does not hold", []).append(line)
+    return seen
+
+
+# The files that running `entry` loads. An edit to any other reloads nothing, so types and import() calls
+# are not followed.
+def loaded_from(entry):
+    seen, queue = set(), [entry]
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for match in static.finditer(path.read_text()):
+            if is_type_only((match.group("clause") or match.group("reexport") or "").strip()):
+                continue
+            found = resolve(os.path.join(path.parent, match.group("spec")))
+            if found:
+                queue.append(found)
+    return seen
+
+
+exports = json.loads((plugin / "package.json").read_text())["exports"]
+loaded = {}
+for name, target in exports.items():
+    entry = resolve(os.path.join(plugin, target))
+    if not entry:
+        failures.setdefault("the plugin's package.json exports a file it does not hold", []).append(target)
+        continue
+    reached_from(entry)
+    loaded[name] = loaded_from(entry)
+
+if any(plugin / "rpc.ts" not in loaded.get(part, ()) for part in ("./server", "./tui")):
+    failures.setdefault("a rebuild reloads both parts only through rpc.ts", []).append(
+        "the server and TUI entries must both import it")
+
+tools = status_tools()
+named = re.compile("|".join(map(re.escape, tools.values())) or r"(?!)")
 
 items = [path for kind in ("agents", "commands", "skills") for path in Path(stage, kind).rglob("*") if path.is_file()]
 for path in sorted(items):
@@ -704,6 +900,9 @@ for path in sorted(items):
         bare = line.replace(out, "<out>")
         if name.endswith(".md") and tokens.search(bare):
             failures.setdefault("Claude-only references survived translation", []).append(hit)
+        parts = Path(name).parts
+        if named.search(bare) and (parts[0] == "agents" or Path(parts[1]).stem not in tools):
+            failures.setdefault("a built item names a status tool it does not report to", []).append(hit)
         if source.search(bare):
             failures.setdefault("built items name a path in the source tree", []).append(hit)
         for match in cited.finditer(line):
@@ -727,17 +926,70 @@ fi
 rename "$STAGE" "$OUT"
 rm -rf "$OLD"
 
+# OpenCode reloads a plugin when a file it loaded is edited, and not when the directory is swapped. Both
+# parts import rpc.ts, so this edit reloads both.
+touch "$OUT/plugin/rpc.ts"
+
 echo "Built $OUT"
 
 if [ "$LINK" = true ]; then
-  for kind in agents commands; do
+  kinds=(agents commands plugins)
+  # Every destination is checked before any is linked, so a refusal leaves nothing half-linked.
+  for kind in "${kinds[@]}"; do
     dst="$OPENCODE_CONFIG/$kind/coding-standards"
-    mkdir -p "$(dirname "$dst")"
     if [ -e "$dst" ] && [ ! -L "$dst" ]; then
       echo "error: $dst exists and is not a symlink" >&2
       exit 1
     fi
-    ln -sfn "$OUT/$kind" "$dst"
+  done
+  for kind in "${kinds[@]}"; do
+    case "$kind" in
+      plugins) src="$OUT/plugin" ;;
+      *) src="$OUT/$kind" ;;
+    esac
+    dst="$OPENCODE_CONFIG/$kind/coding-standards"
+    mkdir -p "$(dirname "$dst")"
+    ln -sfn "$src" "$dst"
     echo "Linked $dst"
   done
+
+  # Warns when the installed OpenCode is not the one the plugin was typechecked against.
+  #
+  # Another version may have changed the API. This only warns, since the link is already made.
+  #
+  # OpenCode writes a log even to print its version, so it gets directories of its own, which a sandbox
+  # can write.
+  python3 - "$OUT/plugin/package.json" <<'EOF'
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+with open(sys.argv[1]) as manifest:
+    locked = json.load(manifest)["devDependencies"]["@opencode/plugin"]
+
+try:
+    scratch = tempfile.mkdtemp(prefix="opencode-version.")
+    env = dict(os.environ)
+    for name in ("CONFIG", "DATA", "STATE", "CACHE"):
+        env[f"XDG_{name}_HOME"] = os.path.join(scratch, name.lower())
+    result = subprocess.run(["opencode", "--version"], env=env, cwd=scratch, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, errors="replace", timeout=30, check=True)
+except (OSError, subprocess.SubprocessError) as err:
+    print(f"warning: could not run `opencode --version`, so the installed version is unchecked: {err}",
+          file=sys.stderr)
+    sys.exit(0)
+
+found = re.search(r"\bv?(\d+\.\d+\.\d+[\w.+-]*)", result.stdout)
+if not found:
+    print(f"warning: could not read a version from `opencode --version`: {result.stdout.strip()!r}", file=sys.stderr)
+elif found.group(1) != locked:
+    print(f"warning: OpenCode {found.group(1)} is installed, and the plugin was typechecked against {locked}. "
+          "Its display may not work.", file=sys.stderr)
+EOF
+elif [ "$OPENCODE_CONFIG/commands/coding-standards" -ef "$OUT/commands" ] &&
+  ! [ "$OPENCODE_CONFIG/plugins/coding-standards" -ef "$OUT/plugin" ]; then
+  echo "note: the commands are linked and the plugin is not, so runs show no progress. Run $0 --link." >&2
 fi
