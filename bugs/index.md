@@ -36,3 +36,4 @@ oldest open one.
 | [20261222-codex-copied-docs-name-unshipped-files](20261222-codex-copied-docs-name-unshipped-files.md) | open | Docs the Codex bundle copies raw name files the bundle does not ship |
 | [20261224-codex-runtime-test-fails-when-codex-hangs](20261224-codex-runtime-test-fails-when-codex-hangs.md) | open | The Codex runtime-discovery test fails with a timeout when the installed `codex` CLI hangs |
 | [20270101-session-end-budget-test-fails-under-load](20270101-session-end-budget-test-fails-under-load.md) | open | The session-end hook's budget test fails when Python starts slowly, as on a busy machine |
+| [20270101-statusline-backfill-test-fails-across-an-hour](20270101-statusline-backfill-test-fails-across-an-hour.md) | open | A statusline backfill test fails when the hour changes while it runs |
