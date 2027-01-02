@@ -154,11 +154,28 @@ list:
 
 Each of these is a `RunKind`, defined in `progress-kind.ts`. A kind is pure. It
 turns a status call into its state, and its state into a band and a pane.
+
+`run-progress/` holds the host-neutral part of the three run kinds, which
+another host may import. It imports nothing outside itself and holds no JSX.
+`progress-kind.ts` adds the pane for the Claude host. The task list is not
+shared.
+
 `progress.tsx` holds every kind's state under one `runs` key, and does all the
 work that goes through `$`. The engine's validator lets `$` reach only a
 function it can name, so it cannot follow `$` into a kind picked from a list.
+
 To add a kind, write its file and add it to `KINDS`, its state to `Runs` in
 `types/index.d.ts`, and its tests under `tests/`.
+
+For a run kind that another
+host shares, put the pure part in its own file under `run-progress/`, list it in
+`run-progress/index.ts`, and leave the pane in the kind's `.tsx` file. Put its
+state type in `run-progress/types.ts`, and copy that whole file into the marked
+block in `types/index.d.ts`.
+
+The block is a copy because the plugin validator
+requires the types contract to be self-contained. `make ci` fails when the two
+differ.
 
 `progress-band.tsx` draws every band. A session with several runs shows one
 band for each, in `KINDS` order.

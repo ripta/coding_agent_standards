@@ -1,9 +1,9 @@
-import type { ElementTable, RenderElement, ThemeKey } from 'claude-code'
+import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { Task, TaskList, TaskStatus, Worker } from '../types'
-import { ACCENT } from './progress-band'
-import type { Band } from './progress-band'
+import type { Task, TaskList, TaskStatus } from '../types'
 import type { RunKind } from './progress-kind'
+import { ACCENT } from './run-progress/band'
+import type { ActiveWorker, Band, BandColor } from './run-progress/band'
 
 export const TASK_TOOL = 'task_status'
 export const TASK_PANE = 'task-progress'
@@ -20,7 +20,7 @@ const GLYPH: Record<TaskStatus, string> = {
   blocked: '✗',
   dropped: '–',
 }
-const COLOR: Partial<Record<TaskStatus, ThemeKey>> = {
+const COLOR: Partial<Record<TaskStatus, BandColor>> = {
   'in-progress': ACCENT,
   done: 'success',
   blocked: 'error',
@@ -127,7 +127,7 @@ export function taskHeadline(l: TaskList): string {
   return parts.join(' · ')
 }
 
-export function taskBand(l: TaskList, worker?: Worker): Band {
+export function taskBand(l: TaskList, worker?: ActiveWorker): Band {
   let focus = l.tasks.findIndex(t => t.id === l.current?.task)
   if (focus < 0) focus = l.tasks.findIndex(t => t.status === 'in-progress')
   if (focus < 0) focus = Math.max(0, l.tasks.findIndex(t => t.status === 'pending'))

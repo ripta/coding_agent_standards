@@ -934,3 +934,71 @@ def test_a_setting_is_found_in_prose_and_in_code() -> None:
             'X = Path.home() / ".config" / "coding_agent_standards" / "hooks-dir" / event\n'
             'git config codingstandards.newKey\n')
     assert setting_names(text) == {"new-skill.json", "hooks-dir", "codingstandards.newKey"}
+
+
+# The types contract must be self-contained, so it copies the run-state types that the shared
+# progress module owns. A compatible drift between the two, such as an added optional field, fails
+# nothing else.
+RUN_TYPES = CLAUDE / "hooks" / "run-progress" / "types.ts"
+TYPES_CONTRACT = CLAUDE / "types" / "index.d.ts"
+RUN_TYPES_BEGIN = "// BEGIN run-state types\n"
+RUN_TYPES_END = "// END run-state types\n"
+
+
+def run_types_drift(contract: str, owned: str) -> str | None:
+    """Say how the contract's marked block differs from the owning file, or None when it does not."""
+    fix = (
+        f"Edit {rel(RUN_TYPES)}, then copy that whole file into {rel(TYPES_CONTRACT)}, between the "
+        f"'{RUN_TYPES_BEGIN.strip()}' and '{RUN_TYPES_END.strip()}' lines."
+    )
+    if contract.count(RUN_TYPES_BEGIN) != 1 or contract.count(RUN_TYPES_END) != 1:
+        return f"{rel(TYPES_CONTRACT)} needs each run-state types marker exactly once. {fix}"
+    block = contract.partition(RUN_TYPES_BEGIN)[2].partition(RUN_TYPES_END)[0]
+    if "export type " not in owned:
+        return f"{rel(RUN_TYPES)} declares no type, so there is nothing to compare. {fix}"
+    if block != owned:
+        return f"{rel(TYPES_CONTRACT)} differs from {rel(RUN_TYPES)}. {fix}"
+    return None
+
+
+def test_the_types_contract_copies_the_run_state_types() -> None:
+    assert run_types_drift(TYPES_CONTRACT.read_text(), RUN_TYPES.read_text()) is None
+
+
+OWNED_TYPES = "export type Step = 'a' | 'b'\n\nexport type Run = { step: Step }\n"
+COPIED_TYPES = f"{RUN_TYPES_BEGIN}{OWNED_TYPES}{RUN_TYPES_END}\nexport type Worker = {{ id: string }}\n"
+
+
+@pytest.mark.parametrize(
+    ("contract", "owned"),
+    [
+        pytest.param(COPIED_TYPES.replace("'a' | 'b'", "'a'"), OWNED_TYPES, id="changed-in-the-contract"),
+        pytest.param(COPIED_TYPES, OWNED_TYPES.replace("'a' | 'b'", "'a'"), id="changed-in-the-module"),
+        pytest.param(COPIED_TYPES, OWNED_TYPES + "\nexport type Extra = string\n", id="added-in-the-module"),
+        pytest.param(
+            COPIED_TYPES.replace(RUN_TYPES_END, "export type Extra = string\n" + RUN_TYPES_END),
+            OWNED_TYPES,
+            id="added-in-the-contract",
+        ),
+        pytest.param(COPIED_TYPES, "export type Step = 'a' | 'b'\n", id="removed-from-the-module"),
+        pytest.param(
+            COPIED_TYPES.replace("\nexport type Run = { step: Step }\n", ""),
+            OWNED_TYPES,
+            id="removed-from-the-contract",
+        ),
+        pytest.param(COPIED_TYPES.replace(RUN_TYPES_BEGIN, ""), OWNED_TYPES, id="no-begin-marker"),
+        pytest.param(COPIED_TYPES.replace(RUN_TYPES_END, ""), OWNED_TYPES, id="no-end-marker"),
+        pytest.param(OWNED_TYPES, OWNED_TYPES, id="no-markers"),
+        pytest.param(COPIED_TYPES + COPIED_TYPES, OWNED_TYPES, id="two-blocks"),
+        pytest.param(f"{RUN_TYPES_BEGIN}{RUN_TYPES_END}", "", id="nothing-to-compare"),
+    ],
+)
+def test_drifted_run_state_types_are_reported(contract: str, owned: str) -> None:
+    message = run_types_drift(contract, owned)
+    assert message is not None
+    assert f"Edit {rel(RUN_TYPES)}" in message
+    assert f"into {rel(TYPES_CONTRACT)}" in message
+
+
+def test_matching_run_state_types_pass() -> None:
+    assert run_types_drift(COPIED_TYPES, OWNED_TYPES) is None

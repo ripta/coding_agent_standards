@@ -1,3 +1,12 @@
+// BEGIN run-state types
+// The run-state types of the /work-queue, /land-branch, and /bug-sweep runs.
+//
+// claude/hooks/run-progress/types.ts owns them. claude/types/index.d.ts carries a copy of that whole
+// file.
+//
+// The copy exists because the plugin validator requires the types contract to be self-contained, so
+// the contract cannot import them.
+
 export type MilestoneStatus = 'QUEUED' | 'IN PROGRESS' | 'DONE' | 'DROPPED' | 'HELD' | 'BLOCKED'
 
 export type Step =
@@ -36,16 +45,6 @@ export type Run = {
   // The one-row form. A run with rows in flight reports each row's own `current` instead.
   current?: Current
   updatedAt: number
-}
-
-// A subagent the coordinator spawned while a run was going.
-export type Worker = {
-  agentId: string
-  type: string
-  description: string
-  isActive: boolean
-  toolCalls: number
-  lastTool?: string
 }
 
 export type BatchStatus = 'not-started' | 'open' | 'merged' | 'stopped'
@@ -121,6 +120,17 @@ export type Sweep = {
   // Tests the baseline fails that no fix has made pass.
   knownRed: number
   updatedAt: number
+}
+// END run-state types
+
+// A subagent the coordinator spawned while a run was going.
+export type Worker = {
+  agentId: string
+  type: string
+  description: string
+  isActive: boolean
+  toolCalls: number
+  lastTool?: string
 }
 
 export type TaskStatus = 'pending' | 'in-progress' | 'done' | 'blocked' | 'dropped'

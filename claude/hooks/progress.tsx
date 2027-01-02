@@ -5,9 +5,11 @@ import type { Runs, Worker } from '../types'
 import { bugSweep } from './bug-sweep-progress'
 import { landBranch } from './land-branch-progress'
 import { drawBand } from './progress-band'
-import type { Band } from './progress-band'
 import { anyKind } from './progress-kind'
-import type { FileRead, RunKind } from './progress-kind'
+import type { RunKind } from './progress-kind'
+import type { Band } from './run-progress/band'
+import { subagentDenial } from './run-progress/kind'
+import type { FileRead } from './run-progress/kind'
 import { taskProgress } from './task-progress'
 import { workQueue } from './work-queue-progress'
 
@@ -87,7 +89,7 @@ export const register: Register = on => {
     const kind = kindOfTool(String(e.tool))
 
     if (kind !== undefined) {
-      if (e.agentId !== undefined) return { deny: `Only the main session reports the ${kind.subject}.` }
+      if (e.agentId !== undefined) return { deny: subagentDenial(kind) }
 
       const path = kind.fileOf?.(input)
       let file: FileRead | undefined
