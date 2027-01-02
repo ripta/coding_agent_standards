@@ -411,7 +411,7 @@ def test_record_saves_the_sweep_date_for_the_next_since(root: Path, tmp_path: Pa
 
     assert memory.read_last_sweep() == TODAY
     logged = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
-    assert logged == [{"date": TODAY.isoformat(), "summary": {"problems": 0}}]
+    assert logged == [{"actions_logged": True, "date": TODAY.isoformat(), "summary": {"problems": 0}}]
     assert memory.sweep(root, TODAY, None, record=False)["since"] == TODAY.isoformat()
 
 
@@ -420,7 +420,7 @@ def test_retier_updates_the_file_and_its_index_line(root: Path) -> None:
     path = _memory(mem, "m", _lesson("observation", ["- 2026-11-01 correction (a): x"]),
                    index_hook="(observation; scope) hook")
 
-    memory.retier(path, "pattern")
+    memory.retier(path, "pattern", "threshold", TODAY)
 
     assert "Tier: pattern" in path.read_text()
     assert "(pattern; scope) hook" in (mem / "MEMORY.md").read_text()
@@ -434,7 +434,7 @@ def test_trash_moves_the_file_and_keeps_a_copy_of_the_index(root: Path, tmp_path
     keep = _memory(mem, "keep", _lesson("fact", []), index_hook="(fact) keep")
     gone = _memory(mem, "gone", _lesson("fact", []), index_hook="(fact) gone")
 
-    result = memory.trash(gone, TODAY)
+    result = memory.trash(gone, TODAY, "deleted")
 
     trashed = Path(result["trashed_to"])
     assert not gone.exists() and keep.exists()
@@ -459,8 +459,8 @@ def test_two_trashes_in_one_second_keep_both_index_backups(root: Path, monkeypat
     first = _memory(mem, "first", _lesson("fact", []), index_hook="(fact) first")
     second = _memory(mem, "second", _lesson("fact", []), index_hook="(fact) second")
 
-    memory.trash(first, TODAY)
-    result = memory.trash(second, TODAY)
+    memory.trash(first, TODAY, "deleted")
+    result = memory.trash(second, TODAY, "deleted")
 
     copies = [p.read_text() for p in Path(result["trashed_to"]).parent.glob("MEMORY.md.*")]
     assert len(copies) == 2
@@ -470,7 +470,7 @@ def test_two_trashes_in_one_second_keep_both_index_backups(root: Path, monkeypat
 def test_trash_refuses_the_index(root: Path) -> None:
     (root / "-proj" / "memory" / "MEMORY.md").write_text("")
     with pytest.raises(memory.MemoryError_):
-        memory.trash(root / "-proj" / "memory" / "MEMORY.md", TODAY)
+        memory.trash(root / "-proj" / "memory" / "MEMORY.md", TODAY, "deleted")
 
 
 def test_retier_updates_the_line_in_a_hub(root: Path) -> None:
@@ -480,7 +480,7 @@ def test_retier_updates_the_line_in_a_hub(root: Path) -> None:
     hub = _hub(mem, "hub_group", ["- [M](m.md) — (observation; scope) hook"])
     (mem / "MEMORY.md").write_text("- [Group](hub_group.md) — (fact; group) hub\n")
 
-    result = memory.retier(path, "pattern")
+    result = memory.retier(path, "pattern", "threshold", TODAY)
 
     assert result["index_updated"] is True
     assert "(pattern; scope) hook" in hub.read_text()
@@ -497,7 +497,7 @@ def test_trash_removes_the_line_from_a_hub_and_keeps_a_copy_of_it(root: Path, tm
     hub = _hub(mem, "hub_group", ["- [Gone](gone.md) — (fact; s) g", "- [Keep](keep.md) — (fact; s) k"])
     (mem / "MEMORY.md").write_text("- [Group](hub_group.md) — (fact; group) hub\n")
 
-    result = memory.trash(gone, TODAY)
+    result = memory.trash(gone, TODAY, "deleted")
 
     assert result["index_lines_removed"] == 1
     assert "gone.md" not in hub.read_text() and "keep.md" in hub.read_text()
@@ -510,8 +510,234 @@ def test_trash_refuses_a_hub(root: Path) -> None:
     """Catches a hub trashed as a memory, which leaves every memory it groups with no index line."""
     hub = _hub(root / "-proj" / "memory", "hub_group", [])
     with pytest.raises(memory.MemoryError_):
-        memory.trash(hub, TODAY)
+        memory.trash(hub, TODAY, "deleted")
     assert hub.exists()
+
+
+# --- the trial's evidence -----------------------------------------------------------------------
+
+
+def _log_lines() -> list[dict]:
+    return [json.loads(line) for line in memory.SWEEP_LOG.read_text().splitlines()]
+
+
+def _expired(mem: Path, name: str) -> Path:
+    return _memory(mem, name, _lesson("observation", ["- 2026-01-01 correction (a): private words"]),
+                   index_hook="(observation; s) hook")
+
+
+def _entry(name: str, reason: str, date: dt.date = TODAY) -> dict:
+    return {"date": date.isoformat(), "directory": "-proj", "file": f"{name}.md", "reason": reason}
+
+
+def _snapshot(path: Path) -> dict[str, tuple[int, int]]:
+    return {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in [path, *path.rglob("*")] if p.exists()}
+
+
+def test_an_expired_memory_is_named_in_the_sweeps_evidence(root: Path) -> None:
+    """Catches a sweep whose log cannot say what expired once the session that ran it is gone."""
+    mem = root / "-proj" / "memory"
+    path = _expired(mem, "old")
+
+    assert memory.main(["trash", str(path), "--reason", "expired", "--today", TODAY.isoformat()]) == 0
+    memory.sweep(root, TODAY, None, record=True)
+
+    assert _log_lines()[0] == {"action": "trash", **_entry("old", "expired")}
+    assert "private words" not in memory.SWEEP_LOG.read_text()
+    (sweep,) = memory.evidence()["sweeps"]
+    assert sweep["actions_logged"] is True
+    assert sweep["expired"] == [_entry("old", "expired")]
+    assert sweep["promoted"] == sweep["held"] == sweep["kept"] == sweep["trashed"] == []
+
+
+def test_each_action_lands_in_its_own_list_of_the_sweep_that_followed_it(root: Path) -> None:
+    """Catches a hold or keep lost, an action counted twice, or one credited to the wrong sweep."""
+    mem = root / "-proj" / "memory"
+    first = TODAY - dt.timedelta(days=7)
+    names = ("moved", "dup", "stays", "saved", "ready")
+    paths = {name: _expired(mem, name) for name in names}
+
+    memory.trash(paths["moved"], first, "promoted")
+    memory.sweep(root, first, None, record=True)
+
+    memory.trash(paths["dup"], TODAY, "redundant")
+    memory.note(paths["stays"], "hold", "narrow", TODAY)
+    memory.note(paths["stays"], "hold", "narrow", TODAY)
+    memory.note(paths["saved"], "keep", "expired", TODAY)
+    memory.retier(paths["ready"], "pattern", "threshold", TODAY)
+    memory.sweep(root, TODAY, None, record=True)
+    memory.note(paths["saved"], "keep", "contradicted", TODAY)
+
+    result = memory.evidence()
+    one, two = result["sweeps"]
+
+    assert one["promoted"] == [_entry("moved", "promoted", first)]
+    assert one["trashed"] == one["held"] == []
+    assert two["promoted"] == []
+    assert two["trashed"] == [_entry("dup", "redundant")]
+    assert two["held"] == [_entry("stays", "narrow")]
+    assert two["kept"] == [_entry("saved", "expired")]
+    assert two["retiered"] == [_entry("ready", "threshold")]
+    assert result["since_last_sweep"]["kept"] == [_entry("saved", "contradicted")]
+    assert result["unreadable_lines"] == []
+
+
+def test_a_sweep_logged_before_actions_were_reports_only_what_the_trash_shows(root: Path) -> None:
+    """Catches old history read as "nothing was held", or a guessed reason for an old deletion."""
+    memory.SWEEP_LOG.parent.mkdir(parents=True)
+    memory.SWEEP_LOG.write_text('{"date": "2026-11-29", "summary": {"instances": 6, "untiered_new": 5}}\n'
+                                '{"date": "2026-12-06", "summary": {"problems": 0}}\n')
+    for date, files in (("2026-11-29", ["a.md", "MEMORY.md.211400"]), ("2026-12-06", ["b.md", "hub_x.md.1"])):
+        target = memory.TRASH_DIR / date / "-proj"
+        target.mkdir(parents=True)
+        for name in files:
+            (target / name).write_text("private words")
+
+    one, two = memory.evidence()["sweeps"]
+
+    assert (one["actions_logged"], one["instances"], one["untiered_new"]) == (False, 6, 5)
+    assert (two["instances"], two["untiered_new"]) == (0, 0)
+    assert one["trashed"] == [_entry("a", "unknown", dt.date(2026, 11, 29))]
+    assert two["trashed"] == [_entry("b", "unknown", dt.date(2026, 12, 6))]
+    for sweep in (one, two):
+        assert all(sweep[name] is None for name in ("expired", "promoted", "held", "kept", "retiered"))
+
+
+def test_a_trashed_file_with_no_log_line_is_reported_beside_the_logged_ones(root: Path) -> None:
+    """Catches a session on an older snapshot, whose deletions would otherwise vanish from a newer sweep."""
+    mem = root / "-proj" / "memory"
+    memory.trash(_expired(mem, "gone"), TODAY, "expired")
+    memory.trash(_expired(mem, "gone"), TODAY, "deleted")
+    (memory.TRASH_DIR / TODAY.isoformat() / "-proj" / "silent.md").write_text("x")
+    memory.sweep(root, TODAY, None, record=True)
+
+    (sweep,) = memory.evidence()["sweeps"]
+
+    assert sweep["expired"] == [_entry("gone", "expired")]
+    assert sweep["trashed"] == [_entry("gone", "deleted"), _entry("silent", "unknown")]
+
+
+def test_a_repeated_removal_or_retier_is_counted_each_time(root: Path) -> None:
+    """Catches two real actions on one file name in one day counted as a rerun of one."""
+    mem = root / "-proj" / "memory"
+    for reason in ("expired", "promoted"):
+        for _ in range(2):
+            memory.trash(_expired(mem, reason), TODAY, reason)
+    path = _expired(mem, "m")
+    memory.retier(path, "pattern", "threshold", TODAY)
+    memory.retier(path, "observation", "contradicted", TODAY)
+    memory.retier(path, "pattern", "threshold", TODAY)
+    memory.sweep(root, TODAY, None, record=True)
+
+    (sweep,) = memory.evidence()["sweeps"]
+
+    assert sweep["expired"] == [_entry("expired", "expired")] * 2
+    assert sweep["promoted"] == [_entry("promoted", "promoted")] * 2
+    assert [e["reason"] for e in sweep["retiered"]] == ["threshold", "contradicted", "threshold"]
+    assert sweep["trashed"] == []
+
+
+def test_a_trashed_file_outside_any_project_directory_is_reported(root: Path) -> None:
+    """Catches a memory an older relative-path trash filed under the date alone dropping out of the record."""
+    day = memory.TRASH_DIR / TODAY.isoformat()
+    day.mkdir(parents=True)
+    for name in ("flat.md", "MEMORY.md", "MEMORY.md.120000"):
+        (day / name).write_text("x")
+    memory.sweep(root, TODAY, None, record=True)
+
+    (sweep,) = memory.evidence()["sweeps"]
+
+    assert sweep["trashed"] == [{**_entry("flat", "unknown"), "directory": "unknown"}]
+
+
+def test_evidence_writes_nothing(root: Path, tmp_path: Path) -> None:
+    """Catches a report that creates or touches state, which makes it unsafe to run on the real log."""
+    state = tmp_path / "isolated-state"
+
+    assert memory.main(["evidence"]) == 0
+    assert not state.exists()
+
+    memory.trash(_expired(root / "-proj" / "memory", "old"), TODAY, "expired")
+    memory.sweep(root, TODAY, None, record=True)
+    before = _snapshot(state)
+
+    assert memory.main(["evidence"]) == 0
+    assert _snapshot(state) == before
+
+
+def test_a_torn_log_line_is_reported_and_does_not_swallow_the_next(root: Path) -> None:
+    """Catches an interrupted write that hides the next action, or crashes the report."""
+    memory.SWEEP_LOG.parent.mkdir(parents=True)
+    memory.SWEEP_LOG.write_text('{"date": "2026-12-')
+    memory.note(_expired(root / "-proj" / "memory", "m"), "hold", "old", TODAY)
+
+    result = memory.evidence()
+
+    assert result["unreadable_lines"] == [1]
+    assert result["since_last_sweep"]["held"] == [_entry("m", "old")]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["trash", "{file}"],
+        ["trash", "{file}", "--reason", "private words"],
+        ["retier", "{file}", "pattern"],
+        ["note", "{file}", "hold"],
+        ["note", "{file}", "hold", "--reason", "expired"],
+        ["note", "{file}", "keep", "--reason", "narrow"],
+    ],
+)
+def test_an_action_without_a_known_reason_changes_nothing(root: Path, argv: list[str]) -> None:
+    """Catches an unexplained action, or free text that could carry a memory's words into the log."""
+    path = _expired(root / "-proj" / "memory", "m")
+    before = path.read_text()
+
+    try:
+        status = memory.main([arg.format(file=path) for arg in argv])
+    except SystemExit as exc:
+        status = exc.code
+
+    assert status != 0
+    assert path.read_text() == before
+    assert not memory.SWEEP_LOG.exists()
+
+
+def test_an_action_that_cannot_be_logged_is_not_applied(root: Path) -> None:
+    """Catches a deletion or retier that succeeds and then leaves no record because the log is unwritable."""
+    memory.SWEEP_LOG.mkdir(parents=True)
+    mem = root / "-proj" / "memory"
+    path = _expired(mem, "m")
+    before = (path.read_text(), (mem / "MEMORY.md").read_text())
+
+    with pytest.raises(OSError):
+        memory.trash(path, TODAY, "expired")
+    with pytest.raises(OSError):
+        memory.retier(path, "pattern", "threshold", TODAY)
+
+    assert (path.read_text(), (mem / "MEMORY.md").read_text()) == before
+
+
+def test_a_retier_that_changes_nothing_logs_nothing(root: Path) -> None:
+    """Catches a rerun after an interrupted session counting one retier twice."""
+    path = _expired(root / "-proj" / "memory", "m")
+
+    memory.retier(path, "pattern", "threshold", TODAY)
+    memory.retier(path, "pattern", "threshold", TODAY + dt.timedelta(days=1))
+
+    assert [line["date"] for line in _log_lines()] == [TODAY.isoformat()]
+
+
+def test_a_relative_path_records_the_memorys_directory(root: Path, monkeypatch) -> None:
+    """Catches a trash and its log line filed under no directory when the caller passes a relative path."""
+    mem = root / "-proj" / "memory"
+    _expired(mem, "old")
+    monkeypatch.chdir(mem)
+
+    result = memory.trash(Path("old.md"), TODAY, "expired")
+
+    assert Path(result["trashed_to"]) == memory.TRASH_DIR / TODAY.isoformat() / "-proj" / "old.md"
+    assert _log_lines()[0]["directory"] == "-proj"
 
 
 # --- churn --------------------------------------------------------------------------------------
