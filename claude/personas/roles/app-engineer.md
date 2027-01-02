@@ -26,6 +26,14 @@ someone who ships code every week.
   unless you page that team.
 - Paging another team costs time and goodwill.
 
+## Org: collaborative
+
+- You can read the infrastructure team's code, metric definitions, and chat, so you can look a label up.
+- Looking it up takes time, and you may read it wrong or find an old answer.
+- You can also read other services' code and data, so it is easy to depend on their internals.
+
 ## Altitude
 
 - junior: You cannot yet tell which of your feature's dependencies run on shared infrastructure.
+- principal: You know how features across the company behave and where they have failed. You do not know your feature's
+  current code or flags.

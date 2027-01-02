@@ -274,8 +274,8 @@ def test_an_oversize_artifact_is_refused_and_says_why() -> None:
 
 
 def test_a_proposal_id_in_an_artifact_is_refused() -> None:
-    with pytest.raises(panel.Refusal, match="CAS-009"):
-        panel.check_artifact(b"See CAS-009 for context")
+    with pytest.raises(panel.Refusal, match="XYZ-999"):
+        panel.check_artifact(b"See XYZ-999 for context")
 
 
 def test_a_path_only_some_variants_hold_is_refused_and_a_shared_path_is_not() -> None:
@@ -596,6 +596,17 @@ def test_every_shipped_situation_question_passes_the_opinion_filter() -> None:
 
 
 # -- lens stripping ---------------------------------------------------------------------------
+
+
+def test_a_dropped_altitude_note_takes_its_wrapped_lines_with_it() -> None:
+    lens = (
+        "# r\n\n## Altitude\n\n- junior: JUNIOR-NOTE starts here\n  and JUNIOR-WRAP ends here.\n"
+        "- principal: PRINCIPAL-NOTE starts here\n  and PRINCIPAL-WRAP ends here.\n\n## Extra\n\nEXTRA\n"
+    )
+    shaped = panel.shape_lens("roles/r", lens, ["roles/r", "altitude/principal"])
+    assert "PRINCIPAL-WRAP" in shaped and "EXTRA" in shaped
+    assert "JUNIOR-NOTE" not in shaped
+    assert "JUNIOR-WRAP" not in shaped
 
 
 def _brief_for(tmp_path: Path, lenses, mode="panel") -> str:
