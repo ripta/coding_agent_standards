@@ -1,0 +1,3 @@
+[test]
+# The TUI part's TSX is compiled for Solid's renderer, as OpenCode compiles it.
+preload = ["@opentui/solid/preload"]

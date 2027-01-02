@@ -5,6 +5,7 @@ The builds run from a copy of the sources, so a test can edit a source and watch
 this proves that OpenCode follows the built text.
 """
 
+import json
 import os
 import re
 import runpy
@@ -21,8 +22,11 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def copy_repo(root):
-    for name in ("bin", "claude", "rumdl"):
-        shutil.copytree(REPO / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+    """The plugin reaches the shared module through a symlink, which the copy keeps. Installed packages stay
+    behind, since the build must not need them."""
+    for name in ("bin", "claude", "opencode-plugin", "rumdl"):
+        shutil.copytree(REPO / name, root / name, symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
     return root
 
 
@@ -184,8 +188,19 @@ def append(path, line):
     # A token this build's own item list does not hold.
     ("project-management/runs.md", lambda p: append(p, "Report it with `work_queue_status`."),
      "the run doc holds a Claude-only reference"),
+    # Only an item named after a kind has that kind's tool to call.
+    ("commands/summary.md", lambda p: append(p, "Report it with `work_queue_status`."),
+     "names a status tool it does not report to"),
+    ("skills/rca/SKILL.md", lambda p: append(p, "Call `mcp__x__bug_sweep_status`."),
+     "names a status tool it does not report to"),
+    ("commands/work-queue.md", lambda p: edit(p, "Skip it when the\ntool is absent.", "Skip it."), "rewrite matched"),
+    ("hooks/run-progress/index.ts", lambda p: edit(p, "PROGRESS_KINDS = [", "PROGRESS_KINDS = kinds() ?? ["),
+     "cannot read the run kinds"),
+    ("hooks/run-progress/bug-sweep.ts", lambda p: edit(p, "tool: SWEEP_TOOL,", "tool: toolName(),"),
+     "cannot read the run kinds"),
 ], ids=["extra-match", "miss", "missing-rooted-path", "missing-bare-path", "source-path", "unlisted-directory",
-        "home-relative", "parent-relative", "run-doc-token"])
+        "home-relative", "parent-relative", "run-doc-token", "tool-in-command", "tool-in-skill", "fallback-anchor",
+        "kind-list-format", "kind-tool-format"])
 def test_failed_build_keeps_the_previous_output(tmp_path, source, change, message):
     """A build that deleted its output first would leave every linked item reading docs that are gone."""
     repo = copy_repo(tmp_path / "repo")
@@ -234,10 +249,11 @@ def test_links_and_cited_paths_survive_a_rebuild(tmp_path, built):
     repo, _ = built
     config = tmp_path / "config"
     out = tmp_path / "opencode"
+    shim = opencode_shim(tmp_path, f"echo opencode v{locked_version()}")
     for _ in range(2):
         result = subprocess.run([str(repo / "bin" / "build-opencode"), "--link"], capture_output=True, text=True,
-                                cwd=tmp_path,
-                                env={**os.environ, "OPENCODE_OUT": "opencode/", "XDG_CONFIG_HOME": str(config)})
+                                cwd=tmp_path, env={**os.environ, **link_env(tmp_path, shim),
+                                                   "OPENCODE_OUT": "opencode/", "XDG_CONFIG_HOME": str(config)})
         assert result.returncode == 0, result.stderr
 
     linked = config / "opencode" / "commands" / "coding-standards" / "work-on.md"
@@ -339,3 +355,219 @@ exec {shlex.quote(sys.executable)} "$@"
     assert "swap-refused" in result.stderr
     assert tree(out) == before
     assert [path.name for path in out.parent.iterdir()] == ["opencode"]
+
+
+def test_the_plugin_is_copied_as_one_self_contained_package(tmp_path):
+    """The linked directory is all OpenCode sees. Catches the shared module staying a link into the checkout,
+    a renamed .tsx file, which OpenCode would not compile, and development files going along."""
+    repo = copy_repo(tmp_path / "repo")
+    (repo / "opencode-plugin" / "node_modules" / "solid-js").mkdir(parents=True)
+    (repo / "opencode-plugin" / "node_modules" / "solid-js" / "index.ts").write_text("")
+    out = tmp_path / "opencode"
+    result = build(repo, out)
+    assert result.returncode == 0, result.stderr
+
+    source = repo / "opencode-plugin"
+    plugin = out / "plugin"
+    assert [path for path in plugin.rglob("*") if path.is_symlink()] == []
+
+    wanted = {path.name: path.read_bytes() for path in source.iterdir()
+              if path.name == "package.json" or path.suffix in (".ts", ".tsx")}
+    wanted.update({f"run-progress/{name}": data
+                   for name, data in tree(repo / "claude" / "hooks" / "run-progress").items()})
+    assert "tui.tsx" in wanted and "run-progress/index.ts" in wanted
+    assert tree(plugin) == wanted
+
+
+def move_out(repo):
+    """An import that resolves in the checkout and climbs out of the package."""
+    append(repo / "opencode-plugin" / "runs.ts", "import '../claude/hooks/run-progress/kind'")
+
+
+def add(name, line):
+    return lambda repo: append(repo / name, line)
+
+
+def unshare_rpc(repo):
+    for name in ("commands.ts", "source.tsx", "tui.tsx"):
+        path = repo / "opencode-plugin" / name
+        path.write_text(path.read_text().replace("from './rpc'", "from './entry'"))
+
+
+def reimport_rpc(rewrite):
+    """Rewrite every TUI file's import of rpc.ts, so that only the server's still loads it."""
+
+    def change(repo):
+        for name in ("commands.ts", "source.tsx", "tui.tsx"):
+            path = repo / "opencode-plugin" / name
+            text, found = re.subn(r"^import \{(.*)\} from './rpc'$", rewrite, path.read_text(), flags=re.M)
+            assert found == 1, f"the fixture edit no longer applies to {name}"
+            path.write_text(text)
+
+    return change
+
+
+@pytest.mark.parametrize("change, message", [
+    (move_out, "runs.ts imports ../claude/hooks/run-progress/kind"),
+    (add("opencode-plugin/tui.tsx", "import { x } from './absent'"), "tui.tsx imports ./absent"),
+    (add("opencode-plugin/server.ts", "export * from './tests/fake'"), "server.ts imports ./tests/fake"),
+    (add("opencode-plugin/server.ts", "const later = import('./absent')"), "server.ts imports ./absent"),
+    (add("opencode-plugin/lines.ts", "import {\n  a,\n  b,\n} from \"./absent\""), "lines.ts imports ./absent"),
+    (add("claude/hooks/run-progress/kind.ts", "import type { T } from '../progress-kind'"),
+     "run-progress/kind.ts imports ../progress-kind"),
+    (lambda repo: (repo / "opencode-plugin" / "run-progress").unlink(), "imports ./run-progress/"),
+    (unshare_rpc, "a rebuild reloads both parts only through rpc.ts"),
+    # Each of these names rpc.ts without loading it, so an edit there would reload nothing.
+    (reimport_rpc(r"import type {\1} from './rpc'"), "a rebuild reloads both parts only through rpc.ts"),
+    (reimport_rpc(lambda m: "import { " + ", ".join(f"type {n.strip()}" for n in m[1].split(",")) + " } from './rpc'"),
+     "a rebuild reloads both parts only through rpc.ts"),
+    (reimport_rpc(r"// import {\1} from './rpc'"), "a rebuild reloads both parts only through rpc.ts"),
+], ids=["escapes", "missing", "left-out", "dynamic", "multi-line", "in-shared-module", "no-shared-module",
+        "unshared-reload-file", "type-only-reload-file", "inline-type-reload-file", "commented-reload-file"])
+def test_an_import_the_package_cannot_resolve_fails_the_build(tmp_path, change, message):
+    """OpenCode would report this only when it loads the plugin, after the previous one is gone."""
+    repo = copy_repo(tmp_path / "repo")
+    change(repo)
+    out = tmp_path / "opencode"
+
+    result = build(repo, out)
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not out.exists()
+
+
+def test_a_rebuild_edits_the_file_both_parts_import(tmp_path):
+    """OpenCode reloads a plugin when a file is edited, not when its directory is swapped. The copy keeps
+    each source file's time, so only the build's own touch moves one. This cannot prove that OpenCode
+    notices."""
+    repo = copy_repo(tmp_path / "repo")
+    for path in (repo / "opencode-plugin").glob("*.ts"):
+        os.utime(path, (0, 0))
+    out = tmp_path / "opencode"
+
+    for _ in range(2):
+        if out.exists():
+            os.utime(out / "plugin" / "rpc.ts", (0, 0))
+        assert build(repo, out).returncode == 0
+        assert (out / "plugin" / "rpc.ts").stat().st_mtime > 0
+        assert (out / "plugin" / "server.ts").stat().st_mtime == 0
+
+
+def locked_version():
+    package = json.loads((REPO / "opencode-plugin" / "package.json").read_text())
+    return package["devDependencies"]["@opencode/plugin"]
+
+
+def opencode_shim(root, body):
+    """A directory to put first on PATH. With no body it holds no opencode at all."""
+    shim = root / "shim"
+    shim.mkdir()
+    (shim / "python3").symlink_to(sys.executable)
+    if body is not None:
+        (shim / "opencode").write_text(f"#!/bin/sh\n{body}\n")
+        (shim / "opencode").chmod(0o755)
+    return shim
+
+
+def link_env(root, shim):
+    """The system directories alone, so that no installed opencode answers for a missing one."""
+    (root / "tmp").mkdir(exist_ok=True)
+    return {"PATH": f"{shim}{os.pathsep}/usr/bin{os.pathsep}/bin", "TMPDIR": str(root / "tmp"),
+            "XDG_CONFIG_HOME": str(root / "config")}
+
+
+@pytest.mark.parametrize("body, warning", [
+    ("echo opencode v{locked}", None),
+    ("echo opencode v0.0.1", "OpenCode 0.0.1 is installed, and the plugin was typechecked against {locked}"),
+    (None, "could not run `opencode --version`"),
+    ("echo broken >&2; exit 3", "could not run `opencode --version`"),
+    ("echo nothing useful", "could not read a version"),
+], ids=["matching", "differing", "missing", "failing", "unreadable"])
+def test_link_loads_the_plugin_and_checks_the_installed_version(tmp_path, built, body, warning):
+    """A bad or absent opencode must still leave everything linked."""
+    repo, _ = built
+    locked = locked_version()
+    shim = opencode_shim(tmp_path, body and body.format(locked=locked))
+    out = tmp_path / "opencode"
+
+    result = build(repo, out, "--link", **link_env(tmp_path, shim))
+
+    assert result.returncode == 0, result.stderr
+    config = tmp_path / "config" / "opencode"
+    assert (config / "plugins" / "coding-standards").is_symlink()
+    assert (config / "plugins" / "coding-standards").resolve() == (out / "plugin").resolve()
+    for kind in ("agents", "commands"):
+        assert (config / kind / "coding-standards").resolve() == (out / kind).resolve()
+    if warning is None:
+        assert "warning" not in result.stderr
+    else:
+        assert warning.format(locked=locked) in result.stderr
+
+
+def test_the_version_check_runs_with_its_own_directories(tmp_path, built):
+    """`opencode --version` opens its log, which a sandbox refuses in the user's own directories."""
+    repo, _ = built
+    seen = tmp_path / "seen"
+    shim = opencode_shim(tmp_path, f'env > {shlex.quote(str(seen))}; echo opencode v{locked_version()}')
+
+    result = build(repo, tmp_path / "opencode", "--link", **link_env(tmp_path, shim))
+
+    assert result.returncode == 0, result.stderr
+    env = dict(line.split("=", 1) for line in seen.read_text().splitlines() if "=" in line)
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+        assert Path(env[name]).parent.parent == tmp_path / "tmp", name
+
+
+def test_link_refuses_a_plugin_directory_it_did_not_link(tmp_path, built):
+    repo, _ = built
+    theirs = tmp_path / "config" / "opencode" / "plugins" / "coding-standards"
+    theirs.mkdir(parents=True)
+    shim = opencode_shim(tmp_path, f"echo opencode v{locked_version()}")
+
+    result = build(repo, tmp_path / "opencode", "--link", **link_env(tmp_path, shim))
+
+    assert result.returncode != 0
+    assert "exists and is not a symlink" in result.stderr
+    assert not theirs.is_symlink()
+    # A refused link leaves no commands pointing at tools that never loaded.
+    for kind in ("agents", "commands"):
+        assert not (tmp_path / "config" / "opencode" / kind / "coding-standards").is_symlink(), kind
+
+
+@pytest.mark.parametrize("linked, told", [
+    ((), False),
+    (("commands",), True),
+    (("commands", "plugins"), False),
+], ids=["nothing", "commands-only", "both"])
+def test_a_build_without_link_says_the_plugin_is_not_linked(tmp_path, built, linked, told):
+    """The built commands skip progress without a word, so the build is where a user can learn why."""
+    repo, _ = built
+    out = tmp_path / "opencode"
+    env = {"XDG_CONFIG_HOME": str(tmp_path / "config")}
+    for kind in linked:
+        link = tmp_path / "config" / "opencode" / kind / "coding-standards"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(out / ("plugin" if kind == "plugins" else kind))
+
+    result = build(repo, out, **env)
+
+    assert result.returncode == 0, result.stderr
+    assert ("the plugin is not" in result.stderr) == told
+
+
+@pytest.mark.parametrize("name, unit", [
+    ("commands/work-queue.md", "per milestone"),
+    ("commands/bug-sweep.md", "per bug"),
+    ("skills/land-branch/SKILL.md", "per batch"),
+])
+def test_progress_falls_back_to_todowrite_and_then_to_silence(built, name, unit):
+    """Without the plugin the built text must not lead the model to announce a missing tool."""
+    _, out = built
+    text = " ".join((out / name).read_text().split())
+
+    assert "`todowrite` is available" in text
+    assert f"one checklist item {unit}" in text
+    assert "When neither tool is available, skip progress and do not mention it." in text
+    assert "when the tool is absent" not in text
+    assert "call the status tool" not in text

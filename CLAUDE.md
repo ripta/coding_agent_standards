@@ -32,6 +32,9 @@ projects.
   `.claude-plugin/marketplace.json`, so projects using `coding-standards` do not get them. A mod that serves a
   `claude/` command ships inside `claude/` instead, so everyone who gets the command gets the mod. Its hooks module is
   `claude/hooks/<name>.tsx`, its state contract is `claude/types/index.d.ts`, and its tests are in `claude/tests/`
+- `opencode-plugin/` - OpenCode plugin that provides the run status tools and draws them in the TUI. It imports
+  `claude/hooks/run-progress/` through a symlink. `bin/build-opencode` copies it into `opencode/`, and `--link`
+  installs it. `make test-opencode-plugin` typechecks and tests it under Bun
 - `ci/` - The toolchain image and the skip check that `cloudbuild.yaml` uses
 - `bugs/` - Bugs this repo works around, mostly in Claude Code. Each lists its repro and which workarounds to remove
   once it is fixed

@@ -28,6 +28,7 @@ coding_agent_standards/
 │   └── types/               State contract for the plugin's hooks module
 ├── codex/              Codex skills with no Claude Code equivalent (exported as a Codex plugin)
 ├── mods/               Claude Code mods, each its own opt-in plugin in the same marketplace
+├── opencode-plugin/    OpenCode plugin that draws run progress, shipped by bin/build-opencode
 ├── rumdl/              Shared markdown lint config and runner
 ├── vale/               Shared prose lint styles and runner
 └── bin/                Utility scripts
@@ -467,6 +468,31 @@ Two differences from the Claude Code plugin are worth knowing:
 - Codex supports trusted lifecycle hooks for manually installed desktop plugins. Hook-containing plugins cannot enter
   the public plugin directory. See the
   [official hook packaging documentation](https://developers.openai.com/plugins/build/plugins#bundled-mcp-servers-and-lifecycle-hooks).
+
+### Installing into OpenCode
+
+To build the portable subset of the Claude plugin for OpenCode, and link it into your OpenCode config, run:
+
+```sh
+bin/build-opencode --link
+```
+
+Requires Python 3, with no third-party packages and no Bun. The output goes into the gitignored `opencode/` directory.
+`--link` symlinks its agents, its commands, and the progress plugin into `~/.config/opencode`, each as
+`coding-standards`. It does not link the skills. List the absolute path of `opencode/skills` under `skills` in
+`~/.config/opencode/opencode.json`. Set `XDG_CONFIG_HOME` and both move with it.
+
+The progress plugin in `opencode-plugin/` provides the `work_queue_status`, `bug_sweep_status`, and
+`land_branch_status` tools, and draws each run in the TUI. `/queue`, `/landing`, and `/sweep` open a run's panel, and
+their `clear` argument dismisses it. Without the plugin, the built commands use OpenCode's `todowrite` checklist when it
+is on, and otherwise show no progress. `todowrite` is experimental. Turn it on with `experimental.todo: true` in the
+same file.
+
+The plugin was tried on one OpenCode version, the one that `opencode-plugin/package.json` locks for `@opencode/plugin`.
+
+Rebuild after a change, with or without `--link`. A running OpenCode reloads the plugin. A build without `--link` says
+so when the commands are linked and the plugin is not. `--link` warns when the installed OpenCode differs from the
+version the plugin was typechecked against, so run it again after upgrading OpenCode.
 
 ### Linting
 

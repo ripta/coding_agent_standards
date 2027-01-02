@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Typecheck and test the OpenCode plugin from a copy under TMPDIR, so the checkout gets no files.
+#
+# Nothing here is removed. The installed packages are kept and reused, and each run adds only a small
+# copy of the sources beside them. A new copy each time holds no file that the checkout has since
+# dropped, and two runs at once share nothing they write.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+base="${TMPDIR:-/tmp}"
+base="${base%/}/opencode-plugin-test"
+
+unwritable() {
+	echo "cannot write under TMPDIR (${TMPDIR:-unset}); set it to a writable directory"
+	exit 1
+}
+mkdir -p "$base" || unwritable
+
+# One install serves every run with the same packages and the same Bun.
+key="$({ cat opencode-plugin/package.json opencode-plugin/bun.lock && bun --version; } | cksum | cut -d' ' -f1)"
+link="$base/packages-$key"
+
+file_count() {
+	find "$1/node_modules" -type f | wc -l | tr -d ' '
+}
+
+# An install is used only while it holds as many files as when it was made. A cleaner of temporary
+# files can take some of them and leave the directories.
+packages=""
+if [ -f "$link/file-count" ]; then
+	packages="$(cd "$link" && pwd -P)"
+	if [ "$(file_count "$packages")" != "$(cat "$packages/file-count")" ]; then
+		packages=""
+	fi
+fi
+
+# A new install is made on the side and linked once it is whole, so no run sees half of one.
+if [ -z "$packages" ]; then
+	packages="$(mktemp -d "$base/install.XXXXXX")" || unwritable
+	cp opencode-plugin/package.json opencode-plugin/bun.lock "$packages"
+	(cd "$packages" && bun install --frozen-lockfile) || {
+		echo "bun install failed. The first run downloads from registry.npmjs.org."
+		echo "BUN_INSTALL_CACHE_DIR (${BUN_INSTALL_CACHE_DIR:-unset}) must be writable."
+		exit 1
+	}
+	file_count "$packages" >"$packages/file-count"
+	# Of two runs linking at once, one can fail. It still has its own install, and the next run reuses
+	# the other's.
+	ln -sfn "$packages" "$link" 2>/dev/null || echo "another run linked its install first"
+fi
+
+# The copy sits inside the install, where imports find the packages above it. -h follows the link to
+# the shared progress module, so the copy holds the files themselves.
+work="$(mktemp -d "$packages/run.XXXXXX")" || unwritable
+tar --exclude node_modules -chf - opencode-plugin | tar -xf - -C "$work"
+cd "$work/opencode-plugin"
+
+# Bun would otherwise keep a transpiler cache in the home directory.
+export BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+
+bun run typecheck
+bun test
