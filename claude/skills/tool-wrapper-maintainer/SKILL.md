@@ -85,5 +85,4 @@ exec "${CACHE_BIN}" "$@"
 - Resolve the cache from the script's own path, as the templates do. Never use
   a path relative to the current directory
 - Test before considering the work done
-- Stop and yield to the user when finished. Do not commit unless the user asks, or the project's rules allow commits on
-  the user's behalf. Never push
+- Commit the finished change by path, unless the user or the project forbids commits. Never push

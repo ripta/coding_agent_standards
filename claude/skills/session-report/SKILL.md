@@ -201,8 +201,8 @@ When the report also gets an HTML rendering, read
 
 ## 5. After writing
 
-Commit the report by default. Invoking this skill is the user's explicit ask
-to commit, as `git-workflow.md` requires. A caller with its own commit rules
+Commit the report by default, even in a project that forbids commits unless
+asked. Invoking this skill is the user's explicit ask. A caller with its own commit rules
 for reports, such as `/work-queue`, follows those instead. Skip the commit
 only in these cases:
 

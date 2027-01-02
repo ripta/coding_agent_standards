@@ -186,13 +186,12 @@ the proposal's `**Tradeoffs:**` field, or the user this session.
     - Run `proposals.py check --proposals-dir <dir>` once more
 
 13. Name the check scope the run used, and why, in your final response and in
-    the commit summary. `/work-on` writes no session report. Then summarize
-    the work as a commit message, following
-    `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Emit raw markdown. Use only
-    the conversation; do not run `git diff`. Before emitting it, check the
-    message against `commit-style.md`, including Forbidden Openers. When the
-    specs live in a separate repo, say that the proposal edits there need
-    their own commit. Say the same for each submodule the work changed, and
-    that its pointer bump is a further commit in the code repo. Do not commit
-    unless the user asks, or the project's rules allow commits on the user's
-    behalf. Never push.
+    the commit summary. `/work-on` writes no session report. Then commit
+    the work by path, following `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`.
+    Write the message from the conversation, per
+    `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`, and check it against that
+    file, including Forbidden Openers. When the specs live in a separate repo,
+    the proposal edits there are their own commit. So is the work in each
+    submodule, and its pointer bump is a further commit in the code repo. When
+    the user or the project forbids commits, emit each message as raw markdown
+    instead. Never push.

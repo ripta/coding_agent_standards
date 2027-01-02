@@ -46,7 +46,8 @@ memory.
 5. Apply the plan. Then follow the guide's Step 8, and report what the checks
    say.
 
-6. Summarize the migration as a commit message for each repo it touched,
-   following `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. Do not commit
-   unless the user asks, or the project's rules allow commits on the user's
-   behalf. Never push.
+6. Commit the migration by path in each repo it touched, following
+   `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md` and
+   `${CLAUDE_PLUGIN_ROOT}/rules/commit-style.md`. When the user or the
+   project forbids commits, give the message for each repo instead. Never
+   push.

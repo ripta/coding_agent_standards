@@ -50,8 +50,8 @@ run.
 Approving the plan is the user's explicit, durable authorization for the whole
 run. It overrides these rules for this run only:
 
-- The rule against committing on the user's behalf, in
-  `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md` and in `/work-on`. Commit each
+- A project's rule against committing unless the user asks, per
+  `${CLAUDE_PLUGIN_ROOT}/rules/git-workflow.md`. Commit each
   milestone, and each round of review fixes, in the code repo and in the specs
   repo. This covers the session reports when they live in either repo, as
   `runs.md` "Session Reports" describes.

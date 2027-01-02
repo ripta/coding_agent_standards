@@ -156,9 +156,9 @@ rounds of four, with no pause between rounds.
 
 ## Step 8: Commit and report
 
-Commit the ideas file only where `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md` allows it. Name the path in the
+Commit the ideas file per `${CLAUDE_SKILL_DIR}/../../rules/git-workflow.md`. Name the path in the
 commit. A commit by path takes the whole file, so skip the commit when Step 1 found the file already changed. Where the
-commit is skipped or not allowed, leave the file and name it in the report.
+commit is skipped, or the project forbids commits, leave the file and name it in the report.
 
 Report one line per idea, in input order: its name, its outcome, and its evidence or the heading it was written under.
 Then list:
