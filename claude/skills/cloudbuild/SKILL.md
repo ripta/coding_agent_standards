@@ -140,9 +140,9 @@ Do all of this before any question. Most answers are already on disk.
      --format='csv[no-heading](substitutions.TRIGGER_NAME,startTime,finishTime)'
    ```
 
-   For a per-app config, narrow the prefix to `^<repo>-<app>-` with the app path
-   normalized as `triggers.md` does. Another app's builds say nothing about this
-   one.
+   Normalize the repo name as `triggers.md` does for trigger names. For a
+   per-app config, narrow the prefix to `^<repo>-<app>-`, with the app path
+   normalized the same way. Another app's builds say nothing about this one.
 
 10. Check for existing triggers:
     `gcloud builds triggers list --region=<region> --format='value(name)'`.
