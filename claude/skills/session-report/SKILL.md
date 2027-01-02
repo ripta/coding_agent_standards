@@ -45,15 +45,20 @@ Precedence:
 
 1. A path given in the request → use it for this report only; do NOT update
    the preference file unless the user says to make it the default.
-2. Otherwise `project_dir` from the preference file, when it exists in the
-   current repo. Never create it.
-3. Otherwise `default_dir` from the preference file. When `project_dir` is set
-   but doesn't exist here, say that the report goes to `default_dir` instead.
+2. Otherwise `project_dir` from the preference file, when the report is about
+   the current repo's project and the directory exists here. Never create it.
+3. Otherwise `default_dir` from the preference file. That covers a report about
+   anything else, such as another project, a tool, or a service's settings.
 4. If neither resolves to a directory on disk, ask the user for the directory
    and verify it exists. Then save it as `default_dir` with the Write tool,
    which creates the parent directory. Bash cannot write there. Exception: when
    `default_dir` is relative, use the answer for this report only. Leave the
    file alone, since the relative default still serves other repos.
+
+Judge the subject by what the findings describe, not by where the session ran.
+A finding about a tool is about the project only when it rests on how this
+project uses the tool. Before writing, say which directory the report goes to
+and why, such as "about a GitHub setting, not this project, so `default_dir`".
 
 "Make <path> the default" (with or without a report to write) → validate and
 update `default_dir`. "Make <path> the project directory" → update
