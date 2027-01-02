@@ -35,6 +35,7 @@ so the hook never names them. Read each doc before the work its entry names, eve
 - `~/.claude/coding-standards-current/project-management/design.md` before working on proposals, ADRs, or the queue
 - `~/.claude/coding-standards-current/practices/makefile.md` before working on a Makefile
 - `~/.claude/coding-standards-current/practices/check-scope.md` before choosing which tests a change runs
+- `~/.claude/coding-standards-current/practices/agent-branches.md` before naming or deleting a branch, or dropping snips
 - `~/.claude/coding-standards-current/practices/memory-sweep-rules.md` before sweeping or promoting memories
 - `~/.claude/coding-standards-current/practices/published-artifacts.md` before publishing an image or package
 - `~/.claude/coding-standards-current/practices/github-actions.md` before working on a GitHub Actions workflow

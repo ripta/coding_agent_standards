@@ -24,7 +24,7 @@
   },
   "profiles/baseline.md": {
     "Baseline Profile": 571,
-    "Baseline Profile > On Demand": 1476
+    "Baseline Profile > On Demand": 1597
   },
   "rules/commit-style.md": {
     "Commit Style": 16,
@@ -67,10 +67,10 @@
   "rules/git-workflow.md": {
     "Git Workflow": 16,
     "Git Workflow > Committing": 1859,
-    "Git Workflow > Branches the Agent Owns": 3235,
-    "Git Workflow > Snip Commits": 1740,
-    "Git Workflow > Destructive Operations": 426,
-    "Git Workflow > Worktrees": 1302,
+    "Git Workflow > Branches the Agent Owns": 1972,
+    "Git Workflow > Snip Commits": 1083,
+    "Git Workflow > Destructive Operations": 482,
+    "Git Workflow > Worktrees": 1333,
     "Git Workflow > Submodules and Other Repos": 3157
   },
   "rules/guardian-requests.md": {

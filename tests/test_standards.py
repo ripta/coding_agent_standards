@@ -116,7 +116,7 @@ def test_shipped_paths_are_cited_from_the_plugin_root(path: Path) -> None:
 # -- script commands ------------------------------------------------------------------------
 
 SCRIPT_CALL = re.compile(
-    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|branch_sweep|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination|personas)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
+    r"\b(proposals|detect_era|pr_watch|batch_plan|land_batch|branch_sweep|dependabot_sweep|ci_metrics|update_profile|guardian_rules|obsidian2md|coordination|personas|snips)\.py(?: ([a-z][a-z-]*))?((?: --[a-z][a-z-]*)*)"
 )
 
 
@@ -555,6 +555,63 @@ def test_the_memory_sweep_command_cites_its_rules(heading: str) -> None:
 def test_the_baseline_points_at_the_memory_sweep_rules(source: str) -> None:
     """Catches a session with no route to the moved rules, such as a promotion outside a sweep."""
     assert f"{MEMORY_SWEEP_FILE}`" in (CLAUDE / source).read_text(), f"{source} does not name {MEMORY_SWEEP_FILE}"
+
+
+# -- agent branch procedure ------------------------------------------------------------------
+#
+# `practices/agent-branches.md` holds the procedure for naming and deleting an agent-owned branch and
+# for dropping snips. No hook names it, so each file that uses the procedure must point there. The
+# markers find those files, so a new one is checked without joining a list.
+
+AGENT_BRANCHES_FILE = "practices/agent-branches.md"
+AGENT_BRANCHES_MARKERS = {
+    "branches.prefix": "Naming a Branch",
+    "git branch -D": "Deleting a Merged Branch",
+    "snips.py": "Dropping Snips",
+}
+
+
+def flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+AGENT_BRANCHES_USERS = sorted(
+    {
+        (path.relative_to(CLAUDE).as_posix(), heading)
+        for path in INSTRUCTION_FILES
+        if path != CLAUDE / AGENT_BRANCHES_FILE
+        for marker, heading in AGENT_BRANCHES_MARKERS.items()
+        if marker in flat(path)
+    }
+    # These use a moved rule without a marker.
+    | {
+        ("rules/git-workflow.md", "Dropping Snips"),
+        ("project-management/runs.md", "Parallel Row Branches"),
+    }
+)
+
+
+@pytest.mark.parametrize(("user", "heading"), AGENT_BRANCHES_USERS)
+def test_users_of_the_agent_branch_procedure_cite_it(user: str, heading: str) -> None:
+    """Catches a citation left on git-workflow.md, which does not hold the text."""
+    text = flat(CLAUDE / user)
+
+    assert heading in headings_of(CLAUDE, AGENT_BRANCHES_FILE)
+    assert f'"{heading}"' in text, f"{user} does not name the section {heading!r}"
+    assert f"{AGENT_BRANCHES_FILE}`" in text, f"{user} does not name {AGENT_BRANCHES_FILE}"
+
+
+def test_the_agent_branch_markers_find_the_skills_that_use_them() -> None:
+    """Catches a marker that stops matching, which would leave the check above with nothing to check."""
+    for skill in ("land-branch", "merge-fix-loop"):
+        for heading in AGENT_BRANCHES_MARKERS.values():
+            assert (f"skills/{skill}/SKILL.md", heading) in AGENT_BRANCHES_USERS
+
+
+@pytest.mark.parametrize("source", ["rules/git-workflow.md", "profiles/baseline.md"])
+def test_the_baseline_points_at_the_agent_branch_procedure(source: str) -> None:
+    """Catches a session with no skill loaded having no route to the procedure."""
+    assert f"{AGENT_BRANCHES_FILE}`" in (CLAUDE / source).read_text(), f"{source} does not name {AGENT_BRANCHES_FILE}"
 
 
 # -- heading citations ----------------------------------------------------------------------
