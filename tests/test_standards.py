@@ -17,7 +17,7 @@ from pathlib import Path
 import baseline_snapshot
 import pytest
 import yaml
-from heading_citations import RUN_DOCS, prose_lines, unresolved_citations
+from heading_citations import RUN_DOCS, headings_of, prose_lines, unresolved_citations
 
 ROOT = Path(__file__).resolve().parents[1]
 CLAUDE = ROOT / "claude"
@@ -530,6 +530,31 @@ def test_check_scope_callers_name_the_section(caller: str) -> None:
     text = " ".join((CLAUDE / caller).read_text().split())
     assert f'"{CHECK_SCOPE_HEADING}"' in text, f"{caller} does not name the section {CHECK_SCOPE_HEADING!r}"
     assert f"`{CHECK_SCOPE_FILE}`" in text, f"{caller} does not name the file {CHECK_SCOPE_FILE}"
+
+
+# -- the memory sweep's rules ----------------------------------------------------------------
+#
+# `practices/memory-sweep-rules.md` holds the thresholds and the promotion rules. No hook names it,
+# so the command that applies them and the always-loaded text must each point there.
+
+MEMORY_SWEEP_FILE = "practices/memory-sweep-rules.md"
+
+
+@pytest.mark.parametrize("heading", ["Thresholds", "Homes and Promotion"])
+def test_the_memory_sweep_command_cites_its_rules(heading: str) -> None:
+    """Catches a sweep left without its rules. It cannot show that a session reads them."""
+    text = " ".join((CLAUDE / "commands" / "memory-sweep.md").read_text().split())
+
+    assert heading in headings_of(CLAUDE, MEMORY_SWEEP_FILE)
+    assert f'"{heading}"' in text, f"memory-sweep.md does not name the section {heading!r}"
+    path = f"`${{CLAUDE_PLUGIN_ROOT}}/{MEMORY_SWEEP_FILE}`"
+    assert path in text, f"memory-sweep.md does not name {MEMORY_SWEEP_FILE}"
+
+
+@pytest.mark.parametrize("source", ["rules/memory.md", "profiles/baseline.md"])
+def test_the_baseline_points_at_the_memory_sweep_rules(source: str) -> None:
+    """Catches a session with no route to the moved rules, such as a promotion outside a sweep."""
+    assert f"{MEMORY_SWEEP_FILE}`" in (CLAUDE / source).read_text(), f"{source} does not name {MEMORY_SWEEP_FILE}"
 
 
 # -- heading citations ----------------------------------------------------------------------

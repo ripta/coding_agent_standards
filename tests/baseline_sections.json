@@ -24,7 +24,7 @@
   },
   "profiles/baseline.md": {
     "Baseline Profile": 571,
-    "Baseline Profile > On Demand": 1275
+    "Baseline Profile > On Demand": 1476
   },
   "rules/commit-style.md": {
     "Commit Style": 16,
@@ -88,13 +88,11 @@
     "Long Waits > After the Wait": 276
   },
   "rules/memory.md": {
-    "Memory": 501,
+    "Memory": 658,
     "Memory > Before Writing a Memory": 1352,
-    "Memory > Tiers": 488,
+    "Memory > Tiers": 580,
     "Memory > Instances": 761,
     "Memory > Contradictions": 433,
-    "Memory > Thresholds": 344,
-    "Memory > Homes and Promotion": 734,
     "Memory > Format": 1990,
     "Memory > Legacy Memories": 352
   },

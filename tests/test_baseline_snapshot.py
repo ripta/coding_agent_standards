@@ -238,9 +238,12 @@ def test_regenerating_says_when_it_cannot_check_for_uncommitted_changes(
     assert "could not check" in capsys.readouterr().err
 
 
-def test_the_command_the_messages_name_is_a_make_target() -> None:
-    makefile = (Path(__file__).resolve().parents[1] / "Makefile").read_text()
+def test_the_command_the_messages_name_runs_the_generator() -> None:
+    generator = Path(bs.__file__).resolve().relative_to(bs.ROOT)
 
-    target = bs.COMMAND.removeprefix("make ")
+    dry_run = subprocess.run(
+        [*bs.COMMAND.split(), "--dry-run", "--no-print-directory"], cwd=bs.ROOT, capture_output=True, text=True
+    )
 
-    assert f"\n{target}:" in makefile
+    assert dry_run.returncode == 0, dry_run.stderr
+    assert dry_run.stdout.splitlines() == [f"python3 {generator.as_posix()}"]

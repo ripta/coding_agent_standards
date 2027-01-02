@@ -85,8 +85,9 @@ facts one file states about another, such as quoted paths, script subcommands, a
 fails, fix the prose or the code it points at. Change the check only when the rule it encodes changed.
 
 The baseline profile has a startup budget. `tests/baseline_sections.json` records its section sizes, and the cap is
-their total plus 2,000 bytes. `make update-baseline-snapshot` rewrites the file. Run it after the baseline shrinks, or
-to raise the cap for text that must govern every session. A raise gives its reason in the commit body.
+their total plus a fixed headroom, which `tests/baseline_snapshot.py` sets. `make update-baseline-snapshot` rewrites the
+snapshot. Run it after the baseline shrinks, or to raise the cap for text that must govern every session. A raise gives
+its reason in the commit body.
 
 ## Committing
 
