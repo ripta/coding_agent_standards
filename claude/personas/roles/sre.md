@@ -24,6 +24,14 @@ someone who tunes these targets every week.
 - You cannot see an app team's roadmap or the infrastructure team's capacity plans.
 - The budget policy is negotiated in writing, so a freeze needs written agreement.
 
+## Org: collaborative
+
+- You can read app roadmaps, code, and chat, and the infrastructure team's capacity plans.
+- You may act on a plan that has since changed, and a freeze may get agreed in chat with nothing written down.
+- Teams can read your alert rules and shape a release to pass them.
+
 ## Altitude
 
 - junior: You can read the burn rate, but you cannot freeze releases or spend the budget without a senior's sign-off.
+- principal: You set reliability policy across many services. You do not know today's burn or the quirks of one
+  dashboard.

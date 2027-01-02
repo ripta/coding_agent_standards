@@ -1,11 +1,13 @@
 """Tests for the persona lens format, its heading check, and the persona agent definition.
 
 The heading check runs against synthetic lens trees built in a temp dir, so each failure case is
-proven on its own. The real tree is checked too, and passes vacuously until lenses exist.
+proven on its own. The real tree is checked too. Its lens list and the parts the heading check cannot
+see are pinned here.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +19,9 @@ SCRIPTS = Path(__file__).resolve().parent
 CLAUDE = SCRIPTS.parent
 
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(CLAUDE / "skills" / "persona-panel"))
 
+import panel  # noqa: E402
 import personas  # noqa: E402
 
 
@@ -128,18 +132,99 @@ def test_the_shipped_lenses_pass_the_check() -> None:
     assert personas.check(CLAUDE / "personas") == []
 
 
-TRIAL_HATS = [
-    ["roles/app-engineer", "situations/on-call", "org/siloed", "altitude/junior"],
-    ["roles/infrastructure-engineer", "situations/on-call", "org/siloed"],
-    ["roles/sre", "situations/on-call", "org/siloed"],
-]
+SHIPPED_LENSES = {
+    "altitude": ["junior", "principal"],
+    "org": ["collaborative", "siloed"],
+    "roles": [
+        "app-engineer",
+        "compliance",
+        "data-consumer",
+        "data-producer",
+        "downstream-api-consumer",
+        "end-user",
+        "finops",
+        "infrastructure-engineer",
+        "interface-owner",
+        "platform-engineer",
+        "product-owner",
+        "security-engineer",
+        "sre",
+    ],
+    "situations": ["design-review", "incident-command", "maintenance", "on-call", "onboarding", "planning"],
+}
 
 
-@pytest.mark.parametrize("specs", TRIAL_HATS)
-def test_the_trial_lenses_exist_in_the_shipped_tree(specs: list) -> None:
-    # Catches renaming or removing a lens the trial needs, which would stop the panel at resolve.
-    resolved = personas.resolve(CLAUDE / "personas", specs)
-    assert [spec for spec, _ in resolved] == specs
+def shipped_sections(spec: str) -> dict:
+    [(_, text)] = personas.resolve(CLAUDE / "personas", [spec])
+    return {heading: " ".join(" ".join(body).split()) for heading, body in personas.sections(text).items()}
+
+
+def test_the_shipped_tree_holds_exactly_the_listed_lenses() -> None:
+    # Catches a lens renamed or removed, which would stop a panel at resolve, and one added unlisted.
+    root = CLAUDE / "personas"
+    assert {axis: personas.lens_names(root, axis) for axis in personas.AXES} == SHIPPED_LENSES
+
+
+def test_the_security_lens_keeps_its_abuse_cases_defensive() -> None:
+    # Catches losing an abuse-case actor or the limit on exploit steps. It cannot judge the advice.
+    abuse = shipped_sections("roles/security-engineer")["Abuse cases"].lower()
+    for phrase in ("careless caller", "compromised service", "insider", "never write exploit steps"):
+        assert phrase in abuse, phrase
+    assert abuse.count("mitigate with") == 3
+
+
+NON_ENGINEERING = ["compliance", "end-user", "finops", "product-owner"]
+
+
+def composed_role(role: str, *composed: str) -> dict:
+    """Return the sections a hat composing these lenses reads from a role lens."""
+    spec = f"roles/{role}"
+    [(_, text)] = personas.resolve(CLAUDE / "personas", [spec])
+    shaped = panel.shape_lens(spec, text, [spec, *composed])
+    return {heading: " ".join(" ".join(body).split()) for heading, body in personas.sections(shaped).items()}
+
+
+@pytest.mark.parametrize("altitude", SHIPPED_LENSES["altitude"])
+@pytest.mark.parametrize("role", NON_ENGINEERING)
+def test_a_non_engineering_role_replaces_the_generic_altitude_shift(role: str, altitude: str) -> None:
+    # A role note beats the altitude lens only where they disagree. Without this opener the hat still
+    # reads that it knows past incidents, or may roll back.
+    note = composed_role(role, f"altitude/{altitude}")["Altitude"]
+    assert note.startswith(f"- {altitude}: The generic shift does not apply to this role. ")
+
+
+@pytest.mark.parametrize("org", SHIPPED_LENSES["org"])
+def test_the_end_user_gets_no_access_from_an_org_shift(org: str) -> None:
+    # The org lenses say what a team can read, and an end user is on no team.
+    body = composed_role("end-user", f"org/{org}")[f"Org: {org}"]
+    assert "describes the company's teams. It gives you no access." in body
+
+
+def test_the_end_user_states_a_working_level_baseline() -> None:
+    [(_, text)] = personas.resolve(CLAUDE / "personas", ["roles/end-user"])
+    assert "neither new to the product nor an expert" in " ".join(text.split())
+
+
+def test_the_platform_engineer_cannot_see_the_error_budget() -> None:
+    # The budget is the SRE's. A platform hat that reads it loses the tension between the two.
+    assert "cannot see a team's error budget" in shipped_sections("roles/platform-engineer")["Ignorance"]
+
+
+@pytest.mark.parametrize("lens", SHIPPED_LENSES["situations"])
+def test_no_situation_question_uses_a_word_that_cases_often_hold(lens: str) -> None:
+    # `plan` refuses a question holding a word that only one variant uses. Alert text often says these.
+    text = (CLAUDE / "personas" / "situations" / f"{lens}.md").read_text()
+    for question in panel._situation_questions(text):
+        assert panel._vet_question(question, ["anything", "cause", "exactly"], lens) is None, question
+
+
+def test_no_shipped_lens_names_the_experiment() -> None:
+    # A hat reads its lens text verbatim, so these words would unblind it.
+    words = re.compile(r"\b(trials?|panels?|hypothes[ie]s|variants?|alert design)\b", re.I)
+    lenses = sorted((CLAUDE / "personas").glob("*/*.md"))
+    assert lenses
+    for lens in lenses:
+        assert not words.search(" ".join(lens.read_text().split())), lens
 
 
 # -- resolving a named lens -----------------------------------------------------------------

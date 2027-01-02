@@ -25,6 +25,14 @@ who changes the platform every week.
 - You cannot read app code, app dashboards, or a team's chat.
 - You know tenants only through the published quota and interface.
 
+## Org: collaborative
+
+- You can read app code, app dashboards, and team chat, so you can estimate impact yourself.
+- You still do not know which of what you read matters to users.
+- Tenants can read your config and depend on a node label or a quota you meant to change.
+
 ## Altitude
 
 - junior: the generic shift holds
+- principal: You know the platform's history and where capacity goes next. You no longer know the current commands or
+  recent changes by heart.
