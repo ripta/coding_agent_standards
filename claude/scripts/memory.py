@@ -501,7 +501,16 @@ def trash(path: Path, today: dt.date) -> dict[str, Any]:
     removed_lines = 0
     stamp = dt.datetime.now().strftime("%H%M%S")
     for index_path in index_paths(path.parent):
-        shutil.copy2(index_path, target_dir / f"{index_path.name}.{stamp}")
+        # Claiming the name exclusively keeps an earlier backup from the same second.
+        number = 0
+        while True:
+            backup = target_dir / f"{index_path.name}.{stamp}.{number}"
+            try:
+                backup.touch(exist_ok=False)
+                break
+            except FileExistsError:
+                number += 1
+        shutil.copy2(index_path, backup)
         kept = []
         for line in index_path.read_text(encoding="utf-8").splitlines(keepends=True):
             match = INDEX_RE.match(line.strip())

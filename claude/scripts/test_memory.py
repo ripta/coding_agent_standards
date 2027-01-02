@@ -446,6 +446,27 @@ def test_trash_moves_the_file_and_keeps_a_copy_of_the_index(root: Path, tmp_path
     assert copies and "gone.md" in copies[0].read_text()
 
 
+def test_two_trashes_in_one_second_keep_both_index_backups(root: Path, monkeypatch) -> None:
+    """Catches a second backup written over the first, which loses the only copy of an index line."""
+
+    class Frozen(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 1, 12, 0, 0)
+
+    monkeypatch.setattr(memory.dt, "datetime", Frozen)
+    mem = root / "-proj" / "memory"
+    first = _memory(mem, "first", _lesson("fact", []), index_hook="(fact) first")
+    second = _memory(mem, "second", _lesson("fact", []), index_hook="(fact) second")
+
+    memory.trash(first, TODAY)
+    result = memory.trash(second, TODAY)
+
+    copies = [p.read_text() for p in Path(result["trashed_to"]).parent.glob("MEMORY.md.*")]
+    assert len(copies) == 2
+    assert any("first.md" in text for text in copies)
+
+
 def test_trash_refuses_the_index(root: Path) -> None:
     (root / "-proj" / "memory" / "MEMORY.md").write_text("")
     with pytest.raises(memory.MemoryError_):
