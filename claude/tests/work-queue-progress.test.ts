@@ -3,6 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Run } from '../types'
 import { describeCall } from '../hooks/progress'
+import { startsNewRun } from '../hooks/run-progress/kind'
+import { workQueueProgress } from '../hooks/run-progress/work-queue'
 import {
   headline, inFlightLines, isQueueRunning, PANE, parseRun, visibleChips, workQueueBand,
 } from '../hooks/work-queue-progress'
@@ -340,4 +342,46 @@ test('the pane shows each row in flight with its step', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'PX-4 M1-M2 · reviewing' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'PX-6 M1 · integrating' })).toBeDefined()
   await ui.unmount()
+})
+
+// What a host reads back from storage has been through JSON, and another version may have written it.
+test('a stored run reads back as it was reported, and anything else reads as absent', async () => {
+  const { restore } = workQueueProgress
+  const reported = parseRun(TWO_ROWS, 5) as Run
+  expect(restore(JSON.parse(JSON.stringify(reported)))).toEqual(reported)
+  expect(restore({ rows: [{ id: 'a', title: null, milestones: [] }], updatedAt: 5 })?.rows.length).toBe(1)
+
+  const milestone = { id: 'm', status: 'DONE' }
+  const row = { id: 'a', milestones: [milestone] }
+  const unreadable: [string, unknown][] = [
+    ['not an object', 'junk'],
+    ['null', null],
+    ['no report time', { rows: [row] }],
+    ['a report time that is not a number', { rows: [row], updatedAt: '5' }],
+    ['no rows', { updatedAt: 5 }],
+    ['an unknown status', { rows: [{ id: 'a', milestones: [{ id: 'm', status: 'LATER' }] }], updatedAt: 5 }],
+    ['an unknown step', { rows: [row], current: { step: 'napping' }, updatedAt: 5 }],
+    ['a title that is not text', { rows: [{ ...row, title: {} }], updatedAt: 5 }],
+    ['a hold that is not text', { rows: [{ ...row, held: 1 }], updatedAt: 5 }],
+    ['a block that is not text', { rows: [{ ...row, blocked: [] }], updatedAt: 5 }],
+    ['a row step on no milestone name', { rows: [{ ...row, current: { step: 'fixing', milestone: 3 } }], updatedAt: 5 }],
+    ['a run step on no milestone name', { rows: [row], current: { step: 'fixing', milestone: 3 }, updatedAt: 5 }],
+    ['a milestone title that is not text', { rows: [{ id: 'a', milestones: [{ ...milestone, title: 2 }] }], updatedAt: 5 }],
+    ['a commit that is not text', { rows: [{ id: 'a', milestones: [{ ...milestone, commit: {} }] }], updatedAt: 5 }],
+  ]
+  for (const [name, value] of unreadable) {
+    expect({ name, restored: restore(value) }).toEqual({ name, restored: undefined })
+  }
+})
+
+test('a new run starts with the first report, or with one going again after the last ended', async () => {
+  const going = run({ current: { step: 'fixing' } })
+  const ended = run({ current: { step: 'finished' } })
+  const starts = (last: Run | undefined, next: Run) => startsNewRun(workQueueProgress, last, next)
+
+  expect(starts(undefined, going)).toBe(true)
+  expect(starts(going, going)).toBe(false)
+  expect(starts(going, ended)).toBe(false)
+  expect(starts(ended, ended)).toBe(false)
+  expect(starts(ended, going)).toBe(true)
 })

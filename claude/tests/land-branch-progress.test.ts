@@ -3,7 +3,16 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Landing } from '../types'
 import { fitChips } from '../hooks/progress-band'
-import { landingBand, landingHeadline, LANDING_PANE, parseRunFile, runFileOf } from '../hooks/land-branch-progress'
+import { startsNewRun } from '../hooks/run-progress/kind'
+import { landBranchProgress } from '../hooks/run-progress/land-branch'
+import {
+  landingBand,
+  landingHeadline,
+  LANDING_PANE,
+  parseRunFile,
+  reportLanding,
+  runFileOf,
+} from '../hooks/land-branch-progress'
 
 const PLUGIN = 'coding-standards'
 const TOOL = `mcp__${PLUGIN}__land_branch_status`
@@ -123,6 +132,44 @@ test('a land_batch.py call is told from any other command', async () => {
   expect(runFileOf({ file_path: '/x/land_batch.py' })).toEqual({ isRunScript: false })
 })
 
+// Each command is a string, as a shell tool passes it, so the path has to be read the way the
+// shell would read it.
+test('a command string gives the run file the shell would pass to --run', async () => {
+  const script = '/plugin/scripts/land_batch.py'
+  const spaced = '/state/land branch/run.json'
+  const cases: [string, string][] = [
+    [`python3 ${script} status --run "${spaced}"`, spaced],
+    [`python3 ${script} status --run '${spaced}'`, spaced],
+    [`python3 "/plugin dir/scripts/land_batch.py" status --run ${RUN_FILE}`, RUN_FILE],
+    [`python3 '${script}' status --run ${RUN_FILE}`, RUN_FILE],
+    [`python3 ${script} status --run /state/land\\ branch/run.json`, spaced],
+    [`python3 ${script} status --run ${RUN_FILE}; echo done`, RUN_FILE],
+    [`python3 ${script} status --run ${RUN_FILE}>log && echo done`, RUN_FILE],
+    [`(python3 ${script} status --run ${RUN_FILE})`, RUN_FILE],
+    [`python3 ${script} status --run \\\n  ${RUN_FILE}`, RUN_FILE],
+    [`python3 ${script} status \\\n  --run ${RUN_FILE}`, RUN_FILE],
+    [`# don't rebase\npython3 ${script} status --run ${RUN_FILE} # it's next`, RUN_FILE],
+    [`python3 ${script} status --run ${RUN_FILE}; echo it's`, RUN_FILE],
+    [`bash -lc 'python3 ${script} status --run ${RUN_FILE}'`, RUN_FILE],
+    [`bash -c "python3 ${script} status --run '${spaced}'"`, spaced],
+  ]
+  for (const [command, runFile] of cases) {
+    expect({ command, ...runFileOf({ command }) }).toEqual({ command, isRunScript: true, runFile })
+  }
+})
+
+// A heredoc body is not read as a shell reads it, so a quote in one can pair with a later quote.
+test('a command that does not split as shell words still gives its run file', async () => {
+  const command = [
+    "cat > note <<EOF",
+    "it's ready",
+    'EOF',
+    `python3 /plugin/scripts/land_batch.py status --run ${RUN_FILE}`,
+    "echo 'done'",
+  ].join('\n')
+  expect(runFileOf({ command })).toEqual({ isRunScript: true, runFile: RUN_FILE })
+})
+
 test('reported batches draw the band', async ($, on) => {
   engine(on)
   const ran = await $.tool.call({
@@ -228,6 +275,19 @@ test('the last report still draws once the run file is deleted', async ($, on) =
   await ui.unmount()
 })
 
+test('a null current is the same as none', async () => {
+  const parsed = reportLanding({ batches: [{ name: 'docs', status: 'open' }], current: null }, undefined, 5)
+  expect(typeof parsed).toBe('object')
+  expect((parsed as Landing).current).toBeUndefined()
+})
+
+// A caught throw would skip the hook and let the call through, so the refusal is asserted on the
+// report itself.
+test('batches that are not an array are refused, not thrown on', async () => {
+  expect(reportLanding({ batches: null }, undefined, 5)).toBe('batches must be an array')
+  expect(reportLanding({ batches: {} }, undefined, 5)).toBe('batches must be an array')
+})
+
 test('a bad report is refused', async ($, on) => {
   engine(on)
   const refused = async (input: Record<string, unknown>) => {
@@ -290,4 +350,48 @@ test('the pane lists each batch with its PR, its order, and its note', async ($,
   expect(await ui.find({ type: 'Text', text: 'PR closed without merging' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'lands after: parser' })).toBeDefined()
   await ui.unmount()
+})
+
+// A stored landing holds both its batches and its run file, which a status call may not.
+test('a stored landing reads back with its batches and run file, and anything else reads as absent', async () => {
+  const { restore } = landBranchProgress
+  const reported = reportLanding(
+    { run_file: RUN_FILE, notes: { cli: 'waits' }, current: { batch: 'parser', step: 'waiting' } },
+    undefined,
+    5,
+    { path: RUN_FILE, text: runFile(STARTED) },
+  ) as Landing
+  expect(restore(JSON.parse(JSON.stringify(reported)))).toEqual(reported)
+
+  const stored = { batches: [{ name: 'docs', status: 'open' }], notes: {}, updatedAt: 5 }
+  expect(restore(stored)?.runFile).toBeUndefined()
+  const unreadable: [string, unknown][] = [
+    ['not an object', []],
+    ['no report time', { batches: [], notes: {} }],
+    ['no batches', { notes: {}, updatedAt: 5 }],
+    ['no notes', { batches: [], updatedAt: 5 }],
+    ['an unknown batch status', { ...stored, batches: [{ name: 'docs', status: 'lost' }] }],
+    ['an unknown step', { ...stored, current: { step: 'napping' } }],
+    ['a step on no batch name', { ...stored, current: { step: 'fixing', batch: 3 } }],
+    ['a run file that is not a path', { ...stored, runFile: 3 }],
+  ]
+  for (const [name, value] of unreadable) {
+    expect({ name, restored: restore(value) }).toEqual({ name, restored: undefined })
+  }
+})
+
+test('a landing on another run file is another run, even if the last one never ended', async () => {
+  const waiting = landing({ current: { step: 'waiting' } })
+  const onFile = landing({ ...waiting, runFile: RUN_FILE })
+  const ended = landing({ current: { step: 'finished' }, runFile: RUN_FILE })
+  const starts = (last: Landing | undefined, next: Landing) => startsNewRun(landBranchProgress, last, next)
+
+  expect(starts(undefined, onFile)).toBe(true)
+  expect(starts(waiting, onFile)).toBe(false)
+  expect(starts(onFile, onFile)).toBe(false)
+  expect(starts(onFile, ended)).toBe(false)
+  expect(starts(ended, ended)).toBe(false)
+  expect(starts(ended, onFile)).toBe(true)
+  expect(starts(onFile, landing({ ...waiting, runFile: '/state/other.json' }))).toBe(true)
+  expect(starts(onFile, waiting)).toBe(true)
 })
